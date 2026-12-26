@@ -199,12 +199,13 @@ priv fn failed_tests(mut look: Look, mut v: ui.View<Msg>, r: RunView, t: FailedT
 
 priv fn failed_test(mut look: Look, mut v: ui.View<Msg>, i: u64, t: FailedTest, room: f32) needs { Mac } {
     let q = look.p
-    let short = look.widths.of(t.name, semibold(BODY)) < room * 0.65
+    let name = look.widths.of(t.name, semibold(BODY))
+    let beside = name < room * 0.65 || name + 7.0 + look.widths.of(t.suite, regular(12.0)) < room
     let lines = [l.clone() for l in t.message.split("\n")]
     rule(look, mut v, "line-$i")
     v.col("test-$i", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(12.0, 9.0), style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(q.hover), pressed_bg: .Some(q.press) }) }) { mut v =>
         v.on_click(.OpenTest { of: TestId { run: t.run, id: t.id } })
-        if short {
+        if beside {
             v.row("name", ui.Box { w: .Fill, h: .Hug, gap: 7.0, align: .Center }) { mut v =>
                 say(mut v, "test", t.name, semibold(BODY), q.text)
                 fit(mut v, "suite", t.suite, regular(12.0), q.muted)
@@ -213,7 +214,7 @@ priv fn failed_test(mut look: Look, mut v: ui.View<Msg>, i: u64, t: FailedTest, 
             wrap(mut v, "test", t.name, semibold(BODY), q.text)
             if !t.suite.is_empty() { fit(mut v, "suite", t.suite, regular(12.0), q.muted) }
         }
-        if !t.message.is_empty() { for n in 0..std.num.min(lines.len(), 4) { v.text_box("line$n", shorten(lines[n], 300), .Fixed(room), .Hug, v.style(ui.Style { font: mono(11.5), color: .Some(q.bad) })) } }
+        if !t.message.is_empty() { for n in 0..std.num.min(lines.len(), 4) { v.text_box("line$n", if n == 3 && lines.len() > 4 { "${lines[n]}…" } else { shorten(lines[n], 300) }, .Fixed(room), .Hug, v.style(ui.Style { font: mono(11.5), color: .Some(q.bad) })) } }
     }
     v.describe(0u8, t.name)
 }
