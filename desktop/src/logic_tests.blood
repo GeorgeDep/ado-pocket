@@ -674,3 +674,73 @@ test "a followed run shows it, and its alert opens it" {
     handle(mut s, .Clicked { path: "/runs/31" })
     assert s.run is .Some(next) && next.id == 31
 }
+
+priv const CHANGED: str = "{\"base\":\"def\",\"head\":\"abc\",\"files\":[{\"path\":\"src/a.ts\",\"status\":\"modified\",\"oldSha\":\"o1\",\"newSha\":\"n1\",\"additions\":1,\"deletions\":1,\"binary\":false,\"viewed\":false}]}"
+
+priv fn in_diff() -> State {
+    let s = showing(5, APPROVED)
+    handle(mut s, .OpenFile { path: "src/a.ts" })
+    comes(mut s, .Files { pr: 5, compare: Compare {} }, 200, CHANGED)
+    s.net.out = []
+    s
+}
+
+test "reading a file leaves the diff where it was, and Escape goes back to it" {
+    let s = in_diff()
+    let jumps = s.jumps
+    handle(mut s, .Read { to: Reading { path: "lib/b c.ts", commit: "abc", line: .Some(250) } })
+    assert s.reading() && asked(s, "/api/repos/app/file?commit=abc&path=lib%2Fb%20c.ts")
+    comes(mut s, .CodeFile { pr: 5, key: "abc:lib/b c.ts" }, 200, "{\"kind\":\"text\",\"sha\":\"f1\",\"total\":450,\"longest\":20}")
+    s.load_page(1)
+    assert asked(s, "/api/repos/app/lines?path=lib%2Fb%20c.ts&sha=f1&from=201&to=400&cut=long")
+    s.load_page(2)
+    assert asked(s, "/api/repos/app/lines?path=lib%2Fb%20c.ts&sha=f1&from=401&to=450&cut=long")
+    handle(mut s, .Step { down: true })
+    handle(mut s, .Escape)
+    assert !s.reading() && s.jumps == jumps
+    let .Some(p) = s.pr else { assert false; return }
+    assert p.file == .Some("src/a.ts")
+}
+
+test "a page that could not be read is not asked for again until a refresh" {
+    let s = in_diff()
+    handle(mut s, .Read { to: Reading { path: "b.ts", commit: "abc" } })
+    comes(mut s, .CodeFile { pr: 5, key: "abc:b.ts" }, 200, "{\"kind\":\"text\",\"sha\":\"f1\",\"total\":10,\"longest\":20}")
+    comes(mut s, .CodePage { pr: 5, key: "abc:b.ts", page: 0 }, 500, "{\"error\":\"No\"}")
+    s.net.out = []
+    s.load_page(0)
+    assert s.net.out.is_empty()
+    s.net = Net.new()
+    handle(mut s, .Refresh)
+    assert asked(s, "/api/repos/app/file?commit=abc&path=b.ts")
+}
+
+test "a search is sent as typed, and a newer one stops the one before" {
+    let s = in_diff()
+    handle(mut s, .SearchCode { text: "a&b --c" })
+    assert s.searching() && s.text("find") == "a&b --c"
+    assert asked(s, "/api/repos/app/search?commit=abc&q=a%26b%20--c") && asked(s, "/api/repos/app/files?commit=abc&q=a%26b%20--c")
+    let drops = s.net.drop.len()
+    handle(mut s, .Type { name: "find", text: "total" })
+    handle(mut s, .FindNow { text: "tot" })
+    assert s.net.drop.len() == drops
+    handle(mut s, .FindNow { text: "total" })
+    assert s.net.drop.len() == drops + 2 && !asked(s, "/api/repos/app/search?commit=abc&q=a%26b%20--c")
+    comes(mut s, .FindCode { pr: 5, text: "a&b --c" }, 200, "{\"files\":[],\"more\":true}")
+    comes(mut s, .FindFiles { pr: 5, text: "total" }, 200, "{\"paths\":[],\"more\":false}")
+    handle(mut s, .FirstFound)
+    assert !s.reading()
+    comes(mut s, .FindCode { pr: 5, text: "total" }, 200, "{\"files\":[{\"path\":\"b.ts\",\"lines\":[{\"n\":7,\"s\":[[\"x \"],[\"total\",null,1]]}],\"more\":false}],\"more\":false}")
+    handle(mut s, .FirstFound)
+    let .Some(p) = s.pr else { assert false; return }
+    let .Some(r) = p.reading else { assert false; return }
+    assert r.path == "b.ts" && r.line == .Some(7)
+    handle(mut s, .StopSearch)
+    assert !s.searching() && s.reading()
+}
+
+test "a double click takes the whole word" {
+    assert word_at("let total_1 = a.b", 6) == (4, 11)
+    assert word_at("let total_1 = a.b", 11) == (4, 11)
+    assert word_at("a  b", 2) == (2, 2)
+}

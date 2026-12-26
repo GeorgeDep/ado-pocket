@@ -47,7 +47,7 @@ pub fn versions_of(d: PrDetail, f: ChangedFile) -> Vec<Shown> {
     out
 }
 
-priv fn blob_path(d: PrDetail, sha: str, path: str) -> str { "/api/repos/${d.repo.id}/blob/$sha?name=${encode(path)}" }
+pub fn blob_path(d: PrDetail, sha: str, path: str) -> str { "/api/repos/${d.repo.id}/blob/$sha?name=${encode(path)}" }
 
 pub fn TestId.picture(t: TestId, p: TestPicture) -> str { "${t.path()}/pictures/${p.id}?name=${encode(p.name)}" }
 
@@ -62,7 +62,8 @@ pub fn open_gallery(mut s: State, url: str) {
     let file = false
     if s.section is .pipelines { all = s.test_pictures() }
     else if s.pr is .Some(p) { if p.detail.value is .Some(d) {
-        if p.file is .Some(path) {
+        if p.reading is .Some(_) {
+        } else if p.file is .Some(path) {
             if p.files.value is .Some(set) { for f in set.files { if f.path == path { all = versions_of(d, f); file = true } } }
         } else {
             pictures_in(read_markdown(d.description, ""), "", 0, mut all)

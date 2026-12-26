@@ -56,6 +56,21 @@ pub fn answer(mut s: State, ask: Ask, status: i32, body: [u8]) {
             .None => s.say(problem(status, body), true)
         }
         .Snippet { key } => if read<Vec<Vec<Token>>>(status, body) is .Some(x) { s.snippets.insert(key.clone(), x.clone()) }
+        .CodeFile { pr, key } => {
+            let come = unloaded<CodeFile>()
+            let _ = settle(mut come, status, body)
+            with_pr(mut s, pr, { mut p =>
+                if p.code.len() > 20 { p.code = std.Map.new<str, OpenCode>() }
+                p.code.insert(key.clone(), OpenCode { file: come.clone() })
+            })
+        }
+        .CodePage { pr, key, page } => {
+            let come = read<Vec<Vec<Token>>>(status, body)
+            if come is .None { s.say(problem(status, body), true) }
+            with_pr(mut s, pr, { mut p => let _ = p.code.modify(key, { mut c => c.pages.insert(page, come.clone() ?? []); if come is .None { c.missed = true } }) })
+        }
+        .FindFiles { pr, text } => with_pr(mut s, pr, { mut p => if p.found.text == text { let _ = settle(mut p.found.files, status, body); p.found.files_for = text.clone(); p.found.all = false } })
+        .FindCode { pr, text } => with_pr(mut s, pr, { mut p => if p.found.text == text { let _ = settle(mut p.found.code, status, body); p.found.code_for = text.clone() } })
         .People { query } => if read<Vec<Person>>(status, body) is .Some(x) { s.people.insert(query.clone(), x.clone()) }
         .Branches { repo } => if read<Vec<str>>(status, body) is .Some(x) { s.branches.insert(repo.clone(), x.clone()); choose_ref(mut s) }
         .Tags { repo } => if read<Vec<str>>(status, body) is .Some(x) { s.tags.insert(repo.clone(), x.clone()); choose_ref(mut s) }

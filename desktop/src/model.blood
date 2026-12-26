@@ -219,6 +219,17 @@ pub struct Hunk { pub context: str, pub oldStart: u64, pub newStart: u64, pub li
 pub struct FileDiff { pub kind: str, pub hunks: Vec<Hunk> = [], pub newTotal: u64 = 0, pub longest: u64 = 0 }
 
 @derive(std.Json)
+pub struct CodeFile { pub kind: str, pub sha: str, pub total: u64 = 0, pub longest: u64 = 0 }
+@derive(std.Json)
+pub struct FoundFiles { pub paths: Vec<str>, pub more: bool }
+@derive(std.Json)
+pub struct FoundLine { pub n: u64, pub s: Vec<Token> }
+@derive(std.Json)
+pub struct FoundIn { pub path: str, pub lines: Vec<FoundLine>, pub more: bool }
+@derive(std.Json)
+pub struct FoundCode { pub files: Vec<FoundIn>, pub more: bool }
+
+@derive(std.Json)
 pub struct Suggestion { pub id: str, pub thread: u64, pub comment: u64, pub line: u64, pub end: u64, pub before: Vec<Vec<Token>>, pub after: Vec<Vec<Token>>, pub canApply: bool }
 
 @derive(std.Json)

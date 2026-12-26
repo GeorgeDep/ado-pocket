@@ -135,8 +135,10 @@ pub fn tag(look: Look, mut v: ui.View<Msg>, key: str, text: str, ink: Option<ui.
     v.row(key, ui.Box { w: .Hug, h: .Fixed(17.0), align: .Center, pad: ui.Insets.xy(7.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), border: .Some(ink.with_alpha(0.55)), border_w: 1.0, corners: .Capsule }) }) { mut v => say(mut v, "text", text, medium(10.5), ink) }
 }
 
-pub fn count(look: Look, mut v: ui.View<Msg>, key: str, n: u64, on: bool = false) {
-    v.row(key, ui.Box { w: .Hug, min_w: 18.0, h: .Fixed(17.0), align: .Center, justify: .Center, pad: ui.Insets.xy(5.5, 0.0), style: v.style(ui.Style { bg: .Some((if on { look.p.on_accent } else { look.p.text }).with_alpha(if on { 0.25 } else { 0.14 })), corners: .Capsule }) }) { mut v => say(mut v, "n", "$n", semibold(10.5), if on { look.p.on_accent } else { look.p.text }) }
+pub fn count(look: Look, mut v: ui.View<Msg>, key: str, n: u64, on: bool = false) { badge(look, mut v, key, "$n", on) }
+
+pub fn badge(look: Look, mut v: ui.View<Msg>, key: str, text: str, on: bool = false) {
+    v.row(key, ui.Box { w: .Hug, min_w: 18.0, h: .Fixed(17.0), align: .Center, justify: .Center, pad: ui.Insets.xy(5.5, 0.0), style: v.style(ui.Style { bg: .Some((if on { look.p.on_accent } else { look.p.text }).with_alpha(if on { 0.25 } else { 0.14 })), corners: .Capsule }) }) { mut v => say(mut v, "n", text, semibold(10.5), if on { look.p.on_accent } else { look.p.text }) }
 }
 
 pub fn avatar(mut look: Look, mut v: ui.View<Msg>, key: str, person: Person, size: f32) {
