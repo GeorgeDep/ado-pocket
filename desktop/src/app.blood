@@ -25,6 +25,7 @@ pub fn declare(s: State, g: Rig, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.on_change { info => .Window { focused: info.focused } }
     if g.fd >= 0 { sh.fd(g.fd, .Nothing) }
     sh.every("tick", std.time.seconds(if s.watches_run() { 4 } else { 30 }), .Tick)
+    if s.is_collecting() { sh.every("search", std.time.seconds(3), .Search) }
     if s.shows_phone() { sh.every("phone", std.time.seconds(2), .PhoneLook) }
     sh.every("feed", std.time.seconds(6 * 3600), .Do { order: .Look })
 }

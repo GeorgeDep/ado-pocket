@@ -1,8 +1,8 @@
 import { useId, useState } from 'react';
+import { inRepos } from '../../../shared/search';
 import type { GitRef, Parameter } from '../../../shared/types';
 import { call, queryClient, useBranches, useParameters, usePipelines, useRepos, useTags } from '../api';
 import { BranchField } from '../dialogs/PrForms';
-import { inRepos } from '../ListFrame';
 import { usePrefs } from '../prefs';
 import { navigate, paths } from '../router';
 import { Bones, Failure, Switch } from '../ui/bits';

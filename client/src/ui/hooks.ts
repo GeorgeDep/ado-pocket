@@ -26,6 +26,16 @@ export function useTick(running: boolean, everyMs = 1000) {
 }
 export const useMinuteTick = () => useTick(true, 30_000);
 
+/** The value once it has stayed the same for a moment. */
+export function useSettled<T>(value: T, afterMs: number): T {
+  const [settled, settle] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => settle(value), afterMs);
+    return () => window.clearTimeout(timer);
+  }, [value, afterMs]);
+  return settled;
+}
+
 export function trackKeyboard() {
   const viewport = window.visualViewport;
   if (!viewport) return;

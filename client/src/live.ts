@@ -5,7 +5,9 @@ import { queryClient } from './api';
 const RECONNECT_MS = 3000;
 
 function apply(event: ServerEvent) {
-  if (event.type === 'list') queryClient.invalidateQueries({ queryKey: ['prs'] });
+  if (event.type === 'list') {
+    for (const key of ['prs', 'found']) queryClient.invalidateQueries({ queryKey: [key] });
+  }
   if (event.type === 'pr') {
     queryClient.invalidateQueries({ queryKey: ['pr', event.id] });
     queryClient.invalidateQueries({ queryKey: ['drafts', event.id] });
@@ -18,7 +20,18 @@ function apply(event: ServerEvent) {
 }
 
 const catchUp = () => {
-  for (const key of ['session', 'prs', 'pr', 'files', 'drafts', 'runs', 'run', 'prRuns', 'environments']) {
+  for (const key of [
+    'session',
+    'prs',
+    'found',
+    'pr',
+    'files',
+    'drafts',
+    'runs',
+    'run',
+    'prRuns',
+    'environments',
+  ]) {
     queryClient.invalidateQueries({ queryKey: [key] });
   }
 };

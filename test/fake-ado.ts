@@ -14,6 +14,7 @@ import { createFakePipelines, MERGE_COMMIT } from './fake-pipelines';
 import { buildApiFixture, buildFixture, commitFiles } from './fixture-repo';
 
 const PROJECT = '11111111-1111-4111-8111-111111111111';
+export const OTHER_PROJECT = '55555555-5555-4555-8555-555555555555';
 export const PROJECT_NAME = 'Web Shop';
 export const REPO = '22222222-2222-4222-8222-222222222222';
 export const LOCKED_REPO = '33333333-3333-4333-8333-333333333333';
@@ -49,6 +50,9 @@ type State = {
   branches: Map<string, RawRef>;
   policies: (RawPolicy & { refName: string })[];
   signedOut: boolean;
+  /** What was asked of the list of pull requests, and the headers it answers with. */
+  lists: Record<string, string | undefined>[];
+  listHeaders: Record<string, string>;
   failNext: { path: RegExp; status: number; message: string } | null;
 };
 
@@ -108,6 +112,8 @@ export function createFakeAdo(root: string, port = 0) {
     ),
     policies: [],
     signedOut: false,
+    lists: [],
+    listHeaders: {},
     failNext: null,
   };
   const app = new Hono();
@@ -422,10 +428,22 @@ export function createFakeAdo(root: string, port = 0) {
     );
   });
   git.get('/pullrequests', (c) => {
-    const status = c.req.query('searchCriteria.status');
-    const found = [...state.prs.values()].filter((p) => p.status === status);
-    const skip = Number(c.req.query('$skip') ?? 0);
-    return c.json({ value: found.sort((a, b) => b.pullRequestId - a.pullRequestId).slice(skip) });
+    const query = c.req.query();
+    state.lists.push(query);
+    const status = query['searchCriteria.status'] ?? 'active';
+    const [from, to] = ['minTime', 'maxTime'].map((name) => query[`searchCriteria.${name}`]);
+    const closed = query['searchCriteria.queryTimeRangeType'] === 'closed';
+    const found = [...state.prs.values()].filter((p) => {
+      if (p.repository.project && p.repository.project.id !== PROJECT) return false;
+      if (status !== 'all' && p.status !== status) return false;
+      if (!from && !to) return true;
+      const at = Date.parse((closed ? p.closedDate : p.creationDate) ?? '');
+      return at >= Date.parse(from ?? '1970-01-01') && at <= Date.parse(to ?? '9999-01-01');
+    });
+    const skip = Number(query.$skip ?? 0);
+    const top = Number(query.$top ?? 100);
+    const page = found.sort((a, b) => b.pullRequestId - a.pullRequestId).slice(skip, skip + top);
+    return c.json({ value: page, count: page.length }, 200, state.listHeaders);
   });
   git.get('/pullrequests/:pr', (c) => {
     const pr = findPr(c.req.param('pr'));
@@ -682,6 +700,7 @@ export function createFakeAdo(root: string, port = 0) {
       state.threads.get(prId)?.push(thread);
       return thread;
     },
+    addPr: (pr: Parameters<typeof addPr>[0]) => addPr(pr, [fixture.mineHead]),
     push,
     commit(branchName: string, files: { path: string; body: string | Uint8Array }[]) {
       const branch = state.branches.get(`${REPO} refs/heads/${branchName}`);

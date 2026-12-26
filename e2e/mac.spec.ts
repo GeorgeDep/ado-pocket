@@ -2,7 +2,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { Page } from '@playwright/test';
 import { expect, test } from './app';
+
+const adoUrl = (page: Page) =>
+  page.evaluate(async () => (await (await fetch('/api/session')).json()).adoUrl as string);
 
 test('sets up a passkey, signs out and signs back in', async ({ app, page, context }) => {
   const cdp = await context.newCDPSession(page);
@@ -45,6 +49,48 @@ test('groups pull requests and filters them', async ({ app }) => {
   await page.getByLabel('Filter pull requests').fill('');
   await list.getByRole('tab', { name: 'Completed' }).click();
   await expect(list.getByText('Finished earlier')).toBeVisible();
+});
+
+test('finds any pull request, whatever its status, by its words or its address', async ({ app }) => {
+  const page = await app.open('/');
+  const list = page.getByRole('region', { name: 'Pull requests' });
+  const filter = page.getByLabel('Filter pull requests');
+  await filter.fill('ÉARLIER finished');
+  await expect(list.getByRole('heading')).toHaveText(['Completed1']);
+  await expect(list.getByRole('link', { name: /Finished earlier/ })).toHaveAttribute('href', '/pr/90');
+  await filter.fill('feature/values');
+  await expect(list.getByRole('heading')).toHaveText(['To review1', 'Other1', 'Completed5']);
+  await filter.fill(`${await adoUrl(page)}/Web%20Shop/_git/acme-shop-api/pullrequest/88?_a=files`);
+  await expect(list.getByRole('link')).toHaveCount(1);
+  await list.getByRole('link', { name: /Load the orders in one pass/ }).click();
+  await expect(page).toHaveURL(/\/pr\/88$/);
+  await filter.fill('');
+  await expect(list.getByRole('heading')).toHaveText(['To review1', 'Mine2', 'Other1']);
+});
+
+test('keeps the answer to what was typed last, and says so while it still collects', async ({ app }) => {
+  const page = await app.open('/');
+  const list = page.getByRole('region', { name: 'Pull requests' });
+  const filter = page.getByLabel('Filter pull requests');
+  let complete = false;
+  const release = Promise.withResolvers<void>();
+  await page.route('**/api/prs/search?*', async (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q');
+    if (q === 'orders') await release.promise;
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), complete } }).catch(() => {});
+  });
+  await filter.fill('orders');
+  await page.waitForRequest(/search\?q=orders/);
+  await filter.fill('nothing like it');
+  await page.waitForResponse(/search\?q=nothing/);
+  release.resolve();
+  await expect(list.getByText('Searching')).toBeVisible();
+  await expect(list.getByText('No pull requests match')).toHaveCount(0);
+  await expect(list.getByRole('link')).toHaveCount(0);
+  complete = true;
+  await expect(list.getByText('No pull requests match')).toBeVisible();
+  await expect(list.getByText('Searching')).toHaveCount(0);
 });
 
 test('reviews a pull request: line comment, saved comment, approval', async ({ app }) => {

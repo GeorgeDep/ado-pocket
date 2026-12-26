@@ -8,10 +8,13 @@ import type {
   ChangedFile,
   CompletionDefaults,
   Draft,
+  FoundPrs,
   GitRef,
+  ListedPr,
   MergeStrategy,
   NewComment,
   PrStatus,
+  Repo,
   RunKind,
   ServerEvent,
   Session,
@@ -22,7 +25,8 @@ import type { Access } from './access';
 import { inOrganization } from './ado/address';
 import * as api from './ado/api';
 import { AdoError, adoFetch, azureState } from './ado/client';
-import { summary } from './ado/map';
+import { type Me, summary } from './ado/map';
+import type { RawPr } from './ado/raw';
 import { createAuth, type Env, sameOriginOnly } from './auth';
 import { signInAgain } from './azure-login';
 import { config } from './config';
@@ -30,6 +34,7 @@ import { fileDiff, fileLines } from './diff';
 import type { Events } from './events';
 import { changedFiles, parentOf, readBlob, SHA } from './git';
 import type { Runs } from './pipelines/service';
+import type { PrSearch } from './pr-search';
 import type { createPush } from './push';
 import type { Store } from './store';
 import { applySuggestion, suggestions } from './suggestions';
@@ -44,6 +49,7 @@ type Deps = {
   watcher: ReturnType<typeof createWatcher>;
   runs: Runs;
   totals: Totals;
+  search: PrSearch;
   distDir: string;
   signIn: Session['signIn'];
 };
@@ -73,6 +79,7 @@ const IMAGE_TYPES: Record<string, string> = {
 };
 const PAGE_SIZE = 50;
 const TOTALS_WITHIN_MS = 2500;
+const project = `${config.adoBase}/${config.adoProject}`;
 const CHALLENGE = /^[\w-]{43}$/;
 const JOIN_CODE = /^[\w-]{43}$/;
 
@@ -86,7 +93,7 @@ const optionalSha = (value: string | undefined) => (value ? sha(value) : null);
 const contentVersion = (f: Pick<ChangedFile, 'oldSha' | 'newSha'>) => f.newSha ?? `deleted:${f.oldSha}`;
 
 export function createApp(deps: Deps) {
-  const { access, store, push, events, watcher, runs, totals, distDir, signIn } = deps;
+  const { access, store, push, events, watcher, runs, totals, search, distDir, signIn } = deps;
   const auth = createAuth(access);
   const app = new Hono<Env>();
   const repoOf = new Map<number, string>();
@@ -110,6 +117,11 @@ export function createApp(deps: Deps) {
       deleteSource: true,
       transitionWorkItems: false,
     };
+
+  const listed = (pr: RawPr, me: Me, repos: Map<string, Repo>): ListedPr => ({
+    ...summary(pr, me, repos, { activeThreads: 0, failedChecks: 0, unread: false }),
+    lines: totals.of(pr),
+  });
 
   app.use(async (c, next) => {
     await next();
@@ -229,7 +241,12 @@ export function createApp(deps: Deps) {
   app.get('/api/prs', async (c) => {
     const status = (c.req.query('status') ?? 'active') as PrStatus;
     if (status === 'active') {
-      return c.json({ prs: await watcher.list(), refreshedAt: watcher.refreshedAt(), more: false });
+      return c.json({
+        prs: await watcher.list(),
+        refreshedAt: watcher.refreshedAt(),
+        more: false,
+        project,
+      });
     }
     const skip = Number(c.req.query('skip') ?? 0);
     const [me, repos, prs] = await Promise.all([
@@ -238,12 +255,23 @@ export function createApp(deps: Deps) {
       api.listPrs(status, PAGE_SIZE, skip),
     ]);
     await Promise.race([totals.count(prs), Bun.sleep(TOTALS_WITHIN_MS)]);
-    const none = { activeThreads: 0, failedChecks: 0, unread: false };
     return c.json({
-      prs: prs.map((pr) => ({ ...summary(pr, me, repos, none), lines: totals.of(pr) })),
+      prs: prs.map((pr) => listed(pr, me, repos)),
       refreshedAt: Date.now(),
       more: prs.length === PAGE_SIZE,
+      project,
     });
+  });
+  app.get('/api/prs/search', async (c) => {
+    const { q = '', repos: chosen, before } = c.req.query();
+    const [me, repos] = await Promise.all([api.whoAmI(), api.repositories()]);
+    const { prs, more, complete } = await search.find(
+      q,
+      chosen ? chosen.split(',').filter((id) => repos.has(id)) : [...repos.keys()],
+      before ? Number(before) : undefined,
+    );
+    const found: FoundPrs = { prs: prs.map((pr) => listed(pr, me, repos)), more, complete, project };
+    return c.json(found);
   });
   app.post('/api/refresh', async (c) => {
     await Promise.all([watcher.refresh(), runs.refresh()]);

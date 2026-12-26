@@ -1,4 +1,5 @@
 import type { Draft, ThreadAnchor } from '../shared/types';
+import type { RawPr } from './ado/raw';
 import { keyValues, openDatabase } from './database';
 
 export type Store = ReturnType<typeof openStore>;
@@ -14,6 +15,9 @@ export function openStore(dataDir: string) {
     );
     CREATE TABLE IF NOT EXISTS drafts (
       id TEXT PRIMARY KEY, pr_id INTEGER NOT NULL, anchor TEXT, content TEXT NOT NULL, created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS prs (
+      id INTEGER PRIMARY KEY, repo_id TEXT NOT NULL, text TEXT NOT NULL, pr TEXT NOT NULL
     );
   `);
 
@@ -82,6 +86,36 @@ export function openStore(dataDir: string) {
     },
     removeDraft(prId: number, id: string) {
       db.query('DELETE FROM drafts WHERE pr_id = ? AND id = ?').run(prId, id);
+    },
+
+    savePrs(prs: { id: number; repoId: string; text: string; pr: string }[]) {
+      const save = db.query(
+        `INSERT INTO prs VALUES (?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET repo_id = excluded.repo_id, text = excluded.text, pr = excluded.pr
+         WHERE text != excluded.text OR pr != excluded.pr`,
+      );
+      db.transaction(() => {
+        for (const p of prs) save.run(p.id, p.repoId, p.text, p.pr);
+      })();
+    },
+    pr(id: number): RawPr | null {
+      const row = db.query<{ pr: string }, [number]>('SELECT pr FROM prs WHERE id = ?').get(id);
+      return row ? (JSON.parse(row.pr) as RawPr) : null;
+    },
+    findPrs(words: string[], repoIds: string[], before: number, limit: number): RawPr[] {
+      return db
+        .query<{ pr: string }, [number, string, string, number]>(
+          `SELECT pr FROM prs
+           WHERE id < ?
+             AND repo_id IN (SELECT value FROM json_each(?))
+             AND NOT EXISTS (SELECT 1 FROM json_each(?) AS word WHERE instr(prs.text, word.value) = 0)
+           ORDER BY id DESC LIMIT ?`,
+        )
+        .all(before, JSON.stringify(repoIds), JSON.stringify(words), limit)
+        .map((r) => JSON.parse(r.pr) as RawPr);
+    },
+    forgetPrs() {
+      db.exec('DELETE FROM prs');
     },
 
     close() {

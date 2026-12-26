@@ -8,6 +8,7 @@ import { createEvents } from './events';
 import { stopGit } from './git';
 import { createRuns } from './pipelines/service';
 import { startPolling } from './polling';
+import { createPrSearch } from './pr-search';
 import { createPush } from './push';
 import { openStore } from './store';
 import { createTotals } from './totals';
@@ -24,13 +25,21 @@ export function startService({ access, distDir, signIn }: Options) {
     await push.send(alerts);
   };
   const totals = createTotals();
-  const watcher = createWatcher({ store, notify, events, totals });
+  const search = createPrSearch(store);
+  const watcher = createWatcher({ store, notify, events, totals, search });
   const runs = createRuns(store, notify, events);
-  const app = createApp({ access, store, push, events, watcher, runs, totals, distDir, signIn });
+  const app = createApp({ access, store, push, events, watcher, runs, totals, search, distDir, signIn });
 
   onAzureState(() => events.emit({ type: 'azure' }));
   const stopPolling = config.watch
-    ? startPolling({ 'pull requests': watcher.refresh, pipelines: runs.refresh }, events)
+    ? startPolling(
+        {
+          'pull requests': watcher.refresh,
+          pipelines: runs.refresh,
+          search: async () => void search.refresh(),
+        },
+        events,
+      )
     : () => {};
 
   let running = true;
@@ -40,6 +49,7 @@ export function startService({ access, distDir, signIn }: Options) {
       if (!running) return;
       running = false;
       stopPolling();
+      search.stop();
       await stopGit();
       store.close();
     },

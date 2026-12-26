@@ -80,6 +80,9 @@ pub struct PrSummary {
 pub struct Lines { pub additions: u64, pub deletions: u64 }
 @derive(std.Json)
 pub struct PrPage { pub prs: Vec<PrSummary>, pub refreshedAt: i64 = 0, pub more: bool = false }
+/// `complete` is false while pull requests that match may still be missing.
+@derive(std.Json)
+pub struct FoundPrs { pub prs: Vec<PrSummary>, pub more: bool = false, pub complete: bool = false }
 
 @derive(std.Json)
 pub struct Check {

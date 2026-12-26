@@ -1,10 +1,17 @@
-import { keepPreviousData, QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  QueryClient,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useCallback } from 'react';
 import type {
   ChangedFile,
   Draft,
   Environment,
   FileDiff,
+  FoundPrs,
   GitRef,
   ListedPr,
   Parameter,
@@ -26,6 +33,7 @@ import type { Compare } from './router';
 import { toast } from './ui/Toast';
 
 const RUN_POLL_MS = 5000;
+const SEARCH_POLL_MS = 3000;
 
 export class ApiError extends Error {
   constructor(
@@ -71,9 +79,26 @@ export const queryClient = new QueryClient({
 export const useSession = () =>
   useQuery({ queryKey: ['session'], queryFn: () => call<Session>('GET', '/session'), staleTime: 60_000 });
 
-export type PrPage = { prs: ListedPr[]; refreshedAt: number; more: boolean };
+export type PrPage = { prs: ListedPr[]; refreshedAt: number; more: boolean; project: string };
 export const usePrs = (status: PrStatus) =>
   useQuery({ queryKey: ['prs', status], queryFn: () => call<PrPage>('GET', `/prs?status=${status}`) });
+
+export const useFoundPrs = (text: string, repos: string[]) =>
+  useInfiniteQuery({
+    queryKey: ['found', text, [...repos].sort().join(',')],
+    queryFn: ({ pageParam }) => {
+      const query = new URLSearchParams({ q: text, repos: repos.join(',') });
+      if (pageParam) query.set('before', `${pageParam}`);
+      return call<FoundPrs>('GET', `/prs/search?${query}`);
+    },
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.more ? last.prs.at(-1)?.id : undefined),
+    enabled: text !== '',
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+    gcTime: 60_000,
+    refetchInterval: (q) => q.state.data?.pages.some((p) => !p.complete) && SEARCH_POLL_MS,
+  });
 
 export const usePr = (id: number | null) =>
   useQuery({

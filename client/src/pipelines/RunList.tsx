@@ -1,9 +1,10 @@
 import { ChevronDownIcon, GitCommitIcon, GitMergeIcon, SyncIcon, TagIcon } from '@primer/octicons-react';
 import { useState } from 'react';
+import { inRepos, matches } from '../../../shared/search';
 import type { Deployment, GitRef, RunChange, RunKind, RunSummary, StageSummary } from '../../../shared/types';
 import { fetchRuns, isActive, useEnvironments, usePipelines, useRuns } from '../api';
 import { ago, dayLabel, runLabel, waitingLabel } from '../format';
-import { inRepos, ListFrame, ListRow, matches } from '../ListFrame';
+import { ListFrame, ListRow } from '../ListFrame';
 import { type Prefs, setPrefs, usePrefs } from '../prefs';
 import { paths } from '../router';
 import { Avatar, Bones, Failure, RunIcon, Segmented } from '../ui/bits';

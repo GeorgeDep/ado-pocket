@@ -52,6 +52,7 @@ pub enum Ask {
     Session
     Repos
     Prs { status: PrStatus, skip: u64 }
+    Find { query: str, more: bool }
     Pr { id: u64 }
     PrRuns { id: u64 }
     Files { pr: u64, compare: Compare }
@@ -230,6 +231,11 @@ pub struct State {
     pub active: Loaded<PrPage> = unloaded<PrPage>()
     pub completed: Loaded<PrPage> = unloaded<PrPage>()
     pub abandoned: Loaded<PrPage> = unloaded<PrPage>()
+    pub found: Loaded<FoundPrs> = unloaded<FoundPrs>()
+    /// The search `found` answers; another than the one typed while its answer is on the way.
+    pub found_by: str = ""
+    pub searches: u64 = 0
+    pub overdue: bool = false
     pub deployments: Loaded<RunPage> = unloaded<RunPage>()
     pub all_runs: Loaded<RunPage> = unloaded<RunPage>()
     pub environments: Loaded<Vec<Environment>> = unloaded<Vec<Environment>>()
@@ -326,6 +332,9 @@ pub enum Msg {
     UseProject { organization: str, tenant: str, project: Project }
     Phone { way: str }
     PhoneLook
+    Search
+    Settled { search: u64 }
+    Overdue { search: u64 }
     Disconnect { id: str }
     Refresh
     Section { to: Section }

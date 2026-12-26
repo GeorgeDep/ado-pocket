@@ -12,7 +12,7 @@ import type {
 } from '../../shared/types';
 import { cached } from '../cached';
 import { config } from '../config';
-import { AdoError, ado, adoFetch } from './client';
+import { AdoError, ado, adoFetch, restAfter } from './client';
 import {
   branchName,
   checks,
@@ -111,6 +111,23 @@ export async function listPrs(status: PrStatus, top = 200, skip = 0): Promise<Ra
     query: { 'searchCriteria.status': status, $top: top, $skip: skip },
   });
   return value;
+}
+
+export type PrWindow = { by: 'created' | 'closed'; from?: string; to: string };
+
+export async function prsWithin({ by, from, to }: PrWindow, top: number, skip: number) {
+  const res = await adoFetch(`${git}/pullrequests`, {
+    query: {
+      'searchCriteria.status': 'all',
+      'searchCriteria.queryTimeRangeType': by,
+      'searchCriteria.minTime': from,
+      'searchCriteria.maxTime': to,
+      $top: top,
+      $skip: skip,
+    },
+  });
+  const { value } = (await res.json()) as List<RawPr>;
+  return { prs: value, restMs: restAfter(res.headers) };
 }
 
 export const rawPr = (pr: PrRef) => ado<RawPr>(prPath(pr));
