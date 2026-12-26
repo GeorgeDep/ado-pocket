@@ -16,10 +16,11 @@ import type { ChangedFile, FileStatus, LineTotal, PrDetail, Side } from '../../.
 import { type FileSet, useFiles, useSetViewed } from '../api';
 import { plural, splitPath } from '../format';
 import { setPrefs, usePrefs } from '../prefs';
-import { type Compare, everything, goUp, navigate, paths } from '../router';
+import { type Compare, everything, navigate, paths } from '../router';
 import { Bones, Checkbox, Failure, LineCounts } from '../ui/bits';
 import { usePhone } from '../ui/hooks';
 import { Menu, type MenuItem } from '../ui/Menu';
+import { NavBar } from '../ui/NavBar';
 import { DiffView } from './DiffView';
 
 export function FilePath({ path, stacked }: { path: string; stacked: boolean }) {
@@ -330,19 +331,17 @@ export function DiffPager({ pr, set, compare, selected, review, onSearch }: Page
   const next = set.files.findIndex((f, i) => i > index && !f.viewed);
   return (
     <>
-      <header className="nav-bar">
-        <button type="button" className="icon-button" aria-label="Back" onClick={() => goUp()}>
-          <ChevronLeftIcon size={24} />
-        </button>
-        <span className="nav-heading">
-          <strong className="ellipsis">{name}</strong>
-          <span>
+      <NavBar
+        title={name}
+        detail={
+          <>
             {index + 1} of {set.files.length} {!file.binary && <LineCounts {...file} />}
-          </span>
-        </span>
+          </>
+        }
+      >
         <WholeFile pr={pr} set={set} file={file} diff={() => track.current?.children[index]} />
         <DiffOptions />
-      </header>
+      </NavBar>
       <div className="pager" ref={track} onScroll={onScroll}>
         {set.files.map((f, i) => (
           <div className="page" key={f.path} aria-hidden={i !== index}>

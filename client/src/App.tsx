@@ -1,7 +1,6 @@
 import {
   ArrowRightIcon,
   ChevronDownIcon,
-  ChevronLeftIcon,
   CommentDiscussionIcon,
   GearIcon,
   GitBranchIcon,
@@ -62,7 +61,6 @@ import { setPrefs, usePrefs } from './prefs';
 import {
   beneath,
   type Compare,
-  goUp,
   navigate,
   parsePath,
   paths,
@@ -77,6 +75,7 @@ import { Connect, Connected, Join, SignIn } from './SignIn';
 import { Bones, Failure, RunIcon, Segmented } from './ui/bits';
 import { useMinuteTick, usePhone, useRoomy } from './ui/hooks';
 import { Menu } from './ui/Menu';
+import { NavBar } from './ui/NavBar';
 import { PullRefresh } from './ui/PullRefresh';
 import { dismissSheet, Sheet } from './ui/Sheet';
 import { Toaster } from './ui/Toast';
@@ -275,17 +274,10 @@ function RunScreen({ id, here, onRun }: { id: number; here: boolean; onRun: Shel
   const [dialog, setDialog] = useState<RunDialog | null>(null);
   return (
     <>
-      <header className="nav-bar">
-        <button type="button" className="icon-button" aria-label="Back" onClick={goUp}>
-          <ChevronLeftIcon size={24} />
-        </button>
-        <span className="nav-heading">
-          <strong className="ellipsis">{run?.pipeline.name ?? `Run ${id}`}</strong>
-          {run && <span className="ellipsis">{run.number}</span>}
-        </span>
+      <NavBar title={run?.pipeline.name ?? `Run ${id}`} detail={run?.number}>
         {run && <FollowRun run={run} />}
-        {run ? <RunMenu run={run} onDialog={setDialog} onRunAgain={onRun} /> : <span className="nav-gap" />}
-      </header>
+        {run && <RunMenu run={run} onDialog={setDialog} onRunAgain={onRun} />}
+      </NavBar>
       {query.isError && !run && <Failure error={query.error} onRetry={query.refetch} />}
       {!run && !query.isError && <Bones rows={14} />}
       {run && (
@@ -315,16 +307,7 @@ function LogScreen({ id, step, here }: { id: number; step: string; here: boolean
   const found = findStep(run, step);
   return (
     <>
-      <header className="nav-bar">
-        <button type="button" className="icon-button" aria-label="Back" onClick={goUp}>
-          <ChevronLeftIcon size={24} />
-        </button>
-        <span className="nav-heading">
-          <strong className="ellipsis">{found?.step.name}</strong>
-          <span className="ellipsis">{found?.stage.name || run?.pipeline.name}</span>
-        </span>
-        <span className="nav-gap" />
-      </header>
+      <NavBar title={found?.step.name} detail={found?.stage.name || run?.pipeline.name} />
       {query.isError && !run && <Failure error={query.error} onRetry={query.refetch} />}
       {!run && !query.isError && <Bones rows={18} />}
       {run && <StepLog run={run} step={step} />}
@@ -336,16 +319,7 @@ function TestScreen({ test }: { test: TestId }) {
   const found = useTestFailure(test).data;
   return (
     <>
-      <header className="nav-bar">
-        <button type="button" className="icon-button" aria-label="Back" onClick={goUp}>
-          <ChevronLeftIcon size={24} />
-        </button>
-        <span className="nav-heading">
-          <strong className="ellipsis">{found?.name}</strong>
-          <span className="ellipsis">{found?.suite}</span>
-        </span>
-        <span className="nav-gap" />
-      </header>
+      <NavBar title={found?.name} detail={found?.suite} />
       <TestLog test={test} />
     </>
   );
@@ -371,18 +345,7 @@ function PrScreen({ id, route, me, onNew, onDialog }: PrScreenProps) {
   ];
   return (
     <>
-      <header className="nav-bar">
-        <button type="button" className="icon-button" aria-label="Back" onClick={goUp}>
-          <ChevronLeftIcon size={24} />
-        </button>
-        <span className="nav-heading">
-          <strong className="ellipsis">{pr?.title ?? `#${id}`}</strong>
-          {pr && (
-            <span>
-              #{id} {pr.repo.short}
-            </span>
-          )}
-        </span>
+      <NavBar title={pr?.title ?? `#${id}`} detail={pr && `#${id} ${pr.repo.short}`}>
         {pr && <FollowPr pr={pr} />}
         {pr && (
           <PrMenu
@@ -391,7 +354,7 @@ function PrScreen({ id, route, me, onNew, onDialog }: PrScreenProps) {
             onNewFrom={(source, title) => onNew({ repoId: pr.repo.id, source, title, target: pr.target })}
           />
         )}
-      </header>
+      </NavBar>
       <div className="nav-tabs">
         <Segmented
           label="Section"

@@ -2818,6 +2818,16 @@ select:focus-visible {
   background: var(--bar);
   color: var(--bar-text);
 }
+.nav-bar.titled {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+}
+.nav-side {
+  display: flex;
+}
+.nav-side:last-child {
+  justify-content: flex-end;
+}
 .nav-bar .icon-button {
   width: 44px;
   height: 44px;
@@ -2880,10 +2890,6 @@ select:focus-visible {
 .nav-tabs .segmented button[aria-selected="true"] {
   background: var(--bar-pick);
   color: #fff;
-}
-.nav-gap {
-  width: 44px;
-  flex: none;
 }
 .tab-bar {
   display: flex;
