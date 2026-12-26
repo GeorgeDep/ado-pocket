@@ -7,7 +7,7 @@ export function openDatabase(dir: string): Database {
   const file = join(dir, 'app.sqlite');
   const db = new Database(file, { create: true, strict: true });
   chmodSync(file, 0o600);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec('CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
   return db;
 }
