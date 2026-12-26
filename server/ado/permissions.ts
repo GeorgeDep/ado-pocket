@@ -6,6 +6,7 @@ const FRESH_MS = 10 * 60_000;
 
 const permissions = {
   contribute: { securityNamespaceId: GIT, permissions: 4 },
+  pushPastPolicies: { securityNamespaceId: GIT, permissions: 128 },
   editPrs: { securityNamespaceId: GIT, permissions: 16384 },
   bypassPolicies: { securityNamespaceId: GIT, permissions: 32768 },
   queueRuns: { securityNamespaceId: BUILD, permissions: 128 },

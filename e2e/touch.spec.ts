@@ -80,3 +80,32 @@ test('a phone that was signed out before joins once and stays on the steps', asy
   await expect(page.getByRole('listitem')).toHaveCount(3);
   expect(joins).toBe(1);
 });
+
+test('applies a suggestion and says so when the branch has moved', async ({ app }) => {
+  const page = await app.open('/pr/102');
+  const suggest = (line: number) =>
+    page.evaluate(
+      (at) =>
+        fetch('/api/prs/102/threads', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            anchor: { path: 'src/values.ts', side: 'right', start: at, end: at },
+            content: '```suggestion\nchanged\n```',
+          }),
+        }),
+      line,
+    );
+  await suggest(20);
+  const applying = page.getByRole('button', { name: 'Apply' });
+  await expect(applying).toHaveCount(1);
+  await page.route('**/suggestions', (route) => route.abort());
+  await app.commit('fix/mine', 'src/other.ts');
+  await applying.tap();
+  await expect(page.getByText('has changed, so nothing was applied')).toBeVisible();
+  await page.unroute('**/suggestions');
+  await page.reload();
+  await applying.tap();
+  await expect(page.locator('.thread.folded:visible')).toContainText('Resolved');
+  expect((await app.writes()).filter((w) => w.path.endsWith('/pushes'))).toHaveLength(1);
+});

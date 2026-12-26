@@ -1893,6 +1893,40 @@ li.pr-row:hover {
   padding: 0;
   background: none;
 }
+.markdown .suggestion {
+  margin: 0 0 12px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.markdown .suggestion:first-child {
+  margin-top: 6px;
+}
+.markdown .suggestion:last-child {
+  margin-bottom: 0;
+}
+.suggestion .ln {
+  font: 12px / 20px var(--mono);
+  tab-size: 4;
+}
+.suggestion .c {
+  white-space: pre-wrap;
+}
+.markdown .suggestion .c {
+  padding: 0 8px 0 18px;
+  border-radius: 0;
+  background: none;
+  font-size: inherit;
+}
+.suggestion-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px;
+  background: var(--alt);
+}
+.ln + .suggestion-foot {
+  border-top: 1px solid var(--line);
+}
 .markdown blockquote {
   padding-left: 14px;
   color: var(--muted);

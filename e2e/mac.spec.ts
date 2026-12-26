@@ -140,6 +140,46 @@ test('resolves and replies to a thread', async ({ app }) => {
   expect((await app.writes()).map((w) => w.method)).toEqual(['POST', 'PATCH']);
 });
 
+test('suggests a change to a line and applies it to the branch', async ({ app }) => {
+  const page = await app.open('/pr/102/changes/src/values.ts');
+  const line = page.locator('.ln[data-side="right"][data-at="6"]');
+  await line.hover();
+  await page.locator('.add-comment').click();
+  await page.getByRole('button', { name: 'Suggest a change' }).click();
+  const box = page.locator('.line-notes').getByLabel('Comment', { exact: true });
+  await expect(box).toHaveValue('```suggestion\nexport const value6 = 6;\n```\n');
+  await box.fill('```suggestion\nexport const value6 = 66;\n```');
+  await page.getByRole('button', { name: 'Comment', exact: true }).and(page.locator('.primary')).click();
+  const change = page.locator('.suggestion');
+  await expect(change.locator('.ln')).toHaveText(['export const value6 = 6;', 'export const value6 = 66;']);
+  await change.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.locator('.thread.folded')).toContainText('Resolved');
+  await expect(page.locator('.ln[data-t="+"][data-at="6"]')).toHaveText(/export const value6 = 66;/);
+  expect((await app.writes()).map((w) => w.path.split('/').at(-1))).toEqual([
+    'threads',
+    'pushes',
+    expect.stringMatching(/^\d+$/),
+  ]);
+});
+
+test('offers no suggestion to someone who may not push', async ({ app }) => {
+  await app.deny(4);
+  const page = await app.open('/pr/102');
+  await page.getByLabel('Comment', { exact: true }).waitFor();
+  await page.evaluate(() =>
+    fetch('/api/prs/102/threads', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        anchor: { path: 'src/values.ts', side: 'right', start: 6, end: 6 },
+        content: '```suggestion\n```',
+      }),
+    }),
+  );
+  await expect(page.locator('.suggestion .ln')).toHaveText(['export const value6 = 6;']);
+  await expect(page.getByRole('button', { name: 'Apply' })).toHaveCount(0);
+});
+
 test('shows a pushed notification', async ({ app, context }) => {
   await context.grantPermissions(['notifications'], { origin: app.url });
   const page = await app.open('/');

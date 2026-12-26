@@ -1,5 +1,6 @@
 import { FileDiffIcon, ImageIcon } from '@primer/octicons-react';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { suggestionBlock, suggestionsIn } from '../../shared/suggestions';
 import type { Person } from '../../shared/types';
 import { call, usePeople } from './api';
 import { Avatar } from './ui/bits';
@@ -34,9 +35,16 @@ export function toNames(content: string, mentions: Record<string, string>): stri
 }
 
 function toIds(text: string, people: Person[]): string {
-  return [...people]
-    .sort((a, b) => b.name.length - a.name.length)
-    .reduce((out, p) => out.replaceAll(`@${p.name}`, `@<${p.id.toUpperCase()}>`), text);
+  const longestFirst = [...people].sort((a, b) => b.name.length - a.name.length);
+  const code = new Set(suggestionsIn(text).flatMap((s) => s.lines.map((_, i) => s.line + i)));
+  return text
+    .split('\n')
+    .map((line, i) =>
+      code.has(i)
+        ? line
+        : longestFirst.reduce((out, p) => out.replaceAll(`@${p.name}`, `@<${p.id.toUpperCase()}>`), line),
+    )
+    .join('\n');
 }
 
 export function Composer(props: Props) {
@@ -188,7 +196,7 @@ export function Composer(props: Props) {
             type="button"
             className="icon-button"
             aria-label="Suggest a change"
-            onClick={() => insert(`\`\`\`suggestion\n${suggestion}\n\`\`\``)}
+            onClick={() => insert(suggestionBlock(suggestion))}
           >
             <FileDiffIcon />
           </button>

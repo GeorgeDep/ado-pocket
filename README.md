@@ -17,6 +17,7 @@ Download it for the Mac, sign in with Microsoft, and scan a code to have it on y
 
 - Pull requests in three groups: to review, mine and other.
 - Diffs with comments, replies, votes and viewed files.
+- Suggested changes as a small diff, applied to the branch with one button.
 - Full-screen images, one at a time or several next to each other with one zoom for all of them.
 - Merge, auto-complete, abandon, revert, cherry-pick, and skip a policy.
   Only what Azure DevOps lets you do is offered.

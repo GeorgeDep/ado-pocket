@@ -1,6 +1,6 @@
-import type { FileDiff, Token } from '../../shared/types';
+import type { FileDiff, Suggestion, Token } from '../../shared/types';
 import { highlight } from './highlight';
-import { buildHunks, type PlainHunk, parsePatch } from './parse';
+import { buildHunks, type PlainHunk, type PlainLine, parsePatch } from './parse';
 
 export type DiffRequest = {
   dir: string;
@@ -13,6 +13,7 @@ export type DiffRequest = {
   ignoreSpace: boolean;
 };
 export type LinesRequest = { dir: string; path: string; sha: string; from: number; to: number };
+export type SuggestionRequest = { path: string; above: string[]; before: string[]; after: string[] };
 
 const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/i;
 const CACHE_SIZE = 60;
@@ -114,4 +115,25 @@ export async function computeDiff(r: DiffRequest): Promise<FileDiff> {
 export async function readLines({ dir, sha, path, from, to }: LinesRequest): Promise<Token[][]> {
   const file = await source(dir, sha, path);
   return (await tokensIn(file, path, [{ from, to }])).slice(from - 1, Math.min(to, file.lines.length));
+}
+
+export async function compareLines({
+  path,
+  above,
+  before,
+  after,
+}: SuggestionRequest): Promise<Pick<Suggestion, 'before' | 'after'>> {
+  const lead = above.slice(-LEAD_IN);
+  const [old, now] = await Promise.all([
+    highlight([...lead, ...before].join('\n'), path),
+    highlight([...lead, ...after].join('\n'), path),
+  ]);
+  const at = (i: number) => lead.length + i + 1;
+  const plain: PlainLine[] = [
+    ...before.map((text, i): PlainLine => ({ t: '-', o: at(i), n: null, text })),
+    ...after.map((text, i): PlainLine => ({ t: '+', o: null, n: at(i), text })),
+  ];
+  const [hunk] = buildHunks([{ context: '', oldStart: 1, newStart: 1, lines: plain }], old, now);
+  const side = (t: '-' | '+') => (hunk?.lines ?? []).filter((l) => l.t === t).map((l) => l.s);
+  return { before: side('-'), after: side('+') };
 }

@@ -111,6 +111,37 @@ test "a mention is sent as the person's id" {
     assert (sent_body(s, "/api/prs/5/threads") ?? "").contains("Thanks @<ANA>")
 }
 
+test "a suggestion is shown in its place and applied once" {
+    let s = showing(5, APPROVED)
+    let row = "{\"id\":\"x1\",\"thread\":7,\"comment\":1,\"line\":2,\"end\":4,\"before\":[[[\"old\",\"k\"]]],\"after\":[[[\"new\",\"k\",1]]],\"canApply\":true}"
+    comes(mut s, .Suggestions { pr: 5 }, 200, "[$row]")
+    edit(mut s.pr, { mut p => edit(mut p.detail.value, { mut d => d.threads[0].comments[0].content = "Try\n```suggestion\nnew\n```\nplease" }); p.folds.insert(7, true) })
+    let .Some(p) = s.pr else { assert false; return }
+    let .Some(d) = p.detail.value else { assert false; return }
+    let said = said_in(p, d, d.threads[0], d.threads[0].comments[0])
+    assert said.len() == 3 && said[1] is .Change { at: 0 }
+    if said[0] is .Words { text } { assert text == "Try" } else { assert false }
+    if said[2] is .Words { text } { assert text == "please" } else { assert false }
+
+    let path = "/api/prs/5/suggestions/x1/apply"
+    let call = Call { method: "POST", path: path.clone(), then: .Applied { pr: 5, thread: 7 } }
+    handle(mut s, .Call { call: call.clone() })
+    handle(mut s, .Call { call: call.clone() })
+    assert s.net.out.len() == 1 && asked(s, path) && s.sending(path)
+    s.net.out = []
+    comes(mut s, .Done { call: call.clone() }, 409, "{\"error\":\"The code has changed\"}")
+    assert s.toasts[0].text == "The code has changed" && asked(s, "/api/prs/5")
+    comes(mut s, .Done { call }, 200, "{}")
+    let .Some(after) = s.pr else { assert false; return }
+    assert !after.folds.contains(7)
+}
+
+test "a name inside a suggestion stays as it was written" {
+    let s = showing(5, APPROVED)
+    s.picked.push(Person { id: "ana", name: "Ana Torres" })
+    assert s.to_ids("@Ana Torres\n```suggestion\n# @Ana Torres\n```\n@Ana Torres") == "@<ANA>\n```suggestion\n# @Ana Torres\n```\n@<ANA>"
+}
+
 test "a comment stays until the server has taken it" {
     let s = showing(5, APPROVED)
     write_in(mut s, "general:5", "Looks right")

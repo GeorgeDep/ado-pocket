@@ -21,7 +21,23 @@ pub enum Part {
 }
 pub struct Block { pub part: Part, pub depth: u64 = 0, pub quote: u64 = 0, pub marker: str = "", pub tight: bool = false }
 
-priv const TICKS: str = "```"
+/// The run of backticks or tildes a line starts a code block with, or nothing.
+pub fn fence_of(bare: str) -> str {
+    if bare.is_empty() || (bare.byte(0) != '`' && bare.byte(0) != '~') { return "" }
+    let n: u64 = 1
+    while n < bare.len() && bare.byte(n) == bare.byte(0) { n += 1 }
+    if n < 3 || (bare.byte(0) == '`' && bare[n..].contains("`")) { "" } else { bare[0..n].clone() }
+}
+
+pub fn closes(fence: str, line: str) -> bool { let bare = line.trim(); bare.starts_with(fence) && fence_of(bare) == bare }
+
+pub fn suggestion_block(code: str) -> str {
+    let (longest, run): (u64, u64) = (2, 0)
+    for i in 0..code.len() { run = if code.byte(i) == '`' { run + 1 } else { 0 }; longest = std.num.max(longest, run) }
+    let fence = ""
+    for _i in 0..longest + 1 { fence.push("`") }
+    "${fence}suggestion\n$code\n$fence"
+}
 
 priv fn indent_of(line: str) -> u64 {
     let n: u64 = 0
@@ -122,12 +138,12 @@ priv fn read_blocks(lines: [str], ado: str, quote: u64, mut out: Vec<Block>) {
             i += 1
             continue
         }
-        if bare.starts_with(TICKS) || bare.starts_with("~~~") {
+        let fence = fence_of(bare)
+        if !fence.is_empty() {
             flush(mut para, mut base, ado, mut out)
-            let fence = bare[0..3].clone()
             let body: Vec<str> = []
             i += 1
-            while i < lines.len() && !lines[i].trim().starts_with(fence) {
+            while i < lines.len() && !closes(fence, lines[i]) {
                 let cut = std.num.min(indent, indent_of(lines[i]))
                 body.push(lines[i][cut..].clone())
                 i += 1
@@ -205,7 +221,7 @@ priv fn read_blocks(lines: [str], ado: str, quote: u64, mut out: Vec<Block>) {
     flush(mut para, mut base, ado, mut out)
 }
 
-priv fn joined(lines: [str]) -> str {
+pub fn joined(lines: [str]) -> str {
     let out = ""
     for i in 0..lines.len() { if i > 0 { out.push("\n") }; out.push(lines[i]) }
     out
@@ -449,6 +465,14 @@ test "blocks: headings, lists, code, tables and quotes" {
     if b[5].part is .Code { text } { assert text == "let x\n  y" } else { assert false }
     if b[6].part is .Table { rows } { assert rows.len() == 2 && rows[1].len() == 2 && rows[1][1][0].part is .Picture { .. } } else { assert false }
     assert b[7].quote == 1 && b[8].part is .Rule
+}
+
+test "a code block ends only at a fence as long as its own" {
+    let code = "a\n```sh\nrun\n```"
+    let b = read_markdown("${suggestion_block(code)}\nafter", "")
+    assert b.len() == 2
+    if b[0].part is .Code { text } { assert text == code } else { assert false }
+    assert suggestion_block("x") == "```suggestion\nx\n```"
 }
 
 test "html tables and mentions" {

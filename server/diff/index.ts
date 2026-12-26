@@ -1,7 +1,7 @@
-import type { FileDiff, Token } from '../../shared/types';
+import type { FileDiff, Suggestion, Token } from '../../shared/types';
 import { ensureCommits, gitDir } from '../git';
-import type { DiffRequest, LinesRequest } from './compute';
-import type { Job, Reply } from './worker';
+import type { DiffRequest, LinesRequest, SuggestionRequest } from './compute';
+import type { Reply, Task } from './worker';
 
 const POOL_SIZE = 3;
 const CACHE_SIZE = 800;
@@ -31,15 +31,13 @@ function startMember(): Member {
   return member;
 }
 
-function dispatch<T>(
-  job: Omit<Extract<Job, { op: 'diff' }>, 'id'> | Omit<Extract<Job, { op: 'lines' }>, 'id'>,
-) {
+function dispatch<T>(task: Task) {
   pool ??= Array.from({ length: POOL_SIZE }, startMember);
   const member = pool.reduce((a, b) => (b.waiting.size < a.waiting.size ? b : a));
   const id = nextId++;
   return new Promise<T>((resolve, reject) => {
     member.waiting.set(id, { resolve: resolve as (v: unknown) => void, reject });
-    member.worker.postMessage({ id, ...job });
+    member.worker.postMessage({ id, ...task });
   });
 }
 
@@ -59,3 +57,6 @@ export async function fileDiff(repoId: string, r: Omit<DiffRequest, 'dir'>): Pro
 export function fileLines(repoId: string, r: Omit<LinesRequest, 'dir'>): Promise<Token[][]> {
   return dispatch<Token[][]>({ op: 'lines', args: { ...r, dir: gitDir(repoId) } });
 }
+
+export const suggestionDiff = (r: SuggestionRequest) =>
+  dispatch<Pick<Suggestion, 'before' | 'after'>>({ op: 'suggestion', args: r });
