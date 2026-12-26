@@ -899,6 +899,28 @@ svg {
 .detail .stage-icons {
   flex: none;
 }
+.waiting > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 12px 7px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+.waiting > button:hover {
+  background: var(--hover);
+}
+.waiting > button .twist {
+  width: 24px;
+}
+.waiting > ul {
+  background: var(--alt);
+}
+li.pr-row:hover {
+  background: none;
+}
 
 .run-summary {
   max-width: 860px;
@@ -2828,6 +2850,21 @@ select:focus-visible {
   }
   .stage-icons {
     gap: 4px;
+  }
+  .waiting > button {
+    gap: 12px;
+    min-height: 44px;
+    padding: 6px 14px 6px 18px;
+    font-size: 14px;
+  }
+  .waiting > button:hover {
+    background: none;
+  }
+  .waiting > button .twist {
+    width: 32px;
+  }
+  li.pr-row:active {
+    background: none;
   }
   .run-summary {
     padding: 18px 16px 4px;

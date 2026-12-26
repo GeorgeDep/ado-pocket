@@ -107,6 +107,33 @@ test('shows what is live in each environment', async () => {
   ]);
 });
 
+test('says what each environment has yet to get from the one before it', async () => {
+  const environments = await ok<Environment[]>('GET', '/environments');
+  const waiting = (name: string) =>
+    environments
+      .find((e) => e.name === name)
+      ?.deployments.map((d) => [d.pipeline.name, d.waiting.map((c) => [c.pr, c.subject, c.author])]);
+  expect(waiting('dev')).toEqual([
+    ['api', []],
+    ['app', []],
+  ]);
+  expect(waiting('test')).toEqual([
+    ['app', []],
+    ['api', [[89, 'Name the order that failed', 'Sam Reid']]],
+  ]);
+  expect(waiting('prod')).toEqual([
+    [
+      'api',
+      [
+        [88, 'Load the orders in one pass', 'Ana Torres'],
+        [null, 'Raise the memory limit', 'Sam Reid'],
+        [86, 'Keep the orders of a deleted customer in the yearly totals', 'Ana Torres'],
+        [84, 'Page through the orders', 'Lee Park'],
+      ],
+    ],
+  ]);
+});
+
 test('describes a run down to the failing step and its log', async () => {
   const run = await detail(9002);
   expect(run.stages.map((s) => [s.name, s.state])).toEqual([

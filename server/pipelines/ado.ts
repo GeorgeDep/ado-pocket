@@ -215,7 +215,7 @@ export async function tags(repoId: string): Promise<string[]> {
 const subjects = new Map<string, string>();
 const prTitles = new Map<string, string>();
 
-async function readableSubject(message: string): Promise<string> {
+export async function readableSubject(message: string): Promise<string> {
   const subject = message.split('\n')[0] ?? '';
   const pr = /^Merge pull request (\d+) from /.exec(subject)?.[1];
   if (!pr) return subject;

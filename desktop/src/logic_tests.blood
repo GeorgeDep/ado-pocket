@@ -359,3 +359,20 @@ test "a pull request says how many lines it changes, unless they are not counted
     assert listed(",\"lines\":null") is .Some(p) && p.lines is .None
     assert listed("") is .Some(p) && p.lines is .None
 }
+
+test "what waits for an environment opens in the list and closes again" {
+    let s = signed_in()
+    handle(mut s, .Section { to: .pipelines })
+    let pipeline = "\"pipeline\":{\"id\":1,\"name\":\"app\",\"repoId\":\"app\"},\"live\":${a_run(30, "passed", "24")}"
+    comes(mut s, .Environments, 200, "[{\"id\":2,\"name\":\"test\",\"deployments\":[{$pipeline}]},{\"id\":3,\"name\":\"prod\",\"deployments\":[{$pipeline,\"waiting\":[{\"sha\":\"abc\",\"subject\":\"Values\",\"author\":\"Ana Torres\",\"pr\":88},{\"sha\":\"def\",\"subject\":\"Pushed\",\"author\":\"Sam Reid\",\"pr\":null}]}]}]")
+    let .Some(all) = s.environments.value else { assert false; return }
+    assert all[0].deployments[0].waiting.is_empty()
+    let waiting = all[1].deployments[0].waiting.clone()
+    assert waiting_label(waiting) == "1 pull request, 1 commit waiting"
+    assert waiting_label([waiting[0].clone(), waiting[0].clone()]) == "2 pull requests waiting"
+    assert waiting_label([waiting[1].clone()]) == "1 commit waiting"
+    handle(mut s, .Unfold { deployment: "3 1" })
+    assert s.unfolded == ["3 1"]
+    handle(mut s, .Unfold { deployment: "3 1" })
+    assert s.unfolded.is_empty()
+}

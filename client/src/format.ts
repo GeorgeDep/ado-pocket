@@ -1,4 +1,4 @@
-import type { CheckState, MergeStrategy, RunState, ThreadStatus, Vote } from '../../shared/types';
+import type { CheckState, MergeStrategy, RunChange, RunState, ThreadStatus, Vote } from '../../shared/types';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -49,6 +49,13 @@ export function dayLabel(iso: string, now = new Date()): string {
 export const lines = (n: number) => (n < 10_000 ? `${n}` : `${Math.round(n / 1000)}k`);
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export function waitingLabel(changes: RunChange[]): string {
+  const prs = changes.filter((c) => c.pr !== null).length;
+  const commits = changes.length - prs;
+  const parts = [prs > 0 && plural(prs, 'pull request'), commits > 0 && plural(commits, 'commit')];
+  return `${parts.filter(Boolean).join(', ')} waiting`;
+}
 
 export function splitPath(path: string): [dir: string, name: string] {
   const cut = path.lastIndexOf('/') + 1;

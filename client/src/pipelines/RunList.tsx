@@ -1,8 +1,8 @@
-import { SyncIcon, TagIcon } from '@primer/octicons-react';
+import { ChevronDownIcon, GitCommitIcon, GitMergeIcon, SyncIcon, TagIcon } from '@primer/octicons-react';
 import { useState } from 'react';
-import type { Deployment, GitRef, RunKind, RunSummary, StageSummary } from '../../../shared/types';
+import type { Deployment, GitRef, RunChange, RunKind, RunSummary, StageSummary } from '../../../shared/types';
 import { fetchRuns, isActive, useEnvironments, usePipelines, useRuns } from '../api';
-import { ago, dayLabel, runLabel } from '../format';
+import { ago, dayLabel, runLabel, waitingLabel } from '../format';
 import { inRepos, ListFrame, ListRow, matches } from '../ListFrame';
 import { type Prefs, setPrefs, usePrefs } from '../prefs';
 import { paths } from '../router';
@@ -192,7 +192,7 @@ function Environments({ repos, text, selected }: ListProps) {
 }
 
 function DeploymentRows({
-  deployment: { pipeline, live, liveAt, latest },
+  deployment: { pipeline, live, liveAt, latest, waiting },
   selected,
 }: {
   deployment: Deployment;
@@ -235,6 +235,56 @@ function DeploymentRows({
           </span>
         </ListRow>
       )}
+      {waiting.length > 0 && <Waiting changes={waiting} />}
+    </>
+  );
+}
+
+function Waiting({ changes }: { changes: RunChange[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="waiting">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <ChevronDownIcon className="twist" />
+        <span className="ellipsis">{waitingLabel(changes)}</span>
+      </button>
+      {open && (
+        <ul>
+          {changes.map((c) =>
+            c.pr ? (
+              <ListRow key={c.sha} to={paths.pr(c.pr)} over selected={false}>
+                <WaitingChange change={c} />
+              </ListRow>
+            ) : (
+              <li key={c.sha} className="pr-row">
+                <WaitingChange change={c} />
+              </li>
+            ),
+          )}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function WaitingChange({ change: { sha, subject, author, pr } }: { change: RunChange }) {
+  const size = usePhone() ? 20 : 16;
+  return (
+    <>
+      <span className="pr-lead">
+        {pr ? (
+          <GitMergeIcon size={size} className="tone-merged" aria-label="Pull request" />
+        ) : (
+          <GitCommitIcon size={size} className="tone-muted" aria-label="Commit" />
+        )}
+      </span>
+      <span className="pr-main">
+        <span className="pr-title">{subject}</span>
+        <span className="pr-meta">
+          <span>{pr ? `#${pr}` : sha.slice(0, 8)}</span>
+          <span className="ellipsis">{author}</span>
+        </span>
+      </span>
     </>
   );
 }

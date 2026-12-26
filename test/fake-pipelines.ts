@@ -85,6 +85,7 @@ export function createFakePipelines(o: {
   ana: RawIdentity;
   lee: RawIdentity;
   prHead: string;
+  api: { prod: string; test: string; dev: string };
 }) {
   const { me, ana, lee, repos } = o;
   const definition = (id: number, name: string, repoId: string, repoName: string): RawDefinition => ({
@@ -253,6 +254,7 @@ export function createFakePipelines(o: {
     ],
   });
 
+  const live: Record<number, string> = { 8030: o.api.prod, 8040: o.api.test, 8044: o.api.dev };
   for (let i = 0; i < 45; i++) {
     const id = 8000 + i;
     addBuild(
@@ -261,6 +263,7 @@ export function createFakePipelines(o: {
         pipeline: API_PIPELINE,
         minutesAgo: 60 * (60 + (45 - i) * 5),
         subject: `Older api change ${i + 1}`,
+        sourceVersion: live[id],
       },
       [passed('Deploy to dev')],
     );

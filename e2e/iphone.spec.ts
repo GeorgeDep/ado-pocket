@@ -197,6 +197,19 @@ test('approves a deployment to production', async ({ app }) => {
   await expect(here(page).getByText('Needs your approval')).toHaveCount(0);
 });
 
+test('goes from what waits for production to a pull request and back', async ({ app }) => {
+  const page = await app.open('/pipelines');
+  await here(page).getByRole('tab', { name: 'Environments' }).tap();
+  await here(page).getByRole('button', { name: '3 pull requests, 1 commit waiting' }).tap();
+  await here(page)
+    .getByRole('link', { name: /Page through the orders/ })
+    .tap();
+  await expect(page).toHaveURL(/\/pr\/84$/);
+  await here(page).getByRole('button', { name: 'Back' }).tap();
+  await expect(page).toHaveURL(/\/pipelines$/);
+  await expect(here(page).getByRole('link', { name: /Page through the orders/ })).toBeVisible();
+});
+
 test('goes from a failed run to the error in its log and back', async ({ app }) => {
   const page = await app.open('/pipelines');
   await here(page).getByText('Count the rows in orders').tap();

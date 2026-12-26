@@ -145,6 +145,7 @@ pub fn handle(mut s: State, move m: Msg) {
             refilter(mut s)
         }
         .AllRepos => { s.prefs.repos = []; refilter(mut s) }
+        .Unfold { deployment } => if s.unfolded.find_index({ d => d == deployment }) is .Some(at) { let _ = s.unfolded.try_remove(at) } else { s.unfolded.push(deployment.clone()) }
         .Fold { group } => if s.prefs.collapsed.find_index({ g => g == group }) is .Some(at) { let _ = s.prefs.collapsed.try_remove(at) } else { s.prefs.collapsed.push(group.clone()) }
         .Call { call } => { foresee(mut s, call); s.call(call.clone()) }
         .Viewed { paths, on } => viewed(mut s, paths, on)

@@ -164,6 +164,22 @@ export async function lineTotal(repoId: string, target: string, head: string): P
   return { additions: count(/(\d+) insertion/), deletions: count(/(\d+) deletion/) };
 }
 
+export type Commit = { sha: string; parents: string[]; author: string; subject: string; copied: boolean };
+
+/** What `to` holds and `from` does not, newest first; `copied` when `from` has the same change as another commit. */
+export async function commitsBetween(repoId: string, from: string, to: string): Promise<Commit[]> {
+  await ensureCommits(repoId, [from, to]);
+  const format = '--format=%m%x00%H%x00%P%x00%an%x00%s';
+  const range = `${from}...${to}`;
+  const said = await git(['-C', gitDir(repoId), 'rev-list', '--right-only', '--cherry-mark', format, range]);
+  return said.split('\n').flatMap((line) => {
+    const [mark, sha, parents = '', author = '', subject = ''] = line.split('\0');
+    return sha
+      ? [{ sha, parents: parents.split(' ').filter(Boolean), author, subject, copied: mark === '=' }]
+      : [];
+  });
+}
+
 export async function parentOf(repoId: string, sha: string): Promise<string> {
   await ensureCommits(repoId, [sha]);
   const line = await git(['-C', gitDir(repoId), 'rev-list', '--parents', '-n', '1', sha]);

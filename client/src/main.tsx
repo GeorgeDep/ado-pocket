@@ -51,7 +51,7 @@ if (root) {
         persistOptions={{
           persister,
           maxAge: 7 * DAY,
-          buster: '1',
+          buster: '2',
           dehydrateOptions: {
             shouldDehydrateQuery: ({ queryKey, state }) =>
               state.status === 'success' && persisted.has(String(queryKey[0])) && !signedOut(state.data),

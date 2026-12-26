@@ -222,6 +222,27 @@ test('shows what each environment runs', async ({ app }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Finished earlier');
 });
 
+test('opens a pull request that waits to go to production', async ({ app }) => {
+  const page = await app.open('/pipelines');
+  const list = page.getByRole('region', { name: 'Pipelines' });
+  await list.getByRole('tab', { name: 'Environments' }).click();
+  const group = (n: number) => list.locator('.group').nth(n);
+  await expect(group(1).getByRole('button')).toHaveText(['1 pull request waiting']);
+  await expect(group(0).getByRole('button')).toHaveCount(0);
+  await group(2).getByRole('button', { name: '3 pull requests, 1 commit waiting' }).click();
+  await expect(group(2).locator('.waiting li')).toContainText([
+    /Load the orders.*#88Ana Torres/,
+    /Raise the memory limit.*Sam Reid/,
+    /Keep the orders.*#86Ana Torres/,
+    /Page through the orders.*#84Lee Park/,
+  ]);
+  await group(2)
+    .getByRole('link', { name: /Load the orders/ })
+    .click();
+  await expect(page).toHaveURL(/\/pr\/88$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Load the orders in one pass/);
+});
+
 test('reads a failing log and reruns the failed jobs', async ({ app }) => {
   const page = await app.open('/runs/9002');
   await page.locator('.run-error').click();

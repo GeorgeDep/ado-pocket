@@ -8,7 +8,7 @@ import type {
   RawThread,
 } from '../server/ado/raw';
 import { createFakePipelines, MERGE_COMMIT } from './fake-pipelines';
-import { buildFixture } from './fixture-repo';
+import { buildApiFixture, buildFixture } from './fixture-repo';
 
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 export const PROJECT_NAME = 'Web Shop';
@@ -76,6 +76,7 @@ const buildPolicy = (status: RawEvaluation['status']): RawEvaluation => ({
 
 export function createFakeAdo(root: string, port = 0) {
   const fixture = buildFixture(root, REPO);
+  const api = buildApiFixture(root, API_REPO);
   let nextId = 5000;
   const id = () => nextId++;
   const state: State = {
@@ -99,6 +100,7 @@ export function createFakeAdo(root: string, port = 0) {
     ana,
     lee,
     prHead: fixture.update2,
+    api,
   });
   let base = '';
 
@@ -141,7 +143,7 @@ export function createFakeAdo(root: string, port = 0) {
         createdDate: hoursAgo(3 - i),
         author: full.createdBy,
         sourceRefCommit: { commitId: h },
-        commonRefCommit: { commitId: fixture.base },
+        commonRefCommit: { commitId: full.lastMergeTargetCommit?.commitId ?? '' },
       })),
     );
     return full;
@@ -239,6 +241,25 @@ export function createFakeAdo(root: string, port = 0) {
       },
       [fixture.mineHead],
     );
+    for (const [pullRequestId, title, createdBy, head] of [
+      [84, 'Page through the orders', lee, api.pages],
+      [86, 'Keep the orders of a deleted customer in the yearly totals', ana, api.test],
+      [88, 'Load the orders in one pass', ana, api.test],
+      [89, 'Name the order that failed', me, api.dev],
+    ] as const) {
+      addPr(
+        {
+          pullRequestId,
+          title,
+          createdBy,
+          repository: { id: API_REPO, name: 'acme-shop-api' },
+          status: 'completed',
+          closedDate: hoursAgo(140 - pullRequestId),
+          lastMergeTargetCommit: { commitId: api.prod },
+        },
+        [head],
+      );
+    }
   }
 
   const missing = (message: string) => ({ message: `TF401180: ${message}`, typeKey: 'NotFound' });
@@ -556,6 +577,7 @@ export function createFakeAdo(root: string, port = 0) {
   return {
     url: base,
     fixture,
+    api,
     state,
     pipelines,
     comment,
