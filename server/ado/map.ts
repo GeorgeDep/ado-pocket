@@ -79,7 +79,7 @@ export function summary(
 
 const threadStatuses: ThreadStatus[] = ['active', 'pending', 'fixed', 'wontFix', 'closed', 'byDesign'];
 
-function anchor(t: RawThread): ThreadAnchor | null {
+export function anchor(t: RawThread): ThreadAnchor | null {
   const c = t.threadContext;
   if (!c?.filePath) return null;
   const path = c.filePath.replace(/^\//, '');

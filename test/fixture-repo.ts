@@ -12,6 +12,39 @@ export type Fixture = {
   files: string[];
 };
 
+/** Commits onto a branch of a bare repository, the way a push through the REST API does. */
+export function commitFiles(
+  dir: string,
+  branch: { name: string; objectId: string },
+  message: string,
+  files: { path: string; body: string | Uint8Array }[],
+): string {
+  const git = (args: string[], stdin?: string | Uint8Array) => {
+    const run = Bun.spawnSync(['git', '-C', dir, ...args], {
+      stdin: stdin === undefined ? 'ignore' : Buffer.from(stdin as Uint8Array),
+      env: {
+        ...process.env,
+        GIT_INDEX_FILE: join(dir, 'pushed-index'),
+        GIT_AUTHOR_NAME: 'Sam Reid',
+        GIT_AUTHOR_EMAIL: 'sam@example.com',
+        GIT_COMMITTER_NAME: 'Sam Reid',
+        GIT_COMMITTER_EMAIL: 'sam@example.com',
+        GIT_CONFIG_GLOBAL: '/dev/null',
+      },
+    });
+    if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+    return run.stdout.toString().trim();
+  };
+  git(['read-tree', branch.objectId]);
+  for (const { path, body } of files) {
+    const blob = git(['hash-object', '-w', '--stdin'], body);
+    git(['update-index', '--add', '--cacheinfo', `100644,${blob},${path}`]);
+  }
+  const sha = git(['commit-tree', git(['write-tree']), '-p', branch.objectId, '-m', message]);
+  git(['update-ref', branch.name, sha]);
+  return sha;
+}
+
 const numbered = (n: number, change: (i: number) => string | null = () => null) =>
   `${Array.from({ length: n }, (_, i) => change(i + 1) ?? `export const value${i + 1} = ${i + 1};`).join('\n')}\n`;
 

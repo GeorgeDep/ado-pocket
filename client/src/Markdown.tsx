@@ -8,6 +8,7 @@ import remarkGfm from 'remark-gfm';
 import { useSession } from './api';
 import { openPictures, pictureUrl } from './images';
 import { paths } from './router';
+import { CodeBlock } from './Suggestion';
 import { Link } from './ui/Link';
 
 const MENTION = /@<([0-9A-F-]{36})>/gi;
@@ -81,6 +82,9 @@ const components: Components = {
         <img src={url} alt={alt} decoding="async" />
       </button>
     );
+  },
+  pre({ node, children }) {
+    return <CodeBlock line={node?.position?.start.line}>{children}</CodeBlock>;
   },
   table({ children }) {
     return (

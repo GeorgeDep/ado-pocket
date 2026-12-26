@@ -14,6 +14,7 @@ import { cached } from '../cached';
 import { config } from '../config';
 import { AdoError, ado, adoFetch } from './client';
 import {
+  branchName,
   checks,
   isHuman,
   lastReviewedUpdate,
@@ -29,7 +30,17 @@ import {
   update,
 } from './map';
 import { allowed, branchToken } from './permissions';
-import type { List, RawCommit, RawEvaluation, RawIteration, RawPr, RawStatus, RawThread } from './raw';
+import type {
+  List,
+  RawCommit,
+  RawEvaluation,
+  RawIteration,
+  RawPolicy,
+  RawPr,
+  RawRef,
+  RawStatus,
+  RawThread,
+} from './raw';
 
 const project = config.adoProject;
 const git = `${project}/_apis/git`;
@@ -108,12 +119,15 @@ export async function findPr(id: number): Promise<RawPr> {
   return ado<RawPr>(`${git}/pullrequests/${id}`);
 }
 
-const rawThreads = async (pr: PrRef, iteration?: number) =>
+export const rawThreads = async (pr: PrRef, iteration?: number) =>
   (
     await ado<List<RawThread>>(`${prPath(pr)}/threads`, {
       query: iteration ? { $iteration: iteration, $baseIteration: 0 } : {},
     })
   ).value;
+
+export const rawIterations = async (pr: PrRef) =>
+  (await ado<List<RawIteration>>(`${prPath(pr)}/iterations`)).value;
 
 const rawEvaluations = async (id: number) =>
   (
@@ -194,7 +208,7 @@ export async function detail(
   const path = prPath(ref);
   const [pr, iterations, evaluations, statuses, commits, labels, items, repos] = await Promise.all([
     rawPr(ref),
-    ado<List<RawIteration>>(`${path}/iterations`),
+    rawIterations(ref),
     rawEvaluations(ref.id),
     rawStatuses(ref),
     ado<List<RawCommit>>(`${path}/commits`, { query: { $top: 250 } }),
@@ -202,7 +216,7 @@ export async function detail(
     workItems(ref),
     repositories(),
   ]);
-  const updates = iterations.value.map(update);
+  const updates = iterations.map(update);
   const latest = updates.at(-1);
   const [raw, permissions, conflicts] = await Promise.all([
     rawThreads(ref, latest?.id),
@@ -349,7 +363,7 @@ const statusCodes: Record<Exclude<ThreadStatus, 'unknown'>, number> = {
 };
 
 export async function latestIteration(pr: PrRef): Promise<number | undefined> {
-  return (await ado<List<RawIteration>>(`${prPath(pr)}/iterations`)).value.at(-1)?.id;
+  return (await rawIterations(pr)).at(-1)?.id;
 }
 
 export async function trackingIds(pr: PrRef, iteration: number): Promise<Map<string, number>> {
@@ -522,6 +536,66 @@ export async function branchFromPr(
   }
   return branch;
 }
+
+export type SourceBranch = {
+  path: string;
+  ref: string;
+  head: string | undefined;
+  canPush: boolean;
+};
+
+export async function sourceBranch(pr: RawPr): Promise<SourceBranch> {
+  const { id, project: home } = pr.forkSource?.repository ?? pr.repository;
+  const owner = home?.id ?? (await projectId());
+  const ref = pr.sourceRefName;
+  const path = `${owner}/_apis/git/repositories/${id}`;
+  const token = branchToken(owner, id, branchName(ref));
+  const [me, [contribute, pastPolicies], refs, policies] = await Promise.all([
+    whoAmI(),
+    allowed([
+      { permission: 'contribute', token },
+      { permission: 'pushPastPolicies', token },
+    ]),
+    ado<List<RawRef>>(`${path}/refs`, { query: { filter: ref.replace(/^refs\//, '') } }),
+    ado<List<RawPolicy>>(`${owner}/_apis/git/policy/configurations`, {
+      query: { repositoryId: id, refName: ref },
+    }),
+  ]);
+  const branch = refs.value.find((r) => r.name === ref);
+  const locked = branch?.isLocked === true && branch.isLockedBy?.id !== me.id;
+  const needsPr = policies.value.some(
+    (p) => p.isEnabled && p.isBlocking && !p.isDeleted && p.settings.scope?.some((s) => s.refName),
+  );
+  return {
+    path,
+    ref,
+    head: branch?.objectId,
+    canPush: Boolean(contribute) && !locked && (!needsPr || Boolean(pastPolicies)),
+  };
+}
+
+export const pushFile = (
+  branch: SourceBranch,
+  { head, path, text, message }: { head: string; path: string; text: string; message: string },
+) =>
+  ado(`${branch.path}/pushes`, {
+    method: 'POST',
+    body: {
+      refUpdates: [{ name: branch.ref, oldObjectId: head }],
+      commits: [
+        {
+          comment: message,
+          changes: [
+            {
+              changeType: 'edit',
+              item: { path: `/${path}` },
+              newContent: { content: Buffer.from(text).toString('base64'), contentType: 'base64encoded' },
+            },
+          ],
+        },
+      ],
+    },
+  });
 
 export async function searchPeople(query: string): Promise<Person[]> {
   const { results } = await ado<{

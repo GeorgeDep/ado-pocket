@@ -21,6 +21,10 @@ Bun.serve({
       ado.state.denied = new Set(url.searchParams.getAll('permission').map(Number));
       forgetPermissions();
     }
+    if (url.pathname === '/commit') {
+      const { branch = '', path = '' } = Object.fromEntries(url.searchParams);
+      ado.commit(branch, [{ path, body: 'More\n' }]);
+    }
     if (url.pathname === '/writes') return Response.json(ado.state.writes);
     if (url.pathname === '/pr') return Response.json(ado.state.prs.get(Number(url.searchParams.get('id'))));
     return new Response('ok');

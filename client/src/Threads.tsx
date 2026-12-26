@@ -8,14 +8,16 @@ import {
 } from '@primer/octicons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { suggestionsIn } from '../../shared/suggestions';
 import type { Comment, Draft, PrDetail, Thread, ThreadStatus } from '../../shared/types';
-import { call, fetchLines, queryClient, useFiles, usePrAction } from './api';
+import { call, fetchLines, queryClient, useFiles, usePrAction, useSuggestions } from './api';
 import { Composer, toNames } from './Composer';
 import { ago, fullDate, plural, splitPath, threadLabel } from './format';
 import { Markdown } from './Markdown';
 import { newId } from './plain';
 import { Tokens } from './pr/Tokens';
 import { everything, navigate, paths } from './router';
+import { SuggestedIn } from './Suggestion';
 import { Avatar } from './ui/bits';
 import { Menu, type MenuItem } from './ui/Menu';
 import { toast } from './ui/Toast';
@@ -74,7 +76,7 @@ export function ThreadCard({ pr, thread, showPlace = false }: Props) {
       {showPlace && thread.anchor && <Place pr={pr} thread={thread} />}
       <div className="thread-comments">
         {thread.comments.map((c) => (
-          <CommentView key={c.id} pr={pr} thread={thread} comment={c} />
+          <CommentView key={c.id} pr={pr} thread={thread} comment={c} onApplied={() => setOpen(false)} />
         ))}
       </div>
       {replying ? (
@@ -191,9 +193,13 @@ function Place({ pr, thread }: { pr: PrDetail; thread: Thread }) {
   );
 }
 
-function CommentView({ pr, thread, comment }: { pr: PrDetail; thread: Thread; comment: Comment }) {
+type CommentProps = { pr: PrDetail; thread: Thread; comment: Comment; onApplied: () => void };
+
+function CommentView({ pr, thread, comment, onApplied }: CommentProps) {
   const act = usePrAction(pr.id);
   const [editing, setEditing] = useState(false);
+  const suggestions = useSuggestions(pr.id, suggestionsIn(comment.content).length > 0);
+  const found = (suggestions.data ?? []).filter((s) => s.thread === thread.id && s.comment === comment.id);
   const path = `/threads/${thread.id}/comments/${comment.id}`;
   const me = queryClient.getQueryData<{ me: { id: string; name: string } | null }>(['session'])?.me;
   const liked = comment.likes.some((p) => p.id === me?.id);
@@ -285,7 +291,9 @@ function CommentView({ pr, thread, comment }: { pr: PrDetail; thread: Thread; co
             )}
           />
         ) : (
-          <Markdown text={comment.content} mentions={pr.mentions} />
+          <SuggestedIn.Provider value={{ pr: pr.id, found, onApplied }}>
+            <Markdown text={comment.content} mentions={pr.mentions} />
+          </SuggestedIn.Provider>
         )}
       </div>
     </div>

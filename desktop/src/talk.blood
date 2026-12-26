@@ -4,6 +4,7 @@ pub const CARD: f32 = 760.0
 priv const HEAD: f32 = 24.0
 priv const FOOT: f32 = 45.0
 priv const PERSON: f32 = 28.0
+priv const SAID_GAP: f32 = 10.0
 
 pub struct Ways { pub main: str, pub how: How = .Now, pub other: str = "", pub other_how: How = .Now, pub cancel: bool = true, pub suggest: bool = false }
 
@@ -31,7 +32,7 @@ pub fn draw_composer(mut look: Look, mut v: ui.View<Msg>, key: str, s: State, ar
         v.row("bar", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 6.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
             let busy = s.uploading.contains(area)
             icon_button(look, mut v, "image", "image", "Add image", .Do { order: .PickImage { area: area.clone() } }, 28.0, false, busy)
-            if ways.suggest { icon_button(look, mut v, "suggest", "file-diff", "Suggest a change", .Insert { area: area.clone(), text: "```suggestion\n${s.picked_text()}\n```" }) }
+            if ways.suggest { icon_button(look, mut v, "suggest", "file-diff", "Suggest a change", .Insert { area: area.clone(), text: suggestion_block(s.picked_text()) }) }
             v.spacer("mid", .Fill, .Fixed(1.0))
             let off = a.text.trim().is_empty() || busy || !s.uploading.is_empty()
             if ways.cancel { button(look, mut v, "stop", "Cancel", .Plain, .Unwrite { area: area.clone() }) }
@@ -83,10 +84,75 @@ priv fn body_width(wide: f32) -> f32 { wide - 2.0 - 24.0 - 34.0 }
 
 priv fn edit_area(d: PrDetail, t: Thread, c: Comment) -> str { "edit:${d.id}:${t.id}:${c.id}" }
 
-priv fn comment_height(mut look: Look, s: State, d: PrDetail, t: Thread, c: Comment, wide: f32) -> f32 needs { Mac } {
+pub enum Said { Words { text: str }, Change { at: u64 } }
+
+/// A comment's text with the suggestions the server found in it taken out, in order.
+pub fn said_in(p: PrView, d: PrDetail, t: Thread, c: Comment) -> Vec<Said> {
+    let out: Vec<Said> = []
+    let lines = [l.clone() for l in c.content.split("\n")]
+    let from: u64 = 0
+    for i in 0..p.suggestions.len() {
+        let x = p.suggestions[i]
+        if x.thread != t.id || x.comment != c.id || x.line <= from || x.end > lines.len() { continue }
+        let words = joined(lines[from..x.line - 1])
+        if !words.trim().is_empty() { out.push(.Words { text: with_names(words, d.mentions, true) }) }
+        out.push(.Change { at: i })
+        from = x.end
+    }
+    let rest = joined(lines[from..])
+    if out.is_empty() || !rest.trim().is_empty() { out.push(.Words { text: with_names(rest, d.mentions, true) }) }
+    out
+}
+
+priv fn change_lines(x: Suggestion) -> Vec<DiffLine> {
+    let out: Vec<DiffLine> = [DiffLine { t: "-", s: l.clone() } for l in x.before]
+    for l in x.after { out.push(DiffLine { t: "+", s: l.clone() }) }
+    out
+}
+
+priv fn suggestion_height(mut look: Look, x: Suggestion, wide: f32) -> f32 needs { Mac } {
+    let h: f32 = if x.canApply { 2.0 + FOOT } else { 2.0 }
+    for l in change_lines(x) { h += change_tall(mut look, l, wide - 2.0) }
+    h
+}
+
+priv fn said_height(mut look: Look, p: PrView, said: [Said], wide: f32) -> f32 needs { Mac } {
+    let h: f32 = (said.len() - 1).to_f32() * SAID_GAP + above(said)
+    for x in said { h += match x { .Words { text } => text_height(mut look, text, wide), .Change { at } => suggestion_height(mut look, p.suggestions[at], wide) } }
+    h
+}
+
+priv fn above(said: [Said]) -> f32 { if said[0] is .Change { .. } { 4.0 } else { 0.0 } }
+
+priv fn draw_said(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, said: [Said], wide: f32) needs { Mac } {
+    v.col("said", ui.Box { w: .Fixed(wide), h: .Fixed(said_height(mut look, p, said, wide)), gap: SAID_GAP, pad: inset(0.0, above(said), 0.0, 0.0) }) { mut v =>
+        for i in 0..said.len() {
+            match said[i] {
+                .Words { text } => { let _ = draw_text(mut look, mut v, "text$i", text, wide) }
+                .Change { at } => draw_suggestion(mut look, mut v, "change$i", s, p, p.suggestions[at], wide)
+            }
+        }
+    }
+}
+
+priv fn draw_suggestion(mut look: Look, mut v: ui.View<Msg>, key: str, s: State, p: PrView, x: Suggestion, wide: f32) needs { Mac } {
+    let lines = change_lines(x)
+    v.col(key, ui.Box { w: .Fixed(wide), h: .Fixed(suggestion_height(mut look, x, wide)), pad: ui.Insets.all(1.0), style: v.style(ui.Style { radius: 6.0, ..card_style(look) }) }) { mut v =>
+        for i in 0..lines.len() { draw_change(mut look, mut v, i, lines[i], wide - 2.0) }
+        if x.canApply {
+            rule(look, mut v, "foot-line")
+            v.row("foot", ui.Box { w: .Fill, h: .Fixed(FOOT - 1.0), justify: .End, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: v.style(ui.Style { bg: .Some(look.p.alt) }) }) { mut v =>
+                let path = "/api/prs/${p.id}/suggestions/${x.id}/apply"
+                button(look, mut v, "apply", "Apply", .Plain, .Call { call: Call { method: "POST", path: path.clone(), then: .Applied { pr: p.id, thread: x.thread } } }, .Hug, s.sending(path))
+            }
+        }
+    }
+}
+
+priv fn comment_height(mut look: Look, s: State, p: PrView, d: PrDetail, t: Thread, c: Comment, wide: f32) -> f32 needs { Mac } {
     let w = body_width(wide)
     let area = edit_area(d, t, c)
-    20.0 + HEAD + 2.0 + (if s.writes(area) { composer_height(mut look, s, area, w) + 4.0 } else { text_height(mut look, with_names(c.content, d.mentions, true), w) })
+    20.0 + HEAD + 2.0 + (if s.writes(area) { composer_height(mut look, s, area, w) + 4.0 } else { said_height(mut look, p, said_in(p, d, t, c), w) })
 }
 
 priv fn place_height(s: State, p: PrView, t: Thread) -> f32 {
@@ -100,7 +166,7 @@ pub fn thread_height(mut look: Look, s: State, p: PrView, d: PrDetail, t: Thread
     if !thread_open(p, t) { return 34.0 }
     let h: f32 = 2.0
     if place { h += place_height(s, p, t) }
-    for c in t.comments { h += comment_height(mut look, s, d, t, c, wide) }
+    for c in t.comments { h += comment_height(mut look, s, p, d, t, c, wide) }
     let area = "reply:${d.id}:${t.id}"
     if s.writes(area) { h += composer_height(mut look, s, area, wide - 2.0) + 1.0 } else if d.canEdit { h += FOOT }
     h
@@ -128,7 +194,7 @@ pub fn draw_thread(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: 
     }
     v.col(key, ui.Box { w: .Fixed(wide), h: .Fixed(tall), pad: ui.Insets.all(1.0), style: v.style(card_style(look)) }) { mut v =>
         if place { draw_place(mut look, mut v, s, p, d, t, wide - 2.0) }
-        for c in t.comments { draw_comment(mut look, mut v, s, d, t, c, wide) }
+        for c in t.comments { draw_comment(mut look, mut v, s, p, d, t, c, wide) }
         let area = "reply:${d.id}:${t.id}"
         let open = t.status is .active | .pending
         if s.writes(area) {
@@ -178,11 +244,11 @@ pub fn line_number(look: Look, mut v: ui.View<Msg>, key: str, text: str, wide: f
     v.text_box(key, text, .Fixed(wide), .Fixed(16.0), v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_MONO, .Right), color: .Some(look.p.faint), pad: inset(0.0, 0.0, 10.0, 0.0), skip_text_measure: true }))
 }
 
-priv fn draw_comment(mut look: Look, mut v: ui.View<Msg>, s: State, d: PrDetail, t: Thread, c: Comment, wide: f32) needs { Mac } {
+priv fn draw_comment(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrDetail, t: Thread, c: Comment, wide: f32) needs { Mac } {
     let q = look.p
     let w = body_width(wide)
     let me = s.me().id
-    v.row("comment${c.id}", ui.Box { w: .Fill, h: .Fixed(comment_height(mut look, s, d, t, c, wide)), gap: 10.0, pad: ui.Insets.xy(12.0, 10.0) }) { mut v =>
+    v.row("comment${c.id}", ui.Box { w: .Fill, h: .Fixed(comment_height(mut look, s, p, d, t, c, wide)), gap: 10.0, pad: ui.Insets.xy(12.0, 10.0) }) { mut v =>
         avatar(mut look, mut v, "who", c.author, 24.0)
         v.col("main", ui.Box { w: .Fixed(w), h: .Fill, gap: 2.0 }) { mut v =>
             v.row("head", ui.Box { w: .Fill, h: .Fixed(HEAD), gap: 7.0, align: .Center }) { mut v =>
@@ -201,7 +267,7 @@ priv fn draw_comment(mut look: Look, mut v: ui.View<Msg>, s: State, d: PrDetail,
             }
             let area = edit_area(d, t, c)
             if s.writes(area) { draw_composer(mut look, mut v, "edit", s, area, "Comment", w, Ways { main: "Save" }) }
-            else { let _ = draw_text(mut look, mut v, "text", with_names(c.content, d.mentions, true), w) }
+            else { draw_said(mut look, mut v, s, p, said_in(p, d, t, c), w) }
         }
     }
 }

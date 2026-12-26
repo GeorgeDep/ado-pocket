@@ -67,12 +67,18 @@ pub fn mention(mut s: State, area: str, person: Person) {
 }
 
 pub fn State.to_ids(s: State, text: str) -> str {
-    let out = text.clone()
     let all = [p.clone() for p in s.picked]
     if s.pr is .Some(p) { if p.detail.value is .Some(d) { d.mentions.for_each { id, name => all.push(Person { id: id.clone(), name: name.clone() }) } } }
     all.sort_by({ a, b => b.name.len().cmp(a.name.len()) })
-    for p in all { if !p.name.is_empty() && out.contains("@${p.name}") { out = out.replace("@${p.name}", "@<${p.id.upper()}>") } }
-    out
+    let lines = [l.clone() for l in text.split("\n")]
+    let fence = ""
+    for i in 0..lines.len() {
+        if !fence.is_empty() { if closes(fence, lines[i]) { fence = "" }; continue }
+        let opens = fence_of(lines[i])
+        if lines[i].starts_with("${opens}suggestion") { fence = opens; continue }
+        for p in all { if !p.name.is_empty() && lines[i].contains("@${p.name}") { lines[i] = lines[i].replace("@${p.name}", "@<${p.id.upper()}>") } }
+    }
+    joined(lines)
 }
 
 pub fn anchor_json(a: Option<Anchor>) -> str { std.json.encode<Option<Anchor>>(a) }

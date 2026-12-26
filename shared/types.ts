@@ -124,6 +124,17 @@ export type FileDiff =
   | { kind: 'binary' }
   | { kind: 'unchanged' };
 
+export type Suggestion = {
+  id: string;
+  thread: number;
+  comment: number;
+  line: number;
+  end: number;
+  before: Token[][];
+  after: Token[][];
+  canApply: boolean;
+};
+
 export type Draft = { id: string; prId: number; anchor: ThreadAnchor | null; content: string };
 
 export type NewComment = { anchor: ThreadAnchor | null; content: string };

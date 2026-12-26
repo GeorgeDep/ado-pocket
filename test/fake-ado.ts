@@ -1,14 +1,17 @@
+import { join } from 'node:path';
 import { Hono } from 'hono';
 import type {
   RawComment,
   RawEvaluation,
   RawIdentity,
   RawIteration,
+  RawPolicy,
   RawPr,
+  RawRef,
   RawThread,
 } from '../server/ado/raw';
 import { createFakePipelines, MERGE_COMMIT } from './fake-pipelines';
-import { buildApiFixture, buildFixture } from './fixture-repo';
+import { buildApiFixture, buildFixture, commitFiles } from './fixture-repo';
 
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 export const PROJECT_NAME = 'Web Shop';
@@ -42,7 +45,9 @@ type State = {
   workItems: Map<number, number[]>;
   attachments: Map<string, Uint8Array | string>;
   writes: { method: string; path: string; body: unknown }[];
-  denied: Set<number>;
+  denied: Set<number | string>;
+  branches: Map<string, RawRef>;
+  policies: (RawPolicy & { refName: string })[];
   signedOut: boolean;
   failNext: { path: RegExp; status: number; message: string } | null;
 };
@@ -89,6 +94,19 @@ export function createFakeAdo(root: string, port = 0) {
     attachments: new Map(),
     writes: [],
     denied: new Set(),
+    branches: new Map(
+      [REPO, API_REPO, LOCKED_REPO].flatMap((repo) =>
+        Object.entries({
+          main: fixture.base,
+          'feature/values': fixture.update2,
+          'fix/mine': fixture.mineHead,
+        }).map(([name, objectId]) => [
+          `${repo} refs/heads/${name}`,
+          { name: `refs/heads/${name}`, objectId },
+        ]),
+      ),
+    ),
+    policies: [],
     signedOut: false,
     failNext: null,
   };
@@ -147,6 +165,28 @@ export function createFakeAdo(root: string, port = 0) {
       })),
     );
     return full;
+  };
+
+  const push = (prId: number, sha: string) => {
+    const target = state.prs.get(prId);
+    const list = state.iterations.get(prId);
+    if (!target || !list) return;
+    target.lastMergeSourceCommit = { commitId: sha };
+    list.push({
+      id: list.length + 1,
+      createdDate: now(),
+      author: target.createdBy,
+      sourceRefCommit: { commitId: sha },
+      commonRefCommit: { commitId: fixture.base },
+    });
+  };
+  const movedTo = (repo: string, branch: RawRef, sha: string) => {
+    branch.objectId = sha;
+    for (const p of state.prs.values()) {
+      const source = p.forkSource?.repository.id ?? p.repository.id;
+      if (p.status === 'active' && source === repo && p.sourceRefName === branch.name)
+        push(p.pullRequestId, sha);
+    }
   };
 
   const attachment = (pr: number, name: string) =>
@@ -298,7 +338,10 @@ export function createFakeAdo(root: string, port = 0) {
   app.post('/_apis/security/permissionevaluationbatch', async (c) => {
     const { evaluations } = await c.req.json<{ evaluations: { permissions: number; token: string }[] }>();
     return c.json({
-      evaluations: evaluations.map((e) => ({ ...e, value: !state.denied.has(e.permissions) })),
+      evaluations: evaluations.map((e) => ({
+        ...e,
+        value: !state.denied.has(e.permissions) && !state.denied.has(`${e.permissions} ${e.token}`),
+      })),
     });
   });
   app.get('/_apis/identities', (c) => {
@@ -329,9 +372,54 @@ export function createFakeAdo(root: string, port = 0) {
     }),
   );
   git.get('/repositories/:repo/refs', (c) => {
-    const refs = ['heads/main', 'heads/feature/values', 'heads/fix/mine', 'tags/1.3.0', 'tags/1.4.0'];
-    const wanted = refs.filter((r) => r.startsWith(c.req.query('filter') ?? ''));
-    return c.json({ value: wanted.map((name) => ({ name: `refs/${name}` })) });
+    const repo = c.req.param('repo');
+    const heads = [...state.branches].filter(([key]) => key.startsWith(`${repo} `)).map(([, ref]) => ref);
+    const refs = [...heads, { name: 'refs/tags/1.3.0' }, { name: 'refs/tags/1.4.0' }];
+    const wanted = `refs/${c.req.query('filter') ?? ''}`;
+    return c.json({ value: refs.filter((r) => r.name.startsWith(wanted)) });
+  });
+  git.get('/policy/configurations', (c) =>
+    c.json({ value: state.policies.filter((p) => p.refName === c.req.query('refName')) }),
+  );
+  git.post('/repositories/:repo/pushes', async (c) => {
+    const body = await c.req.json<{
+      refUpdates: { name: string; oldObjectId: string }[];
+      commits: {
+        comment: string;
+        changes: {
+          changeType: string;
+          item: { path: string };
+          newContent: { content: string; contentType: string };
+        }[];
+      }[];
+    }>();
+    const [update] = body.refUpdates;
+    const [pushed] = body.commits;
+    const branch = state.branches.get(`${c.req.param('repo')} ${update?.name}`);
+    if (!update || !pushed || !branch) return c.json(missing('The branch was not found.'), 404);
+    if (branch.objectId !== update.oldObjectId) {
+      return c.json(
+        {
+          message: `TF401028: The reference '${update.name}' has already been updated by another client, so you cannot update it. Please try again.`,
+        },
+        409,
+      );
+    }
+    const files = pushed.changes.map(({ item, newContent: { content, contentType } }) => ({
+      path: item.path.slice(1),
+      body: Buffer.from(content, contentType === 'base64encoded' ? 'base64' : 'utf8'),
+    }));
+    const newObjectId = commitFiles(join(root, REPO), branch, pushed.comment, files);
+    movedTo(c.req.param('repo'), branch, newObjectId);
+    return c.json(
+      {
+        commits: [{ commitId: newObjectId, comment: pushed.comment, parents: [update.oldObjectId] }],
+        refUpdates: [{ repositoryId: c.req.param('repo'), ...update, newObjectId }],
+        pushId: id(),
+        date: now(),
+      },
+      201,
+    );
   });
   git.get('/pullrequests', (c) => {
     const status = c.req.query('searchCriteria.status');
@@ -458,13 +546,15 @@ export function createFakeAdo(root: string, port = 0) {
   });
   pr.get('/threads', (c) => c.json({ value: state.threads.get(c.get('pr').pullRequestId) }));
   pr.post('/threads', async (c) => {
-    const body = await c.req.json<Pick<RawThread, 'comments' | 'threadContext'>>();
+    const body =
+      await c.req.json<Pick<RawThread, 'comments' | 'threadContext' | 'pullRequestThreadContext'>>();
     const thread: RawThread = {
       id: id(),
       publishedDate: now(),
       status: 'active',
       comments: [comment(me, body.comments[0]?.content ?? '')],
       threadContext: body.threadContext ?? null,
+      pullRequestThreadContext: body.pullRequestThreadContext,
     };
     state.threads.get(c.get('pr').pullRequestId)?.push(thread);
     return c.json(thread);
@@ -592,18 +682,11 @@ export function createFakeAdo(root: string, port = 0) {
       state.threads.get(prId)?.push(thread);
       return thread;
     },
-    push(prId: number, sha: string) {
-      const target = state.prs.get(prId);
-      const list = state.iterations.get(prId);
-      if (!target || !list) return;
-      target.lastMergeSourceCommit = { commitId: sha };
-      list.push({
-        id: list.length + 1,
-        createdDate: now(),
-        author: target.createdBy,
-        sourceRefCommit: { commitId: sha },
-        commonRefCommit: { commitId: fixture.base },
-      });
+    push,
+    commit(branchName: string, files: { path: string; body: string | Uint8Array }[]) {
+      const branch = state.branches.get(`${REPO} refs/heads/${branchName}`);
+      if (!branch) throw new Error(`There is no branch ${branchName}`);
+      movedTo(REPO, branch, commitFiles(join(root, REPO), branch, 'More work', files));
     },
     stop: () => server.stop(true),
   };

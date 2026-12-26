@@ -7,6 +7,7 @@ type App = {
   setupLink: () => Promise<string>;
   writes: () => Promise<Write[]>;
   deny: (...permissions: number[]) => Promise<unknown>;
+  commit: (branch: string, path: string) => Promise<unknown>;
   open: (path: string) => Promise<Page>;
 };
 
@@ -58,6 +59,7 @@ export const test = base.extend<{ app: App; macApp: MacApp; problems: string[] }
       setupLink: async () => (await ask('/setup-link')).text(),
       writes: async () => (await ask('/writes')).json() as Promise<Write[]>,
       deny: (...permissions) => ask(`/deny?${permissions.map((p) => `permission=${p}`).join('&')}`),
+      commit: (branch, path) => ask(`/commit?${new URLSearchParams({ branch, path })}`),
       open: async (path) => {
         const [name = '', value = ''] = (await (await ask('/session')).text()).split('=');
         await context.addCookies([{ name, value, url }]);

@@ -400,7 +400,7 @@ priv fn half(mut look: Look, mut v: ui.View<Msg>, key: str, l: DiffLine, picked:
                 if second is .Some(n) { line_number(look, mut v, "b", n, GUTTER) }
             }
             v.stack("code", ui.Box { w: .Fixed(across.code()), h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-                if l.t != " " { v.text_box("sign", l.t, .Fixed(CODE_LEFT), .Fixed(DIFF_LINE), v.style(ui.Style { font: mono(CODE), color: .Some(q.muted), pad: inset(6.0, 0.0, 0.0, 0.0), skip_text_measure: true })) }
+                if l.t != " " { sign(look, mut v, l.t) }
                 if across.wrap { wrapped_code(mut look, mut v, l, across.room(), word) } else { flat_code(mut look, mut v, l, across.code() - CODE_LEFT, x, word) }
             }
         }
@@ -417,6 +417,23 @@ priv fn part(mut look: Look, mut v: ui.View<Msg>, i: u64, text: str, w: f32, cla
     if word is .Some(bg) { v.row_ix(i, ui.Box { w: .Fixed(w), h: .Fixed(DIFF_LINE), align: .Center, style: v.style(ui.Style { bg: .Some(bg), radius: 2.0 }) }) { mut v => v.text_box("t", text, .Fixed(w), .Fixed(line_of(mono(CODE))), v.style(style)) } }
     else { v.text_box("t$i", text, .Fixed(w), .Fixed(line_of(mono(CODE))), v.style(style)) }
 }
+
+pub fn change_tall(mut look: Look, l: DiffLine, wide: f32) -> f32 needs { Mac } {
+    let parts = broken(mut look, l, wide - CODE_LEFT - 8.0)
+    (parts[parts.len() - 1].row + 1).to_f32() * DIFF_LINE
+}
+
+/// A changed line without its number, wrapped to `wide`.
+pub fn draw_change(mut look: Look, mut v: ui.View<Msg>, i: u64, l: DiffLine, wide: f32) needs { Mac } {
+    let q = look.p
+    let (row, word) = if l.t == "+" { (q.add, q.add_word) } else { (q.del, q.del_word) }
+    v.stack_ix(i, ui.Box { w: .Fixed(wide), h: .Fixed(change_tall(mut look, l, wide)), style: v.style(ui.Style { bg: .Some(row) }) }) { mut v =>
+        sign(look, mut v, l.t)
+        wrapped_code(mut look, mut v, l, wide - CODE_LEFT - 8.0, word)
+    }
+}
+
+priv fn sign(look: Look, mut v: ui.View<Msg>, t: str) { v.text_box("sign", t, .Fixed(CODE_LEFT), .Fixed(DIFF_LINE), v.style(ui.Style { font: mono(CODE), color: .Some(look.p.muted), pad: inset(6.0, 0.0, 0.0, 0.0), skip_text_measure: true })) }
 
 priv fn wrapped_code(mut look: Look, mut v: ui.View<Msg>, l: DiffLine, room: f32, word: ui.Color) needs { Mac } {
     let parts = broken(mut look, l, room)

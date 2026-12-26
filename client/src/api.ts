@@ -19,6 +19,7 @@ import type {
   RunSummary,
   Session,
   StepLog,
+  Suggestion,
   Token,
 } from '../../shared/types';
 import type { Compare } from './router';
@@ -79,6 +80,13 @@ export const usePr = (id: number | null) =>
     queryKey: ['pr', id],
     queryFn: () => call<PrDetail>('GET', `/prs/${id}`),
     enabled: id !== null,
+  });
+
+export const useSuggestions = (id: number, enabled: boolean) =>
+  useQuery({
+    queryKey: ['pr', id, 'suggestions'],
+    queryFn: () => call<Suggestion[]>('GET', `/prs/${id}/suggestions`),
+    enabled,
   });
 
 export type FileSet = { base: string; head: string; files: ChangedFile[] };

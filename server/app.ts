@@ -32,6 +32,7 @@ import { changedFiles, parentOf, readBlob, SHA } from './git';
 import type { Runs } from './pipelines/service';
 import type { createPush } from './push';
 import type { Store } from './store';
+import { applySuggestion, suggestions } from './suggestions';
 import type { Totals } from './totals';
 import type { createWatcher } from './watcher';
 
@@ -495,6 +496,10 @@ export function createApp(deps: Deps) {
       await api.setThreadStatus(ref, Number(param('thread')), body.status);
     },
   );
+  app.get('/api/prs/:id/suggestions', async (c) => c.json(await suggestions(await prRef(c.req.param('id')))));
+  action('POST', '/suggestions/:suggestion/apply', async (ref, _body, param) => {
+    await applySuggestion(ref, param('suggestion'));
+  });
   action('POST', '/threads/:thread/comments', async (ref, body: { content: string }, param) => {
     await api.reply(ref, Number(param('thread')), body.content);
   });

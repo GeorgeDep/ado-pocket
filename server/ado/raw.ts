@@ -3,7 +3,8 @@ export type RawReviewer = RawIdentity & { vote: number; isRequired?: boolean };
 
 export type RawPr = {
   pullRequestId: number;
-  repository: { id: string; name: string };
+  repository: { id: string; name: string; project?: { id: string } };
+  forkSource?: { repository: { id: string; project?: { id: string } } };
   title: string;
   description?: string;
   createdBy: RawIdentity;
@@ -43,6 +44,7 @@ export type RawComment = {
 };
 
 type Position = { line: number; offset: number };
+type Spot = Position | null;
 
 export type RawThread = {
   id: number;
@@ -56,6 +58,16 @@ export type RawThread = {
     leftFileEnd?: Position | null;
     rightFileStart?: Position | null;
     rightFileEnd?: Position | null;
+  } | null;
+  pullRequestThreadContext?: {
+    iterationContext?: { firstComparingIteration: number; secondComparingIteration: number } | null;
+    trackingCriteria?: {
+      origFilePath?: string;
+      origLeftFileStart?: Spot;
+      origLeftFileEnd?: Spot;
+      origRightFileStart?: Spot;
+      origRightFileEnd?: Spot;
+    } | null;
   } | null;
   properties?: Record<string, { $value: unknown }> | null;
   identities?: Record<string, RawIdentity> | null;
@@ -90,6 +102,15 @@ export type RawStatus = {
   targetUrl?: string;
   creationDate: string;
   context: { name: string; genre?: string };
+};
+
+export type RawRef = { name: string; objectId: string; isLocked?: boolean; isLockedBy?: RawIdentity };
+
+export type RawPolicy = {
+  isEnabled: boolean;
+  isBlocking: boolean;
+  isDeleted?: boolean;
+  settings: { scope?: { repositoryId?: string | null; refName?: string | null }[] };
 };
 
 export type RawCommit = {

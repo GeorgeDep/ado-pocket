@@ -56,6 +56,7 @@ pub enum Ask {
     PrRuns { id: u64 }
     Files { pr: u64, compare: Compare }
     Drafts { pr: u64 }
+    Suggestions { pr: u64 }
     Diff { pr: u64, key: str }
     Expand { pr: u64, key: str, from: u64, shift: i64 }
     Snippet { key: str }
@@ -84,6 +85,7 @@ pub enum Then {
     CloseSheet
     Sent { area: str }
     Resolve { area: str, pr: u64, thread: u64 }
+    Applied { pr: u64, thread: u64 }
     OpenPr
     OpenRun
     Propose { repo: str, title: str }
@@ -123,6 +125,7 @@ pub struct PrView {
     pub runs: Vec<RunSummary> = []
     pub files: Loaded<FileSet> = unloaded<FileSet>()
     pub drafts: Vec<Draft> = []
+    pub suggestions: Vec<Suggestion> = []
     pub tab: SideTab = .changes
     pub compare: Compare = Compare {}
     /// `.None` shows the conversation.
