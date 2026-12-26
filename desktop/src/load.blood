@@ -68,7 +68,31 @@ pub fn State.load_pr(mut s: State, id: u64) {
     s.net.ask(.PrRuns { id }, "GET", "/api/prs/$id/runs")
 }
 
-pub fn State.load_run(mut s: State, id: u64) { s.net.ask(.Run { id }, "GET", "/api/runs/$id") }
+pub fn State.load_run(mut s: State, id: u64) {
+    s.net.ask(.Run { id }, "GET", "/api/runs/$id")
+    s.load_tests(id)
+}
+
+pub fn State.load_tests(mut s: State, run: u64) {
+    let path = "/api/runs/$run/tests"
+    if !s.net.asking(path) { s.net.ask(.Tests { run }, "GET", path) }
+}
+
+pub fn TestId.path(t: TestId) -> str { "/api/tests/${t.run}/${t.id}" }
+
+pub fn State.test_of(s: State) -> Option<(TestId, Loaded<TestFailure>)> {
+    let .Some(r) = s.run else { return .None }
+    let .Some(t) = r.failed else { return .None }
+    .Some((t, r.failures.lookup_str(t.path()) ?? unloaded<TestFailure>()))
+}
+
+pub fn State.load_test(mut s: State) {
+    let .Some(open) = s.test_of() else { return }
+    let .Some(r) = s.run else { return }
+    let (of, run, path) = (open.0, r.id, open.0.path())
+    if open.1.value is .Some(_) || s.net.asking(path) { return }
+    s.net.ask(.Test { run, of }, "GET", path)
+}
 
 pub fn State.load_everything(mut s: State) {
     s.net.ask(.Session, "GET", "/api/session")

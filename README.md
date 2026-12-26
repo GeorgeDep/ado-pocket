@@ -23,6 +23,7 @@ Download it for the Mac, sign in with Microsoft, and scan a code to have it on y
 - Merge, auto-complete, abandon, revert, cherry-pick, and skip a policy.
   Only what Azure DevOps lets you do is offered.
 - Pipelines with their stages, logs and environments, and approve, reject, rerun, cancel or start a run.
+- The tests that failed in a run, with their errors, stack traces and pictures.
 - The pull requests that are live in one environment and still wait for the next.
 - Notifications only for what needs you, and one switch to turn them off.
 - Azure DevOps links open in the Mac app instead of the browser, with [Finicky](#open-links-in-the-mac-app).

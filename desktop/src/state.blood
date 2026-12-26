@@ -70,6 +70,8 @@ pub enum Ask {
     Parameters { key: str }
     Run { id: u64 }
     Log { run: u64, log: u64 }
+    Tests { run: u64 }
+    Test { run: u64, of: TestId }
     Picture { url: str }
     Upload { area: str }
     Feed
@@ -148,6 +150,10 @@ pub struct RunView {
     pub open: Map<str, bool> = std.Map.new<str, bool>()
     pub step: Option<str> = .None
     pub logs: Map<u64, Loaded<StepLog>> = std.Map.new<u64, Loaded<StepLog>>()
+    pub tests: Option<FailedTests> = .None
+    pub all_tests: bool = false
+    pub failed: Option<TestId> = .None
+    pub failures: Map<str, Loaded<TestFailure>> = std.Map.new<str, Loaded<TestFailure>>()
 }
 
 pub enum Phase { SignedOut, Waiting, Entering, Choosing, In }
@@ -357,6 +363,8 @@ pub enum Msg {
     GoTo { path: str, side: Option<Side>, at: u64 }
     OpenRun { id: u64 }
     OpenStep { step: str }
+    OpenTest { of: TestId }
+    AllTests
     Summary
     Step { down: bool }
     ToggleViewed

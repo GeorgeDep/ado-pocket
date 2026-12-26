@@ -15,7 +15,9 @@ function apply(event: ServerEvent) {
   if (event.type === 'runs') {
     for (const key of ['runs', 'environments', 'prRuns']) queryClient.invalidateQueries({ queryKey: [key] });
   }
-  if (event.type === 'run') queryClient.invalidateQueries({ queryKey: ['run', event.id] });
+  if (event.type === 'run') {
+    for (const key of ['run', 'tests']) queryClient.invalidateQueries({ queryKey: [key, event.id] });
+  }
   if (event.type === 'azure') queryClient.invalidateQueries();
 }
 
@@ -29,6 +31,7 @@ const catchUp = () => {
     'drafts',
     'runs',
     'run',
+    'tests',
     'prRuns',
     'environments',
   ]) {

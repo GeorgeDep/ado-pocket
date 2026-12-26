@@ -61,6 +61,20 @@ test('comments on tapped lines', async ({ app }) => {
   });
 });
 
+test('goes from a run to a failed test, its picture, and back', async ({ app }) => {
+  const page = await app.open('/runs/9002');
+  await here(page)
+    .getByRole('link', { name: /shows the total of an order/ })
+    .tap();
+  await expect(here(page).locator('.nav-heading')).toContainText('checkout.spec.ts');
+  await here(page).getByRole('button', { name: 'Open image: actual.svg' }).tap();
+  await expect(page.locator('.pswp__caption')).toHaveText('actual.svg');
+  await page.goBack();
+  await expect(page.locator('.pswp')).toHaveCount(0);
+  await here(page).getByRole('button', { name: 'Back' }).tap();
+  await expect(here(page).getByText('3 failed tests')).toBeVisible();
+});
+
 test('opens pictures full screen, and back closes them', async ({ app }) => {
   const page = await app.open('/pr/101');
   await page.getByRole('button', { name: 'Open image: Before' }).tap();

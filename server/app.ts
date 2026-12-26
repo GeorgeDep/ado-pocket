@@ -34,6 +34,7 @@ import { fileDiff, fileLines } from './diff';
 import type { Events } from './events';
 import { changedFiles, parentOf, readBlob, SHA } from './git';
 import type { Runs } from './pipelines/service';
+import { failedTests, testFailure, testPicture } from './pipelines/tests';
 import type { PrSearch } from './pr-search';
 import type { createPush } from './push';
 import type { Store } from './store';
@@ -382,6 +383,25 @@ export function createApp(deps: Deps) {
   app.get('/api/runs/:id/logs/:log', compress(), async (c) =>
     c.json(await runs.log(runId(c.req.param('id')), runId(c.req.param('log')))),
   );
+  app.get('/api/runs/:id/tests', compress(), async (c) =>
+    c.json(await failedTests(runId(c.req.param('id')))),
+  );
+  app.get('/api/tests/:run/:result', compress(), async (c) =>
+    c.json(await testFailure(runId(c.req.param('run')), runId(c.req.param('result')))),
+  );
+  app.get('/api/tests/:run/:result/pictures/:picture', async (c) => {
+    const [run, result, picture] = [c.req.param('run'), c.req.param('result'), c.req.param('picture')];
+    const type = imageType(c.req.query('name') ?? '');
+    if (!type) throw bad('Only images can be opened this way');
+    const res = await testPicture(runId(run), runId(result), runId(picture));
+    return new Response(res.body, {
+      headers: {
+        'Content-Type': type,
+        'Cache-Control': FOREVER,
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      },
+    });
+  });
   app.post('/api/runs/:id/cancel', async (c) => {
     await runs.cancel(runId(c.req.param('id')));
     return c.json({ ok: true });

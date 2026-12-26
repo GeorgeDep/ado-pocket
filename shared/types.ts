@@ -212,6 +212,16 @@ export type RunDetail = Omit<RunSummary, 'stages'> & {
 export type LogLine = [text: string, kind?: 'section' | 'command' | 'error' | 'warning'];
 export type StepLog = { lines: LogLine[]; skipped: number };
 
+export type FailedTest = { run: number; id: number; name: string; suite: string; message: string };
+export type FailedTests = { tests: FailedTest[]; total: number };
+export type TestFailure = {
+  name: string;
+  suite: string;
+  message: string;
+  stack: string;
+  pictures: { id: number; name: string }[];
+};
+
 export type Deployment = {
   pipeline: Pick<Pipeline, 'id' | 'name' | 'repoId'>;
   live: RunSummary | null;

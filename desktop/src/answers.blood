@@ -62,15 +62,25 @@ pub fn answer(mut s: State, ask: Ask, status: i32, body: [u8]) {
         .Environments => { let _ = settle(mut s.environments, status, body) }
         .Parameters { key } => { let come = unloaded<Vec<Parameter>>(); let _ = settle(mut come, status, body); s.parameters.insert(key.clone(), move come) }
         .Run { id } => {
+            let was = s.watches_run()
             edit(mut s.run, { mut r => if r.id == id { let _ = settle(mut r.detail, status, body) } })
+            if was && !s.watches_run() { s.load_tests(id) }
             s.load_log()
             if read<Linked>(status, body) is .Some(x) { s.learn(x.url) }
+            s.load_test()
         }
         .Log { run, log } => edit(mut s.run, { mut r =>
             if r.id != run { return }
             let come = r.logs.lookup(log) ?? unloaded<StepLog>()
             let _ = settle(mut come, status, body)
             r.logs.insert(log, move come)
+        })
+        .Tests { run } => if read<FailedTests>(status, body) is .Some(x) { edit(mut s.run, { mut r => if r.id == run { r.tests = .Some(x.clone()) } }) }
+        .Test { run, of } => edit(mut s.run, { mut r =>
+            if r.id != run { return }
+            let come = unloaded<TestFailure>()
+            let _ = settle(mut come, status, body)
+            r.failures.insert(of.path(), move come)
         })
         .Upload { area } => {
             s.uploading.retain({ u => u != area })

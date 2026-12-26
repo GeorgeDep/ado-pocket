@@ -1000,6 +1000,71 @@ li.pr-row:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.failed-tests {
+  margin-bottom: 16px;
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.failed-tests h2 {
+  font-size: inherit;
+  font-weight: 600;
+}
+.failed-tests li + li {
+  border-top: 1px solid var(--line);
+}
+.failed-tests li > a {
+  display: block;
+  padding: 8px 12px 10px;
+  color: var(--text);
+}
+.failed-tests li > a:hover {
+  background: var(--hover);
+  text-decoration: none;
+}
+.failed-test-name {
+  overflow-wrap: anywhere;
+}
+.failed-test-name strong {
+  margin-right: 4px;
+}
+.failed-test-name .tone-muted {
+  font-size: 12px;
+}
+.failed-tests code {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  margin-top: 4px;
+  color: var(--bad);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.failed-tests-more {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+button.failed-tests-more {
+  color: var(--link);
+}
+button.failed-tests-more:hover {
+  background: var(--hover);
+}
+.test-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px;
+}
+.test-pictures .picture img {
+  max-height: 220px;
+}
 .detail li > code {
   max-width: 60%;
   overflow-wrap: anywhere;
@@ -2941,6 +3006,12 @@ select:focus-visible {
   }
   .run-error-name .tone-muted {
     display: none;
+  }
+  .failed-tests-more {
+    min-height: 44px;
+  }
+  .test-pictures {
+    padding: 14px 12px;
   }
   .step-row:hover:not([aria-current]) {
     background: none;

@@ -10,6 +10,7 @@ import type {
   ChangedFile,
   Draft,
   Environment,
+  FailedTests,
   FileDiff,
   FoundPrs,
   GitRef,
@@ -27,9 +28,10 @@ import type {
   Session,
   StepLog,
   Suggestion,
+  TestFailure,
   Token,
 } from '../../shared/types';
-import type { Compare } from './router';
+import type { Compare, TestId } from './router';
 import { toast } from './ui/Toast';
 
 const RUN_POLL_MS = 5000;
@@ -218,6 +220,22 @@ export const useStepLog = (run: number, log: number | null, growing: boolean) =>
     enabled: log !== null,
     refetchInterval: growing && RUN_POLL_MS,
     staleTime: growing ? 0 : Number.POSITIVE_INFINITY,
+    gcTime: 10 * 60_000,
+  });
+export const useFailedTests = ({ id, state }: Pick<RunDetail, 'id' | 'state'>, watching: boolean) => {
+  const active = isActive(state);
+  return useQuery({
+    queryKey: ['tests', id, active],
+    queryFn: () => call<FailedTests>('GET', `/runs/${id}/tests`),
+    enabled: state !== 'queued',
+    refetchInterval: active && watching && RUN_POLL_MS,
+    placeholderData: keepPreviousData,
+  });
+};
+export const useTestFailure = ({ run, id }: TestId) =>
+  useQuery({
+    queryKey: ['test', run, id],
+    queryFn: () => call<TestFailure>('GET', `/tests/${run}/${id}`),
     gcTime: 10 * 60_000,
   });
 export const usePrRuns = (pr: number) =>

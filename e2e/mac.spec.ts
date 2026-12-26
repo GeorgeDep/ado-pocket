@@ -342,6 +342,40 @@ test('reads a failing log and reruns the failed jobs', async ({ app }) => {
   expect((await app.writes()).map((w) => w.body)).toEqual([{ state: 'retry', forceRetryAllJobs: false }]);
 });
 
+test('opens a failed test with its pictures, and every one of hundreds', async ({ app }) => {
+  const page = await app.open('/runs/9002');
+  const failed = page.locator('.failed-tests');
+  await expect(failed.getByRole('heading')).toContainText('3 failed tests');
+  await failed.getByRole('link', { name: /shows the total of an order/ }).click();
+  await expect(page).toHaveURL(/\/runs\/9002\/test\/\d+\/100001$/);
+  await expect(page.locator('.log')).toContainText('checkout.spec.ts:48:41');
+  await page.getByRole('button', { name: 'Open image: expected.svg' }).click();
+  await expect(page.locator('.pswp')).toContainText('expected.svg');
+  await expect(async () => {
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.pswp')).toContainText('actual.svg', { timeout: 500 });
+  }).toPass();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.pswp')).toHaveCount(0);
+  await page.goto(`${app.url}/runs/9003`);
+  await expect(failed.getByRole('listitem')).toHaveCount(20);
+  await failed.getByRole('button', { name: 'Show all 312' }).click();
+  await expect(failed.getByRole('listitem')).toHaveCount(312);
+  await page.goto(`${app.url}/runs/9001`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(failed).toHaveCount(0);
+});
+
+test('a run whose test results are refused looks as before', async ({ app, page }) => {
+  await page.route('**/api/runs/9002/tests', (r) => r.fulfill({ status: 403, json: { error: 'No' } }));
+  const refused = page.waitForResponse('**/api/runs/9002/tests');
+  await app.open('/runs/9002');
+  await refused;
+  await expect(page.locator('.run-error')).toHaveCount(1);
+  await expect(page.locator('.failed-tests')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('starts a run on a tag and cancels it', async ({ app }) => {
   const page = await app.open('/pipelines');
   await page.getByRole('button', { name: 'Run pipeline' }).click();
