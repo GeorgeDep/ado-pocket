@@ -535,6 +535,23 @@ test('reads code around a diff and returns to the same place in it', async ({ ap
   expect(await app.writes()).toEqual([]);
 });
 
+test('refreshing the lists does not run an open search again', async ({ app }) => {
+  const page = await app.open('/pr/101/changes/src/values.ts');
+  const asked: string[] = [];
+  page.on('request', (r) => asked.push(new URL(r.url()).pathname.replace(/^\/api\/repos\/[^/]+/, '')));
+  const count = (path: string) => asked.filter((a) => a === path).length;
+  await page.getByRole('button', { name: 'Search files and code' }).click();
+  await page.getByRole('region', { name: 'Search' }).getByRole('searchbox').fill('table');
+  await expect(page.getByRole('link', { name: /2500/ })).toBeVisible();
+  const before = [count('/search'), count('/files')];
+  expect(before).toEqual([1, 1]);
+  const lists = count('/api/prs');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect.poll(() => count('/api/prs')).toBeGreaterThan(lists);
+  await page.waitForTimeout(500);
+  expect([count('/search'), count('/files')]).toEqual(before);
+});
+
 test('opens any file by part of its path, and says what it cannot show', async ({ app }) => {
   const page = await app.open('/pr/101/changes/src/values.ts');
   const code = page.locator('.code-pane');
