@@ -43,6 +43,7 @@ pub fn main() -> u8 {
                 "wait" => run_for(mut t, x.to_u64())
                 "shot" => { run_for(mut t, 30); if ui.WindowHost.screenshot(w, std.bytes.of_str(rest)) != 1 { std.sys.Stdio.eprintln("no picture: $rest") } }
                 "open" => pocket.post(mut t.r, mut t.s, .OpenPath { path: rest })
+                "link" => pocket.post(mut t.r, mut t.s, .Link { url: rest })
                 "size" => {
                     ui.WindowHost.set_logical_size(w, x.to_u32(), y.to_u32())
                     let _ = ui.WindowHost.post_event(w, ui.engine.EV_RESIZE.to_u64(), 0, x * 16, y * 16)

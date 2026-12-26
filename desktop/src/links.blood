@@ -1,0 +1,124 @@
+namespace pocket
+
+/// An address in Azure DevOps, as another app or a comment names it.
+@derive(Eq)
+pub struct AzureLink {
+    pub address: str
+    /// The organization and project it belongs to, as `acme/Web Shop`.
+    pub home: str
+    /// Where the app shows it, and the request that reads it; empty when the app has no screen for it.
+    pub path: str = ""
+    pub api: str = ""
+}
+
+priv const OWN: str = "ado-pocket"
+priv const FORMER: str = ".visualstudio.com"
+/// How soon an address given to the browser counts as having been handed straight back.
+priv const BOUNCE: i64 = 3_000
+
+pub fn azure_link(typed: str) -> Option<AzureLink> {
+    let .Some(colon) = (try { .Some(typed.find("://")?) } catch { _ => .None }) else { return .None }
+    let scheme = typed[0..colon].lower()
+    if scheme != OWN && scheme != "https" && scheme != "http" { return .None }
+    for i in 0..typed.len() { if typed.byte(i) <= ' ' || typed.byte(i) == 127u8 { return .None } }
+    let rest = typed[colon + 3..].clone()
+    let whole = rest[0..rest.find("#") ?? rest.len()].clone()
+    let mark = whole.find("?") ?? whole.len()
+    let query = if mark < whole.len() { whole[mark + 1..].clone() } else { "" }
+    let route = whole[0..mark].clone()
+    let parts = [p.clone() for p in route.split("/")]
+    let host = parts[0].lower()
+    let (organization, from): (str, u64) = if host == "dev.azure.com" { (parts.get(1) ?? "", 2) }
+        else if host.ends_with(FORMER) { (host[0..host.len() - FORMER.len()].clone(), if (parts.get(1) ?? "").lower() == "defaultcollection" { 2 } else { 1 }) }
+        else { return .None }
+    if organization.is_empty() || organization.contains(".") { return .None }
+    let link = AzureLink { address: "https://$rest", home: organization.clone() }
+    let steps: Vec<str> = []
+    for i in from..parts.len() {
+        let step = ""
+        let read = try { std.url.decode_segment(parts[i], mut step)?; true } catch { _ => false }
+        if !read { return .None }
+        if !step.is_empty() { steps.push(step) }
+    }
+    if steps.is_empty() { return .Some(link) }
+    // Azure DevOps leaves the project out of the address of a repository with the same name.
+    if steps[0].lower() == "_git" && steps.len() > 1 { let _ = try steps.insert(0, steps[1].clone()) }
+    link.home = "$organization/${steps[0]}"
+    let kind = if steps.len() > 1 { steps[1].lower() } else { "" }
+    if kind == "_git" && steps.len() == 5 && steps[3].lower() == "pullrequest" {
+        let id = std.text.parse_u64(steps[4]) ?? 0
+        if id > 0 { link.path = pr_path(id, query); link.api = "/api/prs/$id" }
+    }
+    if kind == "_build" && (steps.len() == 2 || steps.len() == 3 && (steps[2].lower() == "results" || steps[2].lower() == "index")) {
+        let id = std.text.parse_u64(param(query, "buildId")) ?? 0
+        if id > 0 { link.path = run_path(id, param(query, "t").lower()); link.api = "/api/runs/$id" }
+    }
+    .Some(link)
+}
+
+priv fn param(query: str, name: str) -> str { std.url.query_param(query, name) ?? "" }
+
+priv fn pr_path(id: u64, query: str) -> str {
+    let file = param(query, "path")
+    while file.starts_with("/") { file = file[1..].clone() }
+    let thread = std.text.parse_u64(param(query, "discussionId")) ?? 0
+    let path = "/pr/$id"
+    if !file.is_empty() { path.push("/changes/${encode(file)}") }
+    if thread > 0 { path.push("?thread=$thread") }
+    path
+}
+
+priv fn run_path(id: u64, step: str) -> str {
+    for i in 0..step.len() { let c = step.byte(i); if !(c == '-' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) { return "/runs/$id" } }
+    if step.is_empty() { "/runs/$id" } else { "/runs/$id/log/$step" }
+}
+
+/// Whether the link is of the project on screen; `.None` until a server has said which one it shows.
+priv fn State.is_home(s: State, link: AzureLink) -> Option<bool> {
+    if s.is_local() {
+        let p = s.prefs
+        return .Some(std.text.eq_fold(link.home, "${p.organization}/${p.project}") || std.text.eq_fold(link.home, "${p.organization}/${p.projectId}"))
+    }
+    if s.home.is_empty() { .None } else { .Some(std.text.eq_fold(link.home, s.home)) }
+}
+
+/// A link from another app, which any website can make: it only ever opens a screen or goes on to the browser.
+pub fn arrive(mut s: State, url: str) {
+    let .Some(link) = azure_link(url) else { return }
+    if link.address == s.browsed && s.clock.now - s.browsed_at < BOUNCE { s.browsed = ""; s.orders.push(.BrowseElsewhere { url: link.address.clone() }); return }
+    if link.path.is_empty() { s.browse(link.address); return }
+    s.link = .Some(link)
+    if s.phase is .In { s.follow_link() } else { s.orders.push(.Show) }
+}
+
+pub fn State.follow_link(mut s: State) {
+    let .Some(link) = s.link.clone() else { return }
+    match s.is_home(link) {
+        .Some(home) => {
+            s.link = .None
+            if home { s.orders.push(.Show); open_path(mut s, link.path) } else { s.browse(link.address) }
+        }
+        .None => s.net.ask(.Linked, "GET", link.api)
+    }
+}
+
+/// A server only names its project in the addresses of what it shows.
+pub fn State.learn(mut s: State, url: str) {
+    if s.is_local() || !s.home.is_empty() { return }
+    if azure_link(url) is .Some(at) { s.home = at.home.clone(); s.follow_link() }
+}
+
+pub fn linked(mut s: State, status: i32, body: [u8]) {
+    if read<Linked>(status, body) is .Some(x) { s.learn(x.url) }
+    if std.mem.replace(mut s.link, .None) is .Some(link) { s.browse(link.address) }
+}
+
+pub fn follow_in_app(mut s: State, url: str) {
+    if azure_link(url) is .Some(link) { if !link.path.is_empty() && s.is_home(link) == .Some(true) { open_path(mut s, link.path); return } }
+    s.browse(url)
+}
+
+pub fn State.browse(mut s: State, url: str) {
+    if azure_link(url) is .Some(link) { s.browsed = link.address.clone(); s.browsed_at = s.clock.now }
+    s.orders.push(.Browse { url: url.clone() })
+}

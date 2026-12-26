@@ -1,7 +1,8 @@
 #!/bin/bash
 # On a Mac nobody is using: installs the app from its disk image, opens it, has it update itself, closes and
 # reopens its window, and checks that it starts and stops what it carries. The feed is not there yet when the app
-# first asks for it.
+# first asks for it. Then opens links to a stand-in Azure DevOps while the app is signed out, running, without its
+# window and not running, and links the browser has to get.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 seen=$PWD/out/try
@@ -9,8 +10,10 @@ app="/Applications/ADO Pocket.app"
 mkdir -p "$seen"
 key=$(mktemp -d)
 feed=0
+azure=0
 cleanup() {
   [ "$feed" = 0 ] || kill "$feed"
+  [ "$azure" = 0 ] || kill "$azure"
   rm -rf "$key"
 }
 trap cleanup EXIT
@@ -89,4 +92,58 @@ within 5 has_windows 1
 
 osascript -e 'quit app "ADO Pocket"'
 within 10 gone "MacOS/ADO Pocket"
+within 10 gone Helpers/ado-pocket-engine
+
+rm -rf "out/ADO Pocket.app" out/stand-in.env
+bun scripts/stand-in.ts out/stand-in.env > "$seen/asked.log" &
+azure=$!
+within 20 test -s out/stand-in.env
+settings=(--env ADO_POCKET_FEED=http://127.0.0.1:8123/feed.json)
+while IFS= read -r line; do settings+=(--env "$line"); done < out/stand-in.env
+step=$(sed -n 's/^STEP=//p' out/stand-in.env)
+shop=https://dev.azure.com/acme/Web%20Shop
+asked() { grep "$1" "$seen/asked.log"; }
+
+open "${settings[@]}" -a "$app" "$shop/_git/acme-shop-app/pullrequest/101?discussionId=5000"
+within 20 runs Helpers/ado-pocket-engine
+sleep 3
+screencapture -x "$seen/link-signed-out.png"
+press middle 0 390
+sleep 5
+screencapture -x "$seen/link-choosing.png"
+press middle 0 369
+within 20 asked pullRequests/101/commits
+sleep 3
+screencapture -x "$seen/link-thread.png"
+
+open "ado-pocket://dev.azure.com/ACME/web%20shop/_build/results?view=logs&buildId=9002&t=$step"
+within 10 asked builds/9002/logs/
+sleep 2
+screencapture -x "$seen/link-log.png"
+
+press left 26 26
+within 5 has_windows 0
+open -a "$app" "https://acme.visualstudio.com/Web%20Shop/_git/acme-shop-app/pullrequest/102?_a=files&path=%2Fsrc%2Fvalues.ts"
+within 10 asked pullRequests/102/commits
+within 5 has_windows 1
+sleep 2
+screencapture -x "$seen/link-file.png"
+
+for elsewhere in "$shop/_workitems/edit/5" https://dev.azure.com/acme/Archive/_git/app/pullrequest/104; do
+  open -a "$app" "$elsewhere"
+  within 20 runs Safari.app/Contents/MacOS/Safari
+  sleep 3
+  screencapture -x "$seen/link-elsewhere.png"
+  pkill -x Safari
+  within 10 gone Safari.app/Contents/MacOS/Safari
+done
+if asked pullRequests/104/commits; then exit 1; fi
+
+osascript -e 'quit app "ADO Pocket"'
+within 10 gone "MacOS/ADO Pocket"
+open "${settings[@]}" -a "$app" "$shop/_git/acme-shop-app/pullrequest/103"
+within 20 asked pullRequests/103/commits
+sleep 3
+screencapture -x "$seen/link-cold.png"
+osascript -e 'quit app "ADO Pocket"'
 within 10 gone Helpers/ado-pocket-engine

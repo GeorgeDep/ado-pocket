@@ -24,6 +24,7 @@ Download it for the Mac, sign in with Microsoft, and scan a code to have it on y
 - Pipelines with their stages, logs and environments, and approve, reject, rerun, cancel or start a run.
 - The pull requests that are live in one environment and still wait for the next.
 - Notifications only for what needs you, and one switch to turn them off.
+- Azure DevOps links open in the Mac app instead of the browser, with [Finicky](#open-links-in-the-mac-app).
 - On your phone from the Mac app, or from a server of your own.
 - Six themes, each light and dark.
 
@@ -46,6 +47,31 @@ There are two ways to sign in:
 It also needs Git, and offers to install Apple's when there is none.
 The app says so when there is a newer version, and installs it when you choose to.
 Closing the window leaves it running for notifications; quit it with ⌘Q.
+
+## Open links in the Mac app
+
+With [Finicky](https://github.com/johnste/finicky) as the default browser, links to pull requests and pipeline runs open in ADO Pocket.
+Put this in `~/.finicky.js`, with your organization for `acme` and your browser for `Safari`:
+
+```js
+const pocket = 'io.github.suppa-duppa-labs.ado-pocket';
+const shown =
+  /^https:\/\/(dev\.azure\.com\/acme|acme\.visualstudio\.com)\/.*\/(pullrequest\/\d|_build\/(results|index)\?)/i;
+
+export default {
+  defaultBrowser: 'Safari',
+  handlers: [
+    {
+      match: (url, { opener }) => shown.test(url.href) && opener?.bundleId !== pocket,
+      browser: pocket,
+    },
+  ],
+};
+```
+
+The `opener` part lets Open in Azure DevOps reach the browser.
+The app shows one project, and passes links to any other on to the browser.
+Without Finicky, an Azure DevOps address opens in the app when it starts with `ado-pocket://` instead of `https://`.
 
 ## Put it on your phone
 

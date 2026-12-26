@@ -48,6 +48,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>io.github.suppa-duppa-labs.ado-pocket</string>
+    <key>CFBundleURLSchemes</key><array><string>ado-pocket</string></array>
+  </dict></array>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>${EXTRA_INFO:-}
 </dict>
 </plist>

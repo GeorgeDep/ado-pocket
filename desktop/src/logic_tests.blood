@@ -367,6 +367,141 @@ test "the token page belongs to the organization, however it was typed" {
     assert token_page("acme") == "https://dev.azure.com/acme/_usersSettings/tokens"
 }
 
+priv const SHOP: str = "https://dev.azure.com/acme/Web%20Shop"
+
+priv fn leads(url: str) -> str { match azure_link(url) { .Some(x) => x.path.clone(), .None => "ignored" } }
+
+test "an Azure DevOps address says which screen shows it" {
+    assert leads("$SHOP/_git/app/pullrequest/101") == "/pr/101"
+    assert leads("$SHOP/_git/app/pullRequest/101/?_a=overview&utm_source=mail#top") == "/pr/101"
+    assert leads("$SHOP/_git/app/pullrequest/101?_a=files&path=%2Fsrc%2Fa%20b%2B1.ts") == "/pr/101/changes/${encode("src/a b+1.ts")}"
+    assert leads("$SHOP/_git/app/pullrequest/101?discussionId=7") == "/pr/101?thread=7"
+    assert leads("$SHOP/_git/app/pullrequest/101?_a=files&path=/a.ts&discussionId=7") == "/pr/101/changes/a.ts?thread=7"
+    assert leads("$SHOP/_build/results?buildId=9002&view=results") == "/runs/9002"
+    assert leads("$SHOP/_build/results?view=logs&buildId=9002&j=12f1170f-54f2-53f3-20dd-22fc7dff55f9&t=2A3B1170-0000-53f3-20dd-22fc7dff55f9&l=12") == "/runs/9002/log/2a3b1170-0000-53f3-20dd-22fc7dff55f9"
+    assert leads("https://acme.visualstudio.com/Web%20Shop/_git/app/pullrequest/101") == "/pr/101"
+    assert leads("https://acme.visualstudio.com/DefaultCollection/Web%20Shop/_build/index?buildId=9002") == "/runs/9002"
+    assert leads("ado-pocket://dev.azure.com/acme/Web%20Shop/_git/app/pullrequest/101") == "/pr/101"
+    assert azure_link("https://dev.azure.com/acme/_git/app/pullrequest/101") is .Some(x) && x.home == "acme/app" && x.path == "/pr/101"
+}
+
+test "an address the app has no screen for leads nowhere, and what is no Azure DevOps address is ignored" {
+    for rest in ["", "/_git/app", "/_git/app/pullrequests", "/_git/app/pullrequestcreate?sourceRef=x", "/_git/app/pullrequest/0", "/_git/app/pullrequest/101x", "/_git/app/pullrequest/101/edit", "/_workitems/edit/101", "/_build", "/_build?definitionId=3", "/_build/results?buildId=-1", "/_build/results?buildId=99999999999999999999999", "/_boards/board/t/pullrequest/101"] { assert leads("$SHOP$rest") == "" }
+    assert leads("$SHOP/_build/results?buildId=9002&t=../../api") == "/runs/9002"
+    for url in ["", "://", "ado-pocket:", "ado-pocket://", "ado-pocket://pr/101", "https://example.com/acme/Shop/_git/app/pullrequest/101", "https://dev.azure.com.example.com/acme/Shop/_git/app/pullrequest/101", "https://dev.azure.com@example.com/acme/Shop/_git/app/pullrequest/101", "https://a.b.visualstudio.com/Shop/_git/app/pullrequest/101", "https://.visualstudio.com/Shop", "https://dev.azure.com", "file:///acme/Shop/_git/app/pullrequest/101", "javascript://dev.azure.com/acme/x", "$SHOP/_git/a b/pullrequest/101", "https://dev.azure.com/acme/%zz/_git/app/pullrequest/101", "https://dev.azure.com/acme/%ff/_git/app/pullrequest/101", "https://dev.azure.com/acme/%"] { assert leads(url) == "ignored" }
+}
+
+priv fn in_shop() -> State {
+    let s = first_run()
+    s.prefs = Prefs { account: .microsoft, organization: "acme", projectId: "p1", project: "Web Shop" }
+    s.enter()
+    s.net.out = []
+    s.orders = []
+    s
+}
+
+priv fn browsed(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in s.orders { if o is .Browse { url } { out.push(url.clone()) } else if o is .BrowseElsewhere { url } { out.push("elsewhere $url") } }
+    out
+}
+
+test "a link opens what the project on screen has, and the browser gets the rest" {
+    let s = in_shop()
+    handle(mut s, .Link { url: "https://dev.azure.com/ACME/web%20shop/_git/app/pullrequest/101" })
+    assert s.shows_pr(101) && s.section is .prs && browsed(s).is_empty()
+    handle(mut s, .Link { url: "$SHOP/_build/results?buildId=9002&view=logs&t=ab-1" })
+    assert s.section is .pipelines && s.run is .Some(r) && r.id == 9002 && r.step == .Some("ab-1")
+    handle(mut s, .Link { url: "https://dev.azure.com/acme/p1/_git/app/pullrequest/102" })
+    assert s.shows_pr(102) && browsed(s).is_empty()
+    for url in ["https://dev.azure.com/acme/Archive/_git/app/pullrequest/5", "https://dev.azure.com/other/Web%20Shop/_build/results?buildId=5", "$SHOP/_workitems/edit/5"] {
+        s.orders = []
+        handle(mut s, .Link { url: url.clone() })
+        assert browsed(s) == [url.clone()] && s.shows_pr(102)
+    }
+    s.orders = []
+    s.net.out = []
+    handle(mut s, .Link { url: "ado-pocket://example.com/x" })
+    assert s.orders.is_empty() && s.net.out.is_empty()
+    for r in s.net.out { assert r.method == "GET" || r.path.ends_with("/seen") }
+}
+
+test "a link to a comment or a file shows it, whatever was compared before" {
+    let s = in_shop()
+    handle(mut s, .Link { url: "$SHOP/_git/app/pullrequest/5?discussionId=7" })
+    comes(mut s, .Pr { id: 5 }, 200, detail(5, APPROVED).replace("\"id\":7,\"status\":\"active\"", "\"id\":7,\"status\":\"fixed\",\"anchor\":{\"path\":\"a.ts\",\"side\":\"right\",\"start\":3,\"end\":4}"))
+    assert s.pr is .Some(p) && p.file == .Some("a.ts") && p.folds.lookup(7) == .Some(true)
+    assert s.jump is .Line { side, at } && side is .right && at == 4
+    edit(mut s.pr, { mut p => p.compare = Compare { commit: "abc" } })
+    handle(mut s, .Link { url: "$SHOP/_git/app/pullrequest/5?_a=files&path=%2Fb%20c.ts" })
+    assert s.pr is .Some(q) && q.file == .Some("b c.ts") && q.compare.is_whole()
+}
+
+test "a link waits for whoever still has to sign in" {
+    let s = first_run()
+    handle(mut s, .Link { url: "$SHOP/_git/app/pullrequest/101" })
+    assert s.pr is .None && browsed(s).is_empty()
+    s.prefs.account = .microsoft
+    s.choose()
+    handle(mut s, .UseProject { organization: "acme", tenant: "t1", project: Project { id: "p1", name: "Web Shop" } })
+    handle(mut s, .Engine { port: 4001 })
+    assert s.shows_pr(101) && s.link is .None
+
+    let other = first_run()
+    handle(mut other, .Link { url: "$SHOP/_git/app/pullrequest/101" })
+    other.prefs.account = .microsoft
+    other.choose()
+    handle(mut other, .UseProject { organization: "acme", tenant: "t1", project: Project { id: "p2", name: "Archive" } })
+    handle(mut other, .Engine { port: 4001 })
+    assert other.pr is .None && browsed(other) == ["$SHOP/_git/app/pullrequest/101"]
+}
+
+test "a server is asked which project it shows before a link opens" {
+    let s = signed_in()
+    handle(mut s, .Link { url: "$SHOP/_git/app/pullrequest/5" })
+    assert s.pr is .None && asked(s, "/api/prs/5")
+    comes(mut s, .Linked, 401, "{}")
+    assert s.phase is .SignedOut
+    comes(mut s, .Token, 200, "{\"token\":\"t0k\"}")
+    comes(mut s, .Linked, 200, "{\"id\":5,\"url\":\"$SHOP/_git/app/pullrequest/5\"}")
+    assert s.shows_pr(5) && browsed(s).is_empty()
+    handle(mut s, .Link { url: "https://dev.azure.com/acme/Archive/_git/app/pullrequest/6" })
+    assert s.shows_pr(5) && browsed(s).len() == 1
+
+    let gone = signed_in()
+    handle(mut gone, .Link { url: "$SHOP/_build/results?buildId=9" })
+    comes(mut gone, .Linked, 404, "{}")
+    assert gone.run is .None && browsed(gone) == ["$SHOP/_build/results?buildId=9"]
+}
+
+test "an address the browser setup hands straight back does not go round" {
+    let s = in_shop()
+    s.clock.now = 50_000
+    handle(mut s, .Do { order: .Browse { url: "$SHOP/_git/app/pullrequest/101" } })
+    handle(mut s, .Link { url: "$SHOP/_git/app/pullrequest/101" })
+    assert s.pr is .None && browsed(s) == ["$SHOP/_git/app/pullrequest/101", "elsewhere $SHOP/_git/app/pullrequest/101"]
+    handle(mut s, .Link { url: "$SHOP/_git/app/pullrequest/101" })
+    assert s.shows_pr(101)
+    s.orders = []
+    handle(mut s, .Link { url: "$SHOP/_workitems/edit/5" })
+    handle(mut s, .Link { url: "$SHOP/_workitems/edit/5" })
+    assert browsed(s) == ["$SHOP/_workitems/edit/5", "elsewhere $SHOP/_workitems/edit/5"]
+    handle(mut s, .Do { order: .Browse { url: "$SHOP/_git/app/pullrequest/101" } })
+    s.clock.now = 70_000
+    handle(mut s, .Link { url: "$SHOP/_git/app/pullrequest/101" })
+    assert s.shows_pr(101)
+}
+
+test "a link in a comment opens here only when it is of this project" {
+    let s = in_shop()
+    handle(mut s, follow("$SHOP/_git/app/pullrequest/7"))
+    assert s.shows_pr(7) && browsed(s).is_empty()
+    handle(mut s, follow("https://dev.azure.com/acme/Archive/_git/app/pullrequest/8"))
+    handle(mut s, follow("https://example.com/a"))
+    assert s.shows_pr(7) && browsed(s) == ["https://dev.azure.com/acme/Archive/_git/app/pullrequest/8", "https://example.com/a"]
+    assert follow("javascript:alert(1)") is .Nothing
+}
+
 priv fn a_run(id: u64, state: str, queued: str) -> str { "{\"id\":$id,\"number\":\"$id\",\"pipeline\":{\"id\":1,\"name\":\"app\",\"repoId\":\"app\"},\"title\":\"Run $id\",\"sha\":\"abc\",\"queuedAt\":\"2026-12-${queued}T10:00:00Z\",\"stages\":[],\"needsMe\":false,\"state\":\"$state\"}" }
 
 test "older runs go on from the last finished one, and a refresh keeps them" {

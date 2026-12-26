@@ -22,6 +22,7 @@ void pocket_relaunch(void) {}
 float pocket_measure(const uint8_t *a, uint64_t len, float size, uint32_t face) { (void)a; return (float)len * size * (face == 4 ? 0.6f : 0.52f); }
 void pocket_show(void) {}
 void pocket_stay(void) {}
+void pocket_browse(const uint8_t *a, uint64_t b) { (void)a, (void)b; }
 int32_t pocket_file(const uint8_t *a, uint64_t b, uint8_t *c, uint64_t d) { (void)a, (void)b, (void)c, (void)d; return 0; }
 int32_t pocket_qr(const uint8_t *a, uint64_t b, uint32_t c, uint32_t *d) { (void)a, (void)b, (void)c, (void)d; return 0; }
 uint64_t pocket_engine(const uint8_t *a, uint64_t b, const uint8_t *c, uint64_t d, const uint8_t *e, uint64_t f) { (void)a, (void)b, (void)c, (void)d, (void)e, (void)f; return 0; }

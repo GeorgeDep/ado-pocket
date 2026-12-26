@@ -331,6 +331,8 @@ pub struct Problem { pub error: str = "" }
 @derive(std.Json)
 pub struct NewId { pub id: u64 }
 @derive(std.Json)
+pub struct Linked { pub url: str }
+@derive(std.Json)
 pub struct NewBranch { pub branch: str }
 @derive(std.Json)
 pub struct NewFile { pub url: str }

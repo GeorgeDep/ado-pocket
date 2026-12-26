@@ -10,7 +10,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-enum { EventAnswer = 1, EventPush = 2, EventLive = 3, EventCode = 4, EventLook = 5, EventUpdate = 6, EventEngine = 7 };
+enum { EventAnswer = 1, EventPush = 2, EventLive = 3, EventCode = 4, EventLook = 5, EventUpdate = 6, EventEngine = 7, EventLink = 8 };
 
 @interface PocketEvent : NSObject {
 @public
@@ -67,6 +67,19 @@ static void post(uint32_t kind, uint64_t ident, int32_t status, NSData *body) {
 }
 @end
 
+@interface PocketLinks : NSObject
+@end
+@implementation PocketLinks
+// AppKit takes the event over while it starts, and hands out the one that launched the app right after this notification.
+- (void)willLaunch:(NSNotification *)notification {
+    [NSAppleEventManager.sharedAppleEventManager setEventHandler:self andSelector:@selector(open:reply:) forEventClass:kInternetEventClass andEventID:kAEGetURL];
+}
+- (void)open:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
+    NSString *url = [event paramDescriptorForKeyword:keyDirectObject].stringValue;
+    if (url) post(EventLink, 0, 0, [url dataUsingEncoding:NSUTF8StringEncoding]);
+}
+@end
+
 static NSURLSessionConfiguration *plain_configuration(NSTimeInterval idle) {
     NSURLSessionConfiguration *c = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     c.HTTPShouldSetCookies = NO;
@@ -91,6 +104,9 @@ int32_t pocket_start(void) {
     static PocketLook *look;
     look = [PocketLook new];
     [[NSApplication sharedApplication] addObserver:look forKeyPath:@"effectiveAppearance" options:0 context:NULL];
+    static PocketLinks *links;
+    links = [PocketLinks new];
+    [NSNotificationCenter.defaultCenter addObserver:links selector:@selector(willLaunch:) name:NSApplicationWillFinishLaunchingNotification object:nil];
     return g_pipe[0];
 }
 
@@ -443,6 +459,12 @@ void pocket_show(void) {
     if (w.miniaturized) [w deminiaturize:nil];
     [w makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
+}
+
+void pocket_browse(const uint8_t *url, uint64_t len) {
+    NSURL *address = [NSURL URLWithString:text_of(url, len)];
+    NSURL *safari = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:@"com.apple.Safari"];
+    if (address && safari) [NSWorkspace.sharedWorkspace openURLs:@[ address ] withApplicationAtURL:safari configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
 }
 
 // The close button puts the window away and the app stays for its notifications; a click in the Dock brings it back.

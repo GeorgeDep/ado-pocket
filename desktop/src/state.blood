@@ -73,6 +73,7 @@ pub enum Ask {
     Upload { area: str }
     Feed
     Azure
+    Linked
     Silent
     Done { call: Call }
 }
@@ -222,6 +223,12 @@ pub struct State {
     pub system_dark: bool = true
     pub live: bool = false
     pub focused: bool = true
+    /// A link that waits until someone is signed in, or a server has said which project it shows.
+    pub link: Option<AzureLink> = .None
+    /// The organization and project a server shows; empty until it has said so.
+    pub home: str = ""
+    pub browsed: str = ""
+    pub browsed_at: i64 = 0
 
     pub section: Section = .prs
     pub filtering: bool = false
@@ -280,6 +287,8 @@ pub enum Jump { Line { side: Side, at: u64 }, Top }
 
 pub enum Order {
     Browse { url: str }
+    /// For a browser setup that hands the address back: opens it past the default browser.
+    BrowseElsewhere { url: str }
     Copy { text: str }
     PasteInto { area: str }
     PickImage { area: str }
@@ -343,6 +352,8 @@ pub enum Msg {
     Step { down: bool }
     ToggleViewed
     OpenPath { path: str }
+    Link { url: str }
+    Follow { url: str }
 
     Type { name: str, text: str }
     Area { name: str, edit: AreaEdit }
