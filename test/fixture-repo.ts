@@ -92,7 +92,14 @@ export function workingCopy(work: string) {
   return { git, write, commit, change, merge };
 }
 
-export type ApiFixture = { prod: string; test: string; dev: string; pages: string };
+export type ApiFixture = {
+  prod: string;
+  test: string;
+  dev: string;
+  pages: string;
+  paged: string;
+  totals: string;
+};
 
 export function buildApiFixture(root: string, repoId: string): ApiFixture {
   const work = join(root, 'api-work');
@@ -102,13 +109,16 @@ export function buildApiFixture(root: string, repoId: string): ApiFixture {
   change('Page through the orders', 'Lee Park');
   const pages = change('Keep the page in the address');
   git('checkout', '-q', 'main');
-  merge('pages', 'Merged PR 84: Page through the orders');
-  change('Merged PR 86: Keep the orders of a deleted customer in the yearly totals', 'Ana Torres');
+  const paged = merge('pages', 'Merged PR 84: Page through the orders');
+  const totals = change(
+    'Merged PR 86: Keep the orders of a deleted customer in the yearly totals',
+    'Ana Torres',
+  );
   change('Raise the memory limit', 'Sam Reid');
   const test = change('Merged PR 88: Load the orders in one pass', 'Ana Torres');
   const dev = change('Merged PR 89: Name the order that failed', 'Sam Reid');
   git('clone', '-q', '--bare', work, join(root, repoId));
-  return { prod, test, dev, pages };
+  return { prod, test, dev, pages, paged, totals };
 }
 
 export function buildFixture(root: string, repoId: string): Fixture {

@@ -180,6 +180,12 @@ export async function commitsBetween(repoId: string, from: string, to: string): 
   });
 }
 
+export async function isPartOf(repoId: string, commit: string, head: string): Promise<boolean> {
+  if (commit === head) return true;
+  await ensureCommits(repoId, [commit, head]);
+  return (await git(['-C', gitDir(repoId), 'rev-list', '--max-count=1', commit, `^${head}`])) === '';
+}
+
 export async function parentOf(repoId: string, sha: string): Promise<string> {
   await ensureCommits(repoId, [sha]);
   const line = await git(['-C', gitDir(repoId), 'rev-list', '--parents', '-n', '1', sha]);

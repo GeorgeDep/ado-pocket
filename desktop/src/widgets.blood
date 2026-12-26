@@ -51,6 +51,17 @@ pub fn icon_button(look: Look, mut v: ui.View<Msg>, key: str, name: str, label: 
     v.describe(0u8, label)
 }
 
+pub fn follow_button(look: Look, mut v: ui.View<Msg>, s: State, path: str, on: bool, label: str, toast: str) {
+    let p = look.p
+    let url = "$path/follow"
+    let style = v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press), radius: 6.0 })
+    v.row("follow", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style }) { mut v =>
+        if !s.sending(url) { v.on_click(.Call { call: if on { Call { method: "DELETE", path: url, toast: "No longer following" } } else { Call { method: "PUT", path: url, then: .Followed { toast: toast.clone() } } } }) }
+        symbol(mut v, "icon", if on { "bell-fill" } else { "bell" }, 14.0, if on { p.link } else { p.muted })
+    }
+    v.describe(if on { ui.CHECKED } else { 0u8 }, label)
+}
+
 pub fn menu_button(look: Look, mut v: ui.View<Msg>, key: str, name: str, label: str, menu: MenuKind, size: f32 = 28.0) {
     let p = look.p
     let style = v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press), radius: 6.0 })

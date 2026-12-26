@@ -3,6 +3,7 @@ import type { RawPr } from './ado/raw';
 import { keyValues, openDatabase } from './database';
 
 export type Store = ReturnType<typeof openStore>;
+type Followed = 'run' | 'pr';
 
 export function openStore(dataDir: string) {
   const db = openDatabase(dataDir);
@@ -19,6 +20,7 @@ export function openStore(dataDir: string) {
     CREATE TABLE IF NOT EXISTS prs (
       id INTEGER PRIMARY KEY, repo_id TEXT NOT NULL, text TEXT NOT NULL, pr TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS follows (kind TEXT NOT NULL, id INTEGER NOT NULL, PRIMARY KEY (kind, id));
   `);
 
   return {
@@ -63,6 +65,17 @@ export function openStore(dataDir: string) {
           .query('UPDATE activity SET seen_at = ? WHERE pr_id = ? AND active_at > seen_at')
           .run(Date.now(), prId).changes > 0
       );
+    },
+
+    followed(kind: Followed): Set<number> {
+      const rows = db.query<{ id: number }, [string]>('SELECT id FROM follows WHERE kind = ?').all(kind);
+      return new Set(rows.map((r) => r.id));
+    },
+    follow(kind: Followed, id: number) {
+      db.query('INSERT OR IGNORE INTO follows VALUES (?, ?)').run(kind, id);
+    },
+    unfollow(kind: Followed, id: number): boolean {
+      return db.query('DELETE FROM follows WHERE kind = ? AND id = ?').run(kind, id).changes > 0;
     },
 
     drafts(prId: number): Draft[] {

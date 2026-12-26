@@ -25,8 +25,10 @@ pub fn draw_sheets(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } 
                     fit(mut v, "title", title, semibold(14.0), q.text)
                     icon_button(look, mut v, "close", "x", "Close", .Close)
                 }
-                rule(look, mut v, "head-line")
-                v.scroll("body", ui.Box { w: .Fill, h: .Hug, max_h: most - (if foot { 99.0 } else { 46.0 }) }) { mut v => v.col("in", ui.Box { w: .Fill, h: .Hug, gap: 14.0, pad: ui.Insets.all(EDGE) }) { mut v => sheet_body(mut look, mut v, s, sheet, wide - 2.0 - 2.0 * EDGE) } }
+                if !(sheet is .TurnOnNotifications) {
+                    rule(look, mut v, "head-line")
+                    v.scroll("body", ui.Box { w: .Fill, h: .Hug, max_h: most - (if foot { 99.0 } else { 46.0 }) }) { mut v => v.col("in", ui.Box { w: .Fill, h: .Hug, gap: 14.0, pad: ui.Insets.all(EDGE) }) { mut v => sheet_body(mut look, mut v, s, sheet, wide - 2.0 - 2.0 * EDGE) } }
+                }
                 if foot {
                     rule(look, mut v, "foot-line")
                     v.row("foot", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 8.0, align: .Center, justify: .End, pad: ui.Insets.xy(EDGE, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v => sheet_foot(look, mut v, s, sheet) }
@@ -40,6 +42,7 @@ priv fn State.heading(s: State, sheet: Sheet) -> (str, f32) {
     match sheet {
         .Settings => ("Settings", FORM)
         .Phone => ("Phone", SMALL_FORM)
+        .TurnOnNotifications => ("Turn on notifications?", SMALL_FORM)
         .Merge { .. } => ("Merge into ${match s.open_pr() { .Some(d) => d.target.clone(), .None => "" }}", FORM)
         .EditPr { .. } => ("Edit pull request", LARGE_FORM)
         .NewPr { .. } => ("New pull request", LARGE_FORM)
@@ -77,7 +80,7 @@ priv fn sheet_body(mut look: Look, mut v: ui.View<Msg>, s: State, sheet: Sheet, 
         .Rerun { .. } | .CancelRun { .. } => what_run(look, mut v, s)
         .Approve { .. } => { what_run(look, mut v, s); long_field(mut look, mut v, s, "approve", "Comment", room, 3) }
         .Delete { .. } => wrap(mut v, "sure", "This can't be undone.", regular(BODY), look.p.muted)
-        .Picture { .. } => {}
+        .TurnOnNotifications | .Picture { .. } => {}
     }
 }
 
@@ -93,6 +96,10 @@ priv fn sheet_foot(look: Look, mut v: ui.View<Msg>, s: State, sheet: Sheet) {
         .Rerun { run, stage, name, partly } => {
             button(look, mut v, "all", "All jobs", if partly { .Plain } else { .Primary }, rerun(run, stage, name, true), .Hug, off)
             if partly { button(look, mut v, "failed", "Failed jobs", .Primary, rerun(run, stage, name, false), .Hug, off) }
+        }
+        .TurnOnNotifications => {
+            button(look, mut v, "later", "Not now", .Plain, .Close, .Hug)
+            button(look, mut v, "go", "Turn on", .Primary, .Submit, .Hug)
         }
         _ => {
             let (act, kind): (str, Kind) = match sheet {

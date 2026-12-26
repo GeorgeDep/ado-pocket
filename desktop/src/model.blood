@@ -157,6 +157,9 @@ pub struct PrDetail {
 }
 
 @derive(std.Json)
+pub struct Following { pub following: bool = false, pub canFollow: bool = false }
+
+@derive(std.Json)
 pub struct ChangedFile {
     pub path: str
     pub oldPath: Option<str> = .None
@@ -306,6 +309,7 @@ pub struct RunDetail {
     pub parameters: Map<str, str>
     pub changes: Vec<RunChange>
     pub url: str
+    pub following: bool = false
 }
 
 pub struct LogLine { pub text: str, pub kind: u8 = ' ' }

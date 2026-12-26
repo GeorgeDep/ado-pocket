@@ -16,6 +16,7 @@ import { type Engine, startEngine } from './engine';
 import { ado, root } from './env';
 import { PROJECT_NAME } from './fake-ado';
 import { createFakeMicrosoft, networkAddress, TENANT } from './fake-microsoft';
+import { APP_PIPELINE } from './fake-pipelines';
 
 const microsoft = createFakeMicrosoft(join(root, 'microsoft'), ado.url);
 const web = join(root, 'web');
@@ -195,6 +196,32 @@ test('a phone finds the Mac at the same address after a restart', async () => {
   const second = await engine('restart', settings);
   expect((await second.ok<PhoneAccess>('GET', '/desktop/phone')).address).toBe(address);
   await closing;
+});
+
+test('the app hears about a run that finished while it was closed, however late it listens', async () => {
+  const settings = { account: { kind: 'microsoft' }, project };
+  const { pipelines } = ado;
+  const run = pipelines.addBuild(
+    { id: 9300, pipeline: APP_PIPELINE, minutesAgo: 1, status: 'inProgress', subject: 'Ship it' },
+    [{ name: 'Build', running: true }],
+  );
+  const first = await engine('heard', settings);
+  await first.ok('POST', '/desktop/sign-in', {});
+  await first.ok('GET', '/desktop/sign-in');
+  await first.ok('PUT', '/runs/9300/follow');
+  await first.close();
+  pipelines.finish(run, 'succeeded');
+  const second = await engine('heard', settings, { WATCH: 'on' });
+  await Bun.sleep(1500);
+  const stream = (await second.send('GET', '/events?idle=1')).body?.pipeThrough(new TextDecoderStream());
+  let heard = '';
+  for await (const part of stream ?? []) {
+    heard += part;
+    if (heard.includes('"alert"')) break;
+  }
+  expect(heard).toContain('"title":"acme-shop-app succeeded"');
+  expect(heard).toContain('"path":"/runs/9300"');
+  pipelines.builds.delete(9300);
 });
 
 test('signing out leaves nothing of the project, the phones or the Microsoft account behind', async () => {

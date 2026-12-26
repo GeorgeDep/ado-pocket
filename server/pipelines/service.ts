@@ -1,5 +1,6 @@
 import type {
   Environment,
+  Following,
   GitRef,
   Parameter,
   Pipeline,
@@ -10,7 +11,8 @@ import type {
   StageSummary,
   StepLog,
 } from '../../shared/types';
-import { projectId, whoAmI } from '../ado/api';
+import { findPr, type PrRef, projectId, rawPr, whoAmI } from '../ado/api';
+import { AdoError } from '../ado/client';
 import { shortName } from '../ado/map';
 import { allowed, pipelineToken } from '../ado/permissions';
 import type { RawPr } from '../ado/raw';
@@ -18,6 +20,7 @@ import type { Alert } from '../alerts';
 import { cached } from '../cached';
 import { config } from '../config';
 import type { Events } from '../events';
+import { isPartOf } from '../git';
 import { mapLimited } from '../limited';
 import type { Store } from '../store';
 import * as ado from './ado';
@@ -25,6 +28,7 @@ import {
   canAnswer,
   deploymentRuns,
   environmentRank,
+  isProduction,
   outline,
   parseLog,
   parseParameters,
@@ -39,6 +43,14 @@ const RECENT = 50;
 const CONCURRENCY = 8;
 const REMEMBERED_RUNS = 1000;
 const MERGE_LEEWAY_MS = 30_000;
+const outcome: Partial<Record<RunState, string>> = {
+  passed: 'succeeded',
+  warning: 'succeeded with issues',
+  failed: 'failed',
+  canceled: 'was canceled',
+};
+const isActive = (state: RunState) => state === 'queued' || state === 'waiting' || state === 'running';
+const isLive = (state: RunState) => state === 'passed' || state === 'warning';
 const isHosted = (d: ado.RawDefinition) => d.repository.type === 'TfsGit';
 
 type Known = { newest: number; states: Record<number, RunState>; asked: string[] };
@@ -48,6 +60,7 @@ export type Runs = ReturnType<typeof createRuns>;
 export function createRuns(store: Store, notify: (alerts: Alert[]) => Promise<void>, events: Events) {
   const outlines = new Map<number, { changed: string; stages: StageSummary[] }>();
   const shown = new Map<number, string>();
+  const apart = new Set<string>();
   const withWaiting = createWaiting(() => events.emit({ type: 'runs' }));
   const records = cached(60_000, async () => {
     const list = await ado.environments();
@@ -145,6 +158,7 @@ export function createRuns(store: Store, notify: (alerts: Alert[]) => Promise<vo
         Object.entries(build.templateParameters ?? {}).map(([name, value]) => [name, String(value)]),
       ),
       changes: runChanges(changes),
+      following: store.followed('run').has(id),
       url: `${config.adoBase}/${config.adoProject}/_build/results?buildId=${id}`,
     };
   }
@@ -154,7 +168,7 @@ export function createRuns(store: Store, notify: (alerts: Alert[]) => Promise<vo
     const liveOf = (e: (typeof all)[number]) =>
       [...e.pipelines].map(([definition, runs]) => ({
         definition,
-        live: runs.find((r) => r.state === 'passed' || r.state === 'warning'),
+        live: runs.find((r) => isLive(r.state)),
         newest: runs[0],
       }));
     const ids = all.flatMap((e) => liveOf(e).flatMap((p) => (p.live ? [p.live.run] : [])));
@@ -223,6 +237,119 @@ export function createRuns(store: Store, notify: (alerts: Alert[]) => Promise<vo
     return summaries(first);
   }
 
+  const production = async () => (await records()).filter((e) => isProduction(shortName(e.name)));
+
+  async function holds(repoId: string, head: string, commit: string): Promise<boolean> {
+    const key = `${head} ${commit}`;
+    if (apart.has(key)) return false;
+    try {
+      const found = await isPartOf(repoId, commit, head);
+      if (!found) apart.add(key);
+      return found;
+    } catch (e) {
+      console.error(`comparing ${commit} with ${head} failed:`, (e as Error).message);
+      return false;
+    }
+  }
+
+  async function firstProductionRun(pr: RawPr): Promise<RunSummary | null> {
+    const merge = pr.lastMergeCommit?.commitId;
+    if (pr.status !== 'completed' || !pr.closedDate || !merge) return null;
+    const repoId = pr.repository.id;
+    const since = Date.parse(pr.closedDate) - MERGE_LEEWAY_MS;
+    const [environments, definitions] = await Promise.all([production(), ado.definitions()]);
+    const deployed = environments
+      .flatMap((e) => [...e.pipelines])
+      .filter(([definition]) => definitions.get(definition)?.repository.id === repoId)
+      .flatMap(([, runs]) => runs)
+      .filter((r) => isLive(r.state) && Date.parse(r.at) >= since)
+      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    if (deployed.length === 0) return null;
+    const builds = await ado.listBuilds({ ids: [...new Set(deployed.map((d) => d.run))] });
+    for (const { run, stages } of deployed) {
+      const build = builds.find((b) => b.id === run);
+      if (!build || !(await holds(repoId, build.sourceVersion, merge))) continue;
+      const [summary] = await summaries([build]);
+      if (!summary) continue;
+      const own = summary.stages.filter((s) => stages.includes(s.ref) || stages.includes(s.name));
+      const states = own.length > 0 ? own.map((s) => s.state) : [summary.state];
+      if (!states.some(isActive)) return summary;
+    }
+    return null;
+  }
+
+  function unfollow(kind: 'run' | 'pr', id: number): boolean {
+    const followed = store.unfollow(kind, id);
+    if (followed) events.emit({ type: kind, id });
+    return followed;
+  }
+
+  async function followRun(id: number) {
+    store.follow('run', id);
+    try {
+      const { status } = await ado.build(id);
+      if (status === 'completed') throw new AdoError('This run has already finished', 409);
+    } catch (e) {
+      store.unfollow('run', id);
+      throw e;
+    }
+    events.emit({ type: 'run', id });
+  }
+
+  async function refusal(ref: PrRef): Promise<string | null> {
+    const [pr, environments] = await Promise.all([rawPr(ref), ado.environments()]);
+    if (pr.status === 'abandoned') return 'This pull request is abandoned';
+    if (!environments.some((e) => isProduction(shortName(e.name))))
+      return 'This project has no production environment';
+    return (await firstProductionRun(pr)) ? 'This pull request is already in production' : null;
+  }
+
+  const following = async (ref: PrRef): Promise<Following> => ({
+    following: store.followed('pr').has(ref.id),
+    canFollow: await refusal(ref).then(
+      (why) => why === null,
+      () => false,
+    ),
+  });
+
+  async function followPr(ref: PrRef) {
+    const why = await refusal(ref);
+    if (why) throw new AdoError(why, 409);
+    store.follow('pr', ref.id);
+    events.emit({ type: 'pr', id: ref.id });
+  }
+
+  async function arrival(id: number): Promise<Alert[]> {
+    try {
+      const pr = await findPr(id);
+      if (pr.status === 'abandoned') unfollow('pr', id);
+      const run = await firstProductionRun(pr);
+      if (!run || !unfollow('pr', id)) return [];
+      return [
+        {
+          about: `pr-${id}`,
+          title: 'Deployed to production',
+          body: `${pr.title}\n${run.pipeline.name} ${run.ref?.name ?? run.number}`,
+          path: `/runs/${run.id}`,
+        },
+      ];
+    } catch (e) {
+      if (e instanceof AdoError && e.status === 404) unfollow('pr', id);
+      else console.error(`following pull request ${id} failed:`, (e as Error).message);
+      return [];
+    }
+  }
+
+  function finished(run: RunSummary): Alert {
+    const stage = run.stages.find((s) => s.state === 'failed')?.name;
+    return {
+      about: `run-${run.id}`,
+      title: `${run.pipeline.name} ${outcome[run.state] ?? 'finished'}`,
+      body: [stage, run.title].filter(Boolean).join('\n'),
+      path: `/runs/${run.id}`,
+    };
+  }
+
   function alertsFor(runs: RunSummary[], approvals: ado.RawApproval[], known: Known, me: string): Alert[] {
     const alerts: Alert[] = [];
     for (const a of approvals) {
@@ -240,13 +367,7 @@ export function createRuns(store: Store, notify: (alerts: Alert[]) => Promise<vo
       const unseen = known.states[run.id] === undefined ? run.id > known.newest : true;
       if (run.state !== 'failed' || run.by?.id !== me || !unseen || known.states[run.id] === 'failed')
         continue;
-      const stage = run.stages.find((s) => s.state === 'failed')?.name;
-      alerts.push({
-        about: `run-${run.id}`,
-        title: `${run.pipeline.name} failed`,
-        body: [stage, run.title].filter(Boolean).join('\n'),
-        path: `/runs/${run.id}`,
-      });
+      alerts.push(finished(run));
     }
     return alerts;
   }
@@ -258,9 +379,16 @@ export function createRuns(store: Store, notify: (alerts: Alert[]) => Promise<vo
       ado.listBuilds({ top: RECENT }),
       ado.pendingApprovals(),
     ]);
-    const runs = await summaries(unique([...active, ...recent]), approvals);
+    const listed = unique([...active, ...recent]);
+    const unlisted = [...store.followed('run')].filter((id) => !listed.some((b) => b.id === id));
+    const found = unlisted.length > 0 ? await ado.listBuilds({ ids: unlisted }) : [];
+    const runs = await summaries([...listed, ...found], approvals);
+    for (const id of unlisted) if (!found.some((b) => b.id === id)) unfollow('run', id);
+    const followed = store.followed('run');
+    const ended = runs.filter((r) => followed.has(r.id) && !isActive(r.state) && unfollow('run', r.id));
+    const others = runs.filter((r) => !ended.includes(r));
     const known = store.get<Known>('runs');
-    const alerts = known ? alertsFor(runs, approvals, known, me.id) : [];
+    const alerts = [...(known ? alertsFor(others, approvals, known, me.id) : []), ...ended.map(finished)];
     store.set('runs', {
       newest: Math.max(known?.newest ?? 0, ...runs.map((r) => r.id)),
       states: Object.fromEntries(runs.map((r) => [r.id, r.state])),
@@ -277,6 +405,8 @@ export function createRuns(store: Store, notify: (alerts: Alert[]) => Promise<vo
       for (const r of changed) events.emit({ type: 'run', id: r.id });
     }
     if (alerts.length > 0) await notify(alerts);
+    const arrivals = (await mapLimited([...store.followed('pr')], CONCURRENCY, arrival)).flat();
+    if (arrivals.length > 0) await notify(arrivals);
   }
 
   function refresh(): Promise<void> {
@@ -300,6 +430,10 @@ export function createRuns(store: Store, notify: (alerts: Alert[]) => Promise<vo
     detail,
     environments,
     forPr,
+    following,
+    followRun,
+    followPr,
+    unfollow,
     log: async (id: number, logId: number): Promise<StepLog> => parseLog(await ado.log(id, logId)),
     tags: ado.tags,
     async parameters(pipeline: number, ref: GitRef): Promise<Parameter[]> {

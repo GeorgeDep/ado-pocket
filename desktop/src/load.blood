@@ -66,6 +66,7 @@ pub fn State.load_pr(mut s: State, id: u64) {
     s.net.ask(.Pr { id }, "GET", "/api/prs/$id")
     s.net.ask(.Drafts { pr: id }, "GET", "/api/prs/$id/drafts")
     s.net.ask(.PrRuns { id }, "GET", "/api/prs/$id/runs")
+    s.net.ask(.PrFollowing { id }, "GET", "/api/prs/$id/follow")
 }
 
 pub fn State.load_run(mut s: State, id: u64) {

@@ -176,7 +176,7 @@ pub fn draw_pr(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs {
     v.scroll("conversation${p.id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.row("page", ui.Box { w: .Fill, h: .Hug, gap: 36.0, pad: inset(if two { 28.0 } else { 24.0 }, 20.0, 20.0, 48.0) }) { mut v =>
             v.col("main", ui.Box { w: .Fixed(main), h: .Hug }) { mut v =>
-                head(mut look, mut v, s, d, main)
+                head(mut look, mut v, s, p, d, main)
                 if !two { v.spacer("details-gap", .Fill, .Fixed(8.0)); details(mut look, mut v, s, p, d, main) }
                 v.spacer("timeline-gap", .Fill, .Fixed(18.0))
                 timeline(mut look, mut v, s, p, d, main)
@@ -195,11 +195,12 @@ pub fn notice(look: Look, mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>
     }
 }
 
-priv fn head(mut look: Look, mut v: ui.View<Msg>, s: State, d: PrDetail, wide: f32) needs { Mac } {
+priv fn head(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrDetail, wide: f32) needs { Mac } {
     let q = look.p
     v.row("title", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-        v.text_box("text", d.title, .Fixed(wide - 40.0), .Hug, v.style(ui.Style { font: semibold(20.0), color: .Some(q.text) }))
+        v.text_box("text", d.title, .Fixed(wide - 76.0), .Hug, v.style(ui.Style { font: semibold(20.0), color: .Some(q.text) }))
         v.spacer("mid", .Fill, .Fixed(1.0))
+        if p.following.canFollow || p.following.following { follow_button(look, mut v, s, "/api/prs/${d.id}", p.following.following, "Follow to production", "Following to production") }
         menu_button(look, mut v, "more", "kebab-horizontal", "Pull request", .Pr)
     }
     v.row("byline", ui.Box { w: .Fill, h: .Fixed(28.0), gap: 8.0, align: .Center, pad: inset(0.0, 6.0, 0.0, 0.0) }) { mut v =>

@@ -100,8 +100,9 @@ pub fn draw_run(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs 
     let room = std.num.min(wide - 48.0, 760.0)
     v.scroll("run${d.id}", ui.Box { w: .Fill, h: .Fill, pad: inset(24.0, 20.0, 20.0, 48.0) }) { mut v => v.col("page", ui.Box { w: .Fixed(room), h: .Hug }) { mut v =>
         v.row("title", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-            v.text_box("text", d.title, .Fixed(room - 40.0), .Hug, v.style(ui.Style { font: semibold(20.0), color: .Some(q.text) }))
+            v.text_box("text", d.title, .Fixed(room - 76.0), .Hug, v.style(ui.Style { font: semibold(20.0), color: .Some(q.text) }))
             v.spacer("mid", .Fill, .Fixed(1.0))
+            if is_active(d.state) || d.following { follow_button(look, mut v, s, "/api/runs/${d.id}", d.following, "Follow this run", "Following this run") }
             menu_button(look, mut v, "more", "kebab-horizontal", "Run", .Run)
         }
         v.row("byline", ui.Box { w: .Fill, h: .Fixed(28.0), gap: 8.0, align: .Center, pad: inset(0.0, 6.0, 0.0, 0.0) }) { mut v =>

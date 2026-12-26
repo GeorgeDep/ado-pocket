@@ -30,6 +30,8 @@ import {
 } from './api';
 import { EditPr, NewPr, type NewPrSeed } from './dialogs/PrForms';
 import { Settings } from './dialogs/Settings';
+import { TurnOnNotifications } from './dialogs/TurnOnNotifications';
+import { FollowPr, FollowRun } from './Follow';
 import { ago, plural, since } from './format';
 import { Install } from './Install';
 import { refreshLists, SectionTabs, useRepoFilter } from './ListFrame';
@@ -174,28 +176,8 @@ function NotificationPrompt({ session }: { session: Session }) {
   const { askedAboutNotifications } = usePrefs();
   const push = useNotifications(session.pushKey);
   if (askedAboutNotifications || !installed || !push.supported || !push.ready || push.on) return null;
-  const answer = async (yes: boolean) => {
-    if (yes) await push.change(true);
-    setPrefs({ askedAboutNotifications: true });
-  };
   return (
-    <Sheet
-      title="Turn on notifications?"
-      size="small"
-      onClose={() => setPrefs({ askedAboutNotifications: true })}
-      footer={
-        <>
-          <button type="button" className="button" onClick={() => answer(false)}>
-            Not now
-          </button>
-          <button type="button" className="button primary" onClick={() => answer(true)}>
-            Turn on
-          </button>
-        </>
-      }
-    >
-      <span />
-    </Sheet>
+    <TurnOnNotifications change={push.change} onClose={() => setPrefs({ askedAboutNotifications: true })} />
   );
 }
 
@@ -293,6 +275,7 @@ function RunScreen({ id, here, onRun }: { id: number; here: boolean; onRun: Shel
           <strong className="ellipsis">{run?.pipeline.name ?? `Run ${id}`}</strong>
           {run && <span className="ellipsis">{run.number}</span>}
         </span>
+        {run && <FollowRun run={run} />}
         {run ? <RunMenu run={run} onDialog={setDialog} onRunAgain={onRun} /> : <span className="nav-gap" />}
       </header>
       {query.isError && !run && <Failure error={query.error} onRetry={query.refetch} />}
@@ -392,6 +375,7 @@ function PrScreen({ id, route, me, onNew, onDialog }: PrScreenProps) {
             </span>
           )}
         </span>
+        {pr && <FollowPr pr={pr} />}
         {pr && (
           <PrMenu
             pr={pr}
@@ -744,6 +728,7 @@ function RunColumns({ run, step, test, onRun, width, handle, onTouchMain }: RunC
         ) : (
           <div className="scroll">
             <div className="main-menu">
+              <FollowRun run={run} />
               <RunMenu run={run} onDialog={setDialog} onRunAgain={onRun} />
             </div>
             <div className="run-summary">
@@ -847,6 +832,7 @@ function MainPane({ pr, route, onDialog, onNew }: MainProps) {
     return (
       <div className="scroll">
         <div className="main-menu">
+          <FollowPr pr={pr} />
           <PrMenu
             pr={pr}
             onDialog={onDialog}

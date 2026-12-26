@@ -25,7 +25,8 @@ Download it for the Mac, sign in with Microsoft, and scan a code to have it on y
 - Pipelines with their stages, logs and environments, and approve, reject, rerun, cancel or start a run.
 - The tests that failed in a run, with their errors, stack traces and pictures.
 - The pull requests that are live in one environment and still wait for the next.
-- Notifications only for what needs you, and one switch to turn them off.
+- Follow a run until it finishes, or a pull request until it is in production, and be told once.
+- Notifications only for what needs you or what you follow, and one switch to turn them off.
 - Azure DevOps links open in the Mac app instead of the browser, with [Finicky](#open-links-in-the-mac-app).
 - On your phone from the Mac app, or from a server of your own.
 - Six themes, each light and dark.

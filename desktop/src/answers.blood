@@ -33,6 +33,7 @@ pub fn answer(mut s: State, ask: Ask, status: i32, body: [u8]) {
         .Find { query, more } => found_came(mut s, query, more, status, body)
         .Pr { id } => pr_came(mut s, id, status, body)
         .PrRuns { id } => if read<Vec<RunSummary>>(status, body) is .Some(x) { with_pr(mut s, id, { mut p => p.runs = x.clone() }) }
+        .PrFollowing { id } => if read<Following>(status, body) is .Some(x) { with_pr(mut s, id, { mut p => p.following = x.clone() }) }
         .Drafts { pr } => if read<Vec<Draft>>(status, body) is .Some(x) { with_pr(mut s, pr, { mut p => { p.drafts = x.clone(); p.marks += 1 } }) }
         .Suggestions { pr } => if read<Vec<Suggestion>>(status, body) is .Some(x) { with_pr(mut s, pr, { mut p => { p.suggestions = x.clone(); p.marks += 1 } }) }
         .Files { pr, compare } => files_came(mut s, pr, compare, status, body)
@@ -310,6 +311,7 @@ priv fn done(mut s: State, call: Call, status: i32, body: [u8]) {
         .Applied { pr: id, thread } => with_pr(mut s, id, { mut p => { let _ = p.folds.remove(thread) } })
         .OpenPr => if read<NewId>(status, body) is .Some(n) { s.sheets = []; let _ = s.areas.remove("description"); s.load_prs(.active); open_pr(mut s, n.id) }
         .OpenRun => if read<NewId>(status, body) is .Some(n) { s.sheets = []; s.load_runs(s.prefs.runsView); open_run(mut s, n.id) }
+        .Followed { toast } => if s.prefs.notify { s.say(toast) } else { s.sheets.push(.TurnOnNotifications) }
         .Propose { repo, title } => if read<NewBranch>(status, body) is .Some(b) {
             let sheet = Sheet.NewPr { repo: repo.clone(), draft: false }
             prepare(mut s, sheet)
