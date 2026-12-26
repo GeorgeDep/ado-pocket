@@ -1,4 +1,4 @@
-import type { FileDiff, Suggestion, Token } from '../../shared/types';
+import type { CodeFile, FileDiff, Suggestion, Token } from '../../shared/types';
 import { highlight } from './highlight';
 import { buildHunks, type PlainHunk, type PlainLine, parsePatch } from './parse';
 
@@ -12,16 +12,20 @@ export type DiffRequest = {
   head: string;
   ignoreSpace: boolean;
 };
-export type LinesRequest = { dir: string; path: string; sha: string; from: number; to: number };
+export type LinesRequest = { dir: string; path: string; sha: string; from: number; to: number; cut: boolean };
+export type FileRequest = { dir: string; path: string; sha: string; size: number };
 export type SuggestionRequest = { path: string; above: string[]; before: string[]; after: string[] };
 
 const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/i;
 const CACHE_SIZE = 60;
 const WHOLE_FILE_LINES = 5000;
 const LEAD_IN = 200;
+const LARGEST_FILE = 10_000_000;
+const LONGEST_LINE = 2000;
+const BINARY_WITHIN = 8000;
 
 type Range = { from: number; to: number };
-type Source = { lines: string[]; tokens: Promise<Token[][]> | null };
+type Source = { lines: string[]; binary: boolean; tokens: Promise<Token[][]> | null };
 const sources = new Map<string, Promise<Source>>();
 
 async function run(args: string[]): Promise<string> {
@@ -46,7 +50,9 @@ function source(dir: string, sha: string, path: string): Promise<Source> {
   const job = run(['-C', dir, 'cat-file', 'blob', sha]).then((text): Source => {
     const lines = text.replaceAll('\r\n', '\n').split('\n');
     if (lines.at(-1) === '') lines.pop();
-    return { lines, tokens: lines.length <= WHOLE_FILE_LINES ? highlight(lines.join('\n'), path) : null };
+    const binary = text.slice(0, BINARY_WITHIN).includes('\0');
+    const whole = !binary && lines.length <= WHOLE_FILE_LINES;
+    return { lines, binary, tokens: whole ? highlight(lines.join('\n'), path) : null };
   });
   job.catch(() => sources.delete(key));
   sources.set(key, job);
@@ -70,6 +76,8 @@ async function tokensIn({ lines, tokens }: Source, path: string, ranges: Range[]
   }
   return sparse;
 }
+
+const width = (line: string) => line.replaceAll('\t', '    ').length;
 
 const rangesOf = (hunks: PlainHunk[], side: 'o' | 'n'): Range[] =>
   hunks.flatMap((h) => {
@@ -95,26 +103,47 @@ export async function computeDiff(r: DiffRequest): Promise<FileDiff> {
     '--',
     ...paths,
   ]);
-  if (/^Binary files .* differ$/m.test(patch.split('\n@@')[0] ?? '')) return { kind: 'binary' };
+  const header = patch.split('\n@@')[0] ?? '';
+  if (/^Binary files .* differ$/m.test(header)) return { kind: 'binary' };
   const hunks = parsePatch(patch);
   if (hunks.length === 0) return { kind: 'unchanged' };
+  const submodule = /^(index \S+|new file mode|deleted file mode) 160000$/m.test(header);
   const [old, now] = await Promise.all([
-    r.oldSha ? source(r.dir, r.oldSha, r.oldPath) : null,
-    r.newSha ? source(r.dir, r.newSha, r.path) : null,
+    r.oldSha && !submodule ? source(r.dir, r.oldSha, r.oldPath) : null,
+    r.newSha && !submodule ? source(r.dir, r.newSha, r.path) : null,
   ]);
   const [before, after] = await Promise.all([
     old && tokensIn(old, r.oldPath, rangesOf(hunks, 'o')),
     now && tokensIn(now, r.path, rangesOf(hunks, 'n')),
   ]);
-  const longest = Math.max(
-    ...hunks.map((h) => Math.max(...h.lines.map((l) => l.text.replaceAll('\t', '    ').length))),
-  );
+  const longest = Math.max(...hunks.map((h) => Math.max(...h.lines.map((l) => width(l.text)))));
   return { kind: 'text', hunks: buildHunks(hunks, before, after), newTotal: now?.lines.length ?? 0, longest };
 }
 
-export async function readLines({ dir, sha, path, from, to }: LinesRequest): Promise<Token[][]> {
+export async function readLines({ dir, sha, path, from, to, cut }: LinesRequest): Promise<Token[][]> {
   const file = await source(dir, sha, path);
-  return (await tokensIn(file, path, [{ from, to }])).slice(from - 1, Math.min(to, file.lines.length));
+  const lines = (await tokensIn(file, path, [{ from, to }])).slice(from - 1, Math.min(to, file.lines.length));
+  return cut ? lines.map(cutLine) : lines;
+}
+
+function cutLine(tokens: Token[]): Token[] {
+  let room = LONGEST_LINE;
+  const kept: Token[] = [];
+  for (const [text, cls] of tokens) {
+    if (text.length > room) return [...kept, [text.slice(0, room).toWellFormed(), cls], ['…', 'm']];
+    kept.push([text, cls]);
+    room -= text.length;
+  }
+  return tokens;
+}
+
+export async function describeFile({ dir, sha, path, size }: FileRequest): Promise<CodeFile> {
+  if (IMAGE.test(path)) return { kind: 'image', sha };
+  if (size > LARGEST_FILE) return { kind: 'large', sha };
+  const { lines, binary } = await source(dir, sha, path);
+  if (binary) return { kind: 'binary', sha };
+  const longest = lines.reduce((most, line) => Math.max(most, width(line)), 0);
+  return { kind: 'text', sha, total: lines.length, longest: Math.min(longest, LONGEST_LINE) };
 }
 
 export async function compareLines({

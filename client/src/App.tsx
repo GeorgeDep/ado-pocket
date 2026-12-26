@@ -53,17 +53,20 @@ import {
   StageTree,
 } from './pipelines/RunView';
 import { CommitList, DiffPager, DiffPane, FileList } from './pr/Changes';
+import { CodePane, CodeScreen, SearchPanel, SearchScreen } from './pr/Code';
 import { Conversation } from './pr/Conversation';
 import { MergeSheet } from './pr/MergeSheet';
 import { type PrDialog, PrMenu } from './pr/PrMenu';
 import { ReviewForm } from './pr/Review';
 import { setPrefs, usePrefs } from './prefs';
 import {
+  beneath,
   type Compare,
   goUp,
   navigate,
   parsePath,
   paths,
+  type Reading,
   type Route,
   type Section,
   type Tab,
@@ -156,7 +159,7 @@ function Workspace({ session, me }: { session: Session; me: Person }) {
   const close = () => setDialog(null);
   return (
     <>
-      {phone ? <Phone {...shell} trail={trail} animate={animate} /> : <Desktop {...shell} />}
+      {phone ? <Phone {...shell} trail={trail} animate={animate} /> : <Desktop {...shell} trail={trail} />}
       {settings && <Settings session={session} onClose={() => setSettings(false)} />}
       {seed && <NewPr seed={seed} onClose={() => setSeed(null)} />}
       {runSeed && <NewRun seed={runSeed} onClose={() => setRunSeed(null)} />}
@@ -190,6 +193,8 @@ type ShellProps = {
   onRun: (seed?: RunSeed) => void;
   onDialog: (d: PrDialog) => void;
 };
+
+const searchOver = (id: number) => (text: string) => navigate(paths.search(id, text), { over: true });
 
 const compareOf = ({ commit, since }: Route): Compare => ({ commit, since });
 
@@ -235,17 +240,20 @@ function Phone({ trail, animate, ...shell }: ShellProps & { trail: string[]; ani
           inert={level !== depth}
         >
           {level === 0 && <Lists {...shell} section={screens[0]?.section ?? 'prs'} route={null} />}
-          {level > 0 && screen && <Screen {...shell} route={screen} here={level === depth} />}
+          {level > 0 && screen && (
+            <Screen {...shell} route={screen} here={level === depth} left={level > depth} />
+          )}
         </div>
       ))}
     </div>
   );
 }
 
-function Screen({ route, here, ...shell }: ShellProps & { here: boolean }) {
+function Screen({ route, here, left, ...shell }: ShellProps & { here: boolean; left: boolean }) {
   if (route.pr !== null) {
+    if (route.reading) return <ReadingScreen id={route.pr} reading={route.reading} here={here} />;
     if (route.file === null) return <PrScreen key={route.pr} {...shell} id={route.pr} route={route} />;
-    if (!here) return <LeavingScreen />;
+    if (left) return <LeavingScreen />;
     return (
       <FileScreen id={route.pr} file={route.file} compare={compareOf(route)} onDialog={shell.onDialog} />
     );
@@ -403,7 +411,7 @@ function PrScreen({ id, route, me, onNew, onDialog }: PrScreenProps) {
           </div>
           <div className="tab-panel" hidden={tab !== 'changes'}>
             <PullRefresh onRefresh={query.refetch}>
-              <FileList pr={pr} compare={shown} selected={null} />
+              <FileList pr={pr} compare={shown} selected={null} onSearch={() => searchOver(id)('')} />
             </PullRefresh>
           </div>
           <div className="tab-panel" hidden={tab !== 'commits'}>
@@ -492,6 +500,7 @@ function FileScreen({ id, file, compare, onDialog }: FileScreenProps) {
       set={set.data}
       compare={compare}
       selected={file}
+      onSearch={searchOver(id)}
       review={
         drafts > 0 &&
         pr.status === 'active' && (
@@ -502,6 +511,21 @@ function FileScreen({ id, file, compare, onDialog }: FileScreenProps) {
       }
     />
   );
+}
+
+function ReadingScreen({ id, reading, here }: { id: number; reading: Reading; here: boolean }) {
+  const query = usePr(id);
+  const pr = query.data;
+  if (!pr) {
+    return (
+      <>
+        <LeavingScreen />
+        {query.isError ? <Failure error={query.error} onRetry={query.refetch} /> : <Bones rows={16} />}
+      </>
+    );
+  }
+  if (reading.path === null) return <SearchScreen pr={pr} text={reading.text} here={here} />;
+  return <CodeScreen pr={pr} path={reading.path} reading={reading} onSearch={searchOver(id)} />;
 }
 
 function useResize(name: 'listWidth' | 'filesWidth') {
@@ -533,7 +557,7 @@ function useFileKeys(pr: PrDetail | undefined, route: Route) {
   const set = useFiles(pr, compareOf(route)).data;
   const setViewed = useSetViewed(pr?.id ?? 0);
   useEffect(() => {
-    if (!pr || !set) return;
+    if (!pr || !set || route.reading) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || e.altKey || target.closest('input, textarea, select, dialog')) return;
@@ -553,8 +577,35 @@ function useFileKeys(pr: PrDetail | undefined, route: Route) {
   }, [pr, set, route, setViewed]);
 }
 
-function Desktop(shell: ShellProps) {
+function useCodeSearch(route: Route) {
+  const [text, setText] = useState<string | null>(null);
+  const { pr, reading } = route;
+  const asked = reading && reading.path === null ? reading.text : null;
+  useEffect(() => setText(null), [pr]);
+  useEffect(() => {
+    if (pr === null || asked === null) return;
+    setText(asked);
+    navigate(paths.changes(pr), { replace: true });
+  }, [pr, asked]);
+  useEffect(() => {
+    if (pr === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.target as HTMLElement).closest('input, textarea, select, dialog')) return;
+      e.preventDefault();
+      setText((now) => now ?? '');
+      document.querySelector<HTMLInputElement>('.search-panel input')?.select();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pr]);
+  return { text, setText };
+}
+
+function Desktop({ trail, ...shell }: ShellProps & { trail: string[] }) {
   const { route, me, onSettings, onNew, onRun, onDialog } = shell;
+  const under = beneath(route, trail);
+  const search = useCodeSearch(route);
   useMinuteTick();
   const roomy = useRoomy();
   const { listOpen } = usePrefs();
@@ -651,11 +702,46 @@ function Desktop(shell: ShellProps) {
         {pr && (
           <>
             <div className="column" style={{ width: side.width }}>
-              <Sidebar pr={pr} me={me} route={route} onDialog={onDialog} />
+              <Sidebar
+                pr={pr}
+                me={me}
+                route={under}
+                covered={search.text !== null}
+                onDialog={onDialog}
+                onSearch={() => search.setText('')}
+              />
+              {search.text !== null && (
+                <SearchPanel
+                  pr={pr}
+                  text={search.text}
+                  onText={search.setText}
+                  onClose={() => search.setText(null)}
+                  reading={route.reading}
+                />
+              )}
               {side.handle}
             </div>
-            <main className="main" onPointerDown={() => setPeek(false)}>
-              <MainPane pr={pr} route={route} onDialog={onDialog} onNew={onNew} />
+            <main
+              className="main"
+              data-reading={route.reading !== null || undefined}
+              onPointerDown={() => setPeek(false)}
+            >
+              <MainPane
+                pr={pr}
+                route={under}
+                covered={route.reading !== null}
+                onDialog={onDialog}
+                onNew={onNew}
+                onSearch={search.setText}
+              />
+              {route.reading?.path && (
+                <CodePane
+                  pr={pr}
+                  path={route.reading.path}
+                  reading={route.reading}
+                  onSearch={search.setText}
+                />
+              )}
             </main>
           </>
         )}
@@ -745,9 +831,13 @@ function RunColumns({ run, step, test, onRun, width, handle, onTouchMain }: RunC
   );
 }
 
-type SidebarProps = Pick<ShellProps, 'route' | 'me' | 'onDialog'> & { pr: PrDetail };
+type SidebarProps = Pick<ShellProps, 'route' | 'me' | 'onDialog'> & {
+  pr: PrDetail;
+  covered: boolean;
+  onSearch: () => void;
+};
 
-function Sidebar({ pr, me, route, onDialog }: SidebarProps) {
+function Sidebar({ pr, me, route, covered, onDialog, onSearch }: SidebarProps) {
   const act = usePrAction(pr.id);
   const compare = compareOf(route);
   const files = useFiles(pr, compare).data?.files.length;
@@ -757,7 +847,7 @@ function Sidebar({ pr, me, route, onDialog }: SidebarProps) {
   const mine = pr.group === 'mine';
   const talking = route.tab === 'conversation';
   return (
-    <section className="pane" aria-label="Files">
+    <section className="pane" aria-label="Files" inert={covered}>
       <div className="side-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'changes'} onClick={() => setTab('changes')}>
           <TabLabel text="Changes" count={files} />
@@ -778,7 +868,7 @@ function Sidebar({ pr, me, route, onDialog }: SidebarProps) {
       </button>
       <div className="scroll">
         {tab === 'changes' ? (
-          <FileList pr={pr} compare={compare} selected={route.file} />
+          <FileList pr={pr} compare={compare} selected={route.file} onSearch={onSearch} />
         ) : (
           <CommitList pr={pr} selected={route.commit} />
         )}
@@ -817,14 +907,18 @@ function Sidebar({ pr, me, route, onDialog }: SidebarProps) {
   );
 }
 
-type MainProps = Pick<ShellProps, 'route' | 'onDialog' | 'onNew'> & { pr: PrDetail };
+type MainProps = Pick<ShellProps, 'route' | 'onDialog' | 'onNew'> & {
+  pr: PrDetail;
+  covered: boolean;
+  onSearch: (text: string) => void;
+};
 
-function MainPane({ pr, route, onDialog, onNew }: MainProps) {
+function MainPane({ pr, route, covered, onDialog, onNew, onSearch }: MainProps) {
   const compare = compareOf(route);
   const set = useFiles(pr, compare);
   const first = set.data?.files[0]?.path;
   useEffect(() => {
-    if (route.tab === 'changes' && !route.file && first && !set.isPlaceholderData) {
+    if (!covered && route.tab === 'changes' && !route.file && first && !set.isPlaceholderData) {
       navigate(paths.file(pr.id, first, compare), { replace: true });
     }
   });
@@ -853,5 +947,5 @@ function MainPane({ pr, route, onDialog, onNew }: MainProps) {
       <p className="empty">This file is no longer part of the pull request</p>
     );
   }
-  return <DiffPane pr={pr} set={set.data} file={file} />;
+  return <DiffPane pr={pr} set={set.data} file={file} onSearch={onSearch} />;
 }

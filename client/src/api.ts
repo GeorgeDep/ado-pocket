@@ -8,11 +8,14 @@ import {
 import { useCallback } from 'react';
 import type {
   ChangedFile,
+  CodeFile,
   Draft,
   Environment,
   FailedTests,
   FileDiff,
   Following,
+  FoundCode,
+  FoundFiles,
   FoundPrs,
   GitRef,
   ListedPr,
@@ -49,16 +52,23 @@ export class ApiError extends Error {
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-export async function call<T = unknown>(method: Method, path: string, body?: unknown): Promise<T> {
+export async function call<T = unknown>(
+  method: Method,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   const raw = body instanceof Blob;
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
       method,
+      signal,
       headers: body === undefined || raw ? {} : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
     });
-  } catch {
+  } catch (e) {
+    if (signal?.aborted) throw e;
     throw new ApiError("Can't reach the server", 0);
   }
   if (!res.ok) {
@@ -169,6 +179,40 @@ export const fetchLines = (repoId: string, path: string, sha: string, from: numb
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 10 * 60_000,
   });
+
+export const useLines = (repoId: string, path: string, sha: string, from: number, to: number) => {
+  const query = new URLSearchParams({ path, sha, from: `${from}`, to: `${to}`, cut: 'long' });
+  return useQuery({
+    queryKey: ['lines', repoId, query.toString()],
+    queryFn: () => call<Token[][]>('GET', `/repos/${repoId}/lines?${query}`),
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 10 * 60_000,
+  });
+};
+export const useCodeFile = (repoId: string, commit: string, path: string) =>
+  useQuery({
+    queryKey: ['file', repoId, commit, path],
+    queryFn: () => call<CodeFile>('GET', `/repos/${repoId}/file?${new URLSearchParams({ commit, path })}`),
+    enabled: commit !== '',
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 10 * 60_000,
+  });
+
+export const SHORTEST_SEARCH = 2;
+const useFound = <T>(what: 'files' | 'search', repoId: string, commit: string, q: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['found', what, repoId, commit, q],
+    queryFn: ({ signal }) =>
+      call<T>('GET', `/repos/${repoId}/${what}?${new URLSearchParams({ commit, q })}`, undefined, signal),
+    enabled: enabled && commit !== '',
+    placeholderData: keepPreviousData,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 10 * 60_000,
+  });
+export const useFoundFiles = (repoId: string, commit: string, typed: string) =>
+  useFound<FoundFiles>('files', repoId, commit, typed.trim(), typed.trim() !== '');
+export const useFoundCode = (repoId: string, commit: string, text: string) =>
+  useFound<FoundCode>('search', repoId, commit, text, text.trim().length >= SHORTEST_SEARCH);
 
 export const useDrafts = (id: number | null) =>
   useQuery({

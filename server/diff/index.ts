@@ -1,6 +1,6 @@
-import type { FileDiff, Suggestion, Token } from '../../shared/types';
+import type { CodeFile, FileDiff, Suggestion, Token } from '../../shared/types';
 import { ensureCommits, gitDir } from '../git';
-import type { DiffRequest, LinesRequest, SuggestionRequest } from './compute';
+import type { DiffRequest, FileRequest, LinesRequest, SuggestionRequest } from './compute';
 import type { Reply, Task } from './worker';
 
 const POOL_SIZE = 3;
@@ -57,6 +57,9 @@ export async function fileDiff(repoId: string, r: Omit<DiffRequest, 'dir'>): Pro
 export function fileLines(repoId: string, r: Omit<LinesRequest, 'dir'>): Promise<Token[][]> {
   return dispatch<Token[][]>({ op: 'lines', args: { ...r, dir: gitDir(repoId) } });
 }
+
+export const fileFacts = (repoId: string, r: Omit<FileRequest, 'dir'>) =>
+  dispatch<CodeFile>({ op: 'file', args: { ...r, dir: gitDir(repoId) } });
 
 export const suggestionDiff = (r: SuggestionRequest) =>
   dispatch<Pick<Suggestion, 'before' | 'after'>>({ op: 'suggestion', args: r });

@@ -324,3 +324,29 @@ test('joins a Mac app by typing the code, and works without a secure address', a
   await expect(page.getByText('Notifications')).toHaveCount(0);
   await expect(page.getByText('Add a passkey')).toHaveCount(0);
 });
+
+test('searches from the files, opens a result at its line, and goes back step by step', async ({ app }) => {
+  const page = await app.open('/pr/101/changes');
+  await here(page).getByRole('button', { name: 'Search files and code' }).tap();
+  await here(page).getByRole('searchbox').fill('value100');
+  await here(page).getByRole('link', { name: /2500/ }).tap();
+  await expect(here(page).locator('.ln[data-at="2500"]')).toBeInViewport();
+  await expect(here(page).locator('.ln[data-at="2500"]')).toHaveText(/longest table/);
+  await here(page).getByRole('button', { name: 'Back' }).tap();
+  await expect(here(page).getByRole('searchbox')).toHaveValue('value100');
+  await here(page).getByRole('button', { name: 'Back' }).tap();
+  await expect(here(page).getByRole('link', { name: /^values\.ts/ })).toBeVisible();
+});
+
+test('opens the whole file from a diff and returns to the same place in it', async ({ app }) => {
+  const page = await app.open('/pr/101/changes/src/values.ts');
+  const scroller = page.locator('.pager .page:not([aria-hidden="true"]) .diff-scroll');
+  await scroller.locator('.gap-buttons button').first().tap();
+  await expect(scroller.locator('.ln[data-side="right"][data-at="80"]')).toBeVisible();
+  await scroller.evaluate((el) => el.scrollTo(0, 150));
+  await here(page).getByRole('button', { name: 'View file' }).tap();
+  await expect(here(page).locator('.code .ln[data-at="100"]')).toBeInViewport();
+  await here(page).getByRole('button', { name: 'Back' }).tap();
+  await expect(here(page).getByText('5 of 5')).toBeVisible();
+  expect(await scroller.evaluate((el) => el.scrollTop)).toBe(150);
+});

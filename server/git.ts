@@ -31,11 +31,16 @@ function refuseWhenStopped() {
   if (stopped) throw new AdoError('ADO Pocket is closing', 503);
 }
 
-async function git(args: string[], env: NodeJS.ProcessEnv = process.env): Promise<string> {
+export function startGit(args: string[], env: NodeJS.ProcessEnv = process.env, signal?: AbortSignal) {
   refuseWhenStopped();
-  const proc = Bun.spawn(['git', ...args], { stdout: 'pipe', stderr: 'pipe', env, timeout: 180_000 });
+  const proc = Bun.spawn(['git', ...args], { stdout: 'pipe', stderr: 'pipe', env, timeout: 180_000, signal });
   running.add(proc);
   proc.exited.finally(() => running.delete(proc));
+  return proc;
+}
+
+export async function git(args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
+  const proc = startGit(args, env);
   const [out, err, code] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
