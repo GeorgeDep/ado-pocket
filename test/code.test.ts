@@ -1,8 +1,10 @@
 import { afterAll, expect, test } from 'bun:test';
 import { chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { config } from '../server/config';
 import type { CodeFile, FileDiff, FoundCode, FoundFiles, Token } from '../shared/types';
 import { origin, root } from './env';
+import { REPO as KNOWN_REPO } from './fake-ado';
 import { workingCopy } from './fixture-repo';
 import { harness } from './harness';
 
@@ -181,4 +183,41 @@ test('shows which commit a submodule moved to', async () => {
     newSha: 'b'.repeat(40),
   });
   expect(diff.kind).toBe('text');
+});
+
+test('refuses a repository id that is not one, on every route', async () => {
+  git('clone', '-q', '--bare', work, join(config.dataDir, 'outside.git'));
+  const path = 'src/orders.ts';
+  const { sha } = await open(path);
+  const { sha: picture } = await open('docs/shot.png');
+  const routes: [string, Record<string, string>][] = [
+    [`blob/${picture}`, { name: 'shot.png' }],
+    ['diff', { base, head, path, oldSha: sha, newSha: sha }],
+    ['lines', { path, sha, from: '1', to: '2' }],
+    ['file', { commit: head, path }],
+    ['files', { commit: head, q: 'orders' }],
+    ['search', { commit: head, q: 'total' }],
+    ['branches', {}],
+    ['tags', {}],
+  ];
+  const ask = (id: string, what: string, query: Record<string, string>) =>
+    request(`/api/repos/${id}/${what}?${new URLSearchParams(query)}`, { headers: { cookie, origin } });
+  for (const [what, query] of routes) {
+    for (const id of [
+      '..%2Foutside',
+      '%2e%2e%2Foutside',
+      `${REPO}%2F..%2F..%2Foutside`,
+      `${REPO}%0A`,
+      'outside',
+    ]) {
+      const res = await ask(id, what, query);
+      expect([id, what, res.status, await res.text()]).toEqual([
+        id,
+        what,
+        400,
+        '{"error":"That is not a repository"}',
+      ]);
+    }
+    expect([what, (await ask(KNOWN_REPO, what, query)).status]).not.toEqual([what, 400]);
+  }
 });
