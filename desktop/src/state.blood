@@ -55,6 +55,7 @@ pub enum Ask {
     Find { query: str, more: bool }
     Pr { id: u64 }
     PrRuns { id: u64 }
+    PrFollowing { id: u64 }
     Files { pr: u64, compare: Compare }
     Drafts { pr: u64 }
     Suggestions { pr: u64 }
@@ -92,6 +93,7 @@ pub enum Then {
     Applied { pr: u64, thread: u64 }
     OpenPr
     OpenRun
+    Followed { toast: str }
     Propose { repo: str, title: str }
     SignedOut
 }
@@ -127,6 +129,7 @@ pub struct PrView {
     pub id: u64
     pub detail: Loaded<PrDetail> = unloaded<PrDetail>()
     pub runs: Vec<RunSummary> = []
+    pub following: Following = Following {}
     pub files: Loaded<FileSet> = unloaded<FileSet>()
     pub drafts: Vec<Draft> = []
     pub suggestions: Vec<Suggestion> = []
@@ -176,6 +179,7 @@ pub enum MenuOf { Once, Repos }
 pub enum Sheet {
     Settings
     Phone
+    TurnOnNotifications
     Merge { pr: u64, strategy: Strategy, delete_source: bool, transition: bool }
     EditPr { pr: u64 }
     NewPr { repo: str, draft: bool }

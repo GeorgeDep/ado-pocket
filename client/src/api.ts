@@ -12,6 +12,7 @@ import type {
   Environment,
   FailedTests,
   FileDiff,
+  Following,
   FoundPrs,
   GitRef,
   ListedPr,
@@ -238,6 +239,8 @@ export const useTestFailure = ({ run, id }: TestId) =>
     queryFn: () => call<TestFailure>('GET', `/tests/${run}/${id}`),
     gcTime: 10 * 60_000,
   });
+export const useFollowing = (pr: number) =>
+  useQuery({ queryKey: ['pr', pr, 'follow'], queryFn: () => call<Following>('GET', `/prs/${pr}/follow`) });
 export const usePrRuns = (pr: number) =>
   useQuery({ queryKey: ['prRuns', pr], queryFn: () => call<RunSummary[]>('GET', `/prs/${pr}/runs`) });
 export const useEnvironments = (enabled: boolean) =>

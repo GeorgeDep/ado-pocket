@@ -154,6 +154,9 @@ export function runChanges(raw: RawChange[]): RunChange[] {
   return merges.length > 0 ? merges : all;
 }
 
+const PRODUCTION = /(?<!(pre|non)[-_ ]?)prod(uction)?$/i;
+export const isProduction = (environment: string) => PRODUCTION.test(environment);
+
 const ENVIRONMENT_ORDER = ['dev', 'test', 'prod'];
 const placeOf = (name: string) => ENVIRONMENT_ORDER.findIndex((e) => name.endsWith(e));
 const prefixOf = (name: string) => name.slice(0, -(ENVIRONMENT_ORDER[placeOf(name)]?.length ?? 0));
@@ -163,7 +166,13 @@ export const environmentRank = (name: string) => (name.includes('-') ? 10 : 0) +
 export const precedes = (earlier: string, later: string) =>
   placeOf(earlier) >= 0 && placeOf(earlier) < placeOf(later) && prefixOf(earlier) === prefixOf(later);
 
-export type DeploymentRun = { run: number; number: string; state: RunState; at: string };
+export type DeploymentRun = {
+  run: number;
+  number: string;
+  state: RunState;
+  at: string;
+  stages: string[];
+};
 
 export function deploymentRuns(records: RawDeployment[]): Map<number, DeploymentRun[]> {
   const newestFirst = records.toSorted((a, b) => b.id - a.id);
@@ -181,6 +190,7 @@ export function deploymentRuns(records: RawDeployment[]): Map<number, Deployment
         number: newest?.owner.name ?? '',
         state: worst ?? 'passed',
         at: newest?.finishTime ?? newest?.queueTime ?? '',
+        stages: jobs.map((r) => r.stageName),
       };
     });
     pipelines.set(definition, runs);

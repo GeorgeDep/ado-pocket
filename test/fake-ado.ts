@@ -289,11 +289,11 @@ export function createFakeAdo(root: string, port = 0) {
       },
       [fixture.mineHead],
     );
-    for (const [pullRequestId, title, createdBy, head] of [
-      [84, 'Page through the orders', lee, api.pages],
-      [86, 'Keep the orders of a deleted customer in the yearly totals', ana, api.test],
-      [88, 'Load the orders in one pass', ana, api.test],
-      [89, 'Name the order that failed', me, api.dev],
+    for (const [pullRequestId, title, createdBy, head, merge] of [
+      [84, 'Page through the orders', lee, api.pages, api.paged],
+      [86, 'Keep the orders of a deleted customer in the yearly totals', ana, api.test, api.totals],
+      [88, 'Load the orders in one pass', ana, api.test, api.test],
+      [89, 'Name the order that failed', me, api.dev, api.dev],
     ] as const) {
       addPr(
         {
@@ -304,6 +304,7 @@ export function createFakeAdo(root: string, port = 0) {
           status: 'completed',
           closedDate: hoursAgo(140 - pullRequestId),
           lastMergeTargetCommit: { commitId: api.prod },
+          lastMergeCommit: { commitId: merge },
         },
         [head],
       );

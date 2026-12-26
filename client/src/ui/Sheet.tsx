@@ -13,7 +13,7 @@ export const dismissSheet = () => openSheets.at(-1)?.();
 type Props = {
   title: string;
   onClose: () => void;
-  children: ReactNode;
+  children?: ReactNode;
   footer?: ReactNode;
   size?: 'small' | 'medium' | 'large';
 };
@@ -95,7 +95,7 @@ export function Sheet({ title, onClose, children, footer, size = 'medium' }: Pro
               <XIcon />
             </button>
           </header>
-          <div className="sheet-body">{children}</div>
+          {children && <div className="sheet-body">{children}</div>}
           {footer && <footer className="sheet-foot">{footer}</footer>}
         </div>
       </dialog>

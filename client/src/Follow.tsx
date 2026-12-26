@@ -1,0 +1,77 @@
+import { BellFillIcon, BellIcon } from '@primer/octicons-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import type { PrDetail, RunDetail } from '../../shared/types';
+import { call, isActive, useFollowing, useSession } from './api';
+import { TurnOnNotifications } from './dialogs/TurnOnNotifications';
+import { useNotifications } from './notifications';
+import { toast } from './ui/Toast';
+
+type Props = { kind: 'run' | 'pr'; id: number; following: boolean; label: string; done: string };
+
+function Follow({ kind, id, following, label, done }: Props) {
+  const client = useQueryClient();
+  const push = useNotifications(useSession().data?.pushKey);
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const Icon = following ? BellFillIcon : BellIcon;
+
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      await call(following ? 'DELETE' : 'PUT', `/${kind}s/${id}/follow`);
+      if (following) toast.success('No longer following');
+      else if (push.on || !push.ready) toast.success(done);
+      else if (push.supported) setAsking(true);
+      else toast.success(`${done}. Notifications are off on this device`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    await client.invalidateQueries({ queryKey: [kind, id] });
+    setBusy(false);
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        className="icon-button follow"
+        aria-label={label}
+        aria-pressed={following}
+        title={label}
+        disabled={busy}
+        onClick={toggle}
+      >
+        <Icon size={18} />
+      </button>
+      {asking && <TurnOnNotifications change={push.change} onClose={() => setAsking(false)} />}
+    </>
+  );
+}
+
+export function FollowRun({ run }: { run: RunDetail }) {
+  if (!isActive(run.state) && !run.following) return null;
+  return (
+    <Follow
+      kind="run"
+      id={run.id}
+      following={run.following}
+      label="Follow this run"
+      done="Following this run"
+    />
+  );
+}
+
+export function FollowPr({ pr }: { pr: PrDetail }) {
+  const { data } = useFollowing(pr.id);
+  if (!data?.canFollow && !data?.following) return null;
+  return (
+    <Follow
+      kind="pr"
+      id={pr.id}
+      following={data.following}
+      label="Follow to production"
+      done="Following to production"
+    />
+  );
+}

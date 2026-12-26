@@ -256,6 +256,16 @@ test('goes from a failed run to the error in its log and back', async ({ app }) 
   await expect(here(page).getByRole('tab', { name: 'Pipelines' })).toBeVisible();
 });
 
+test('follows a run, and says when this phone will not hear of it', async ({ app }) => {
+  const page = await app.open('/runs/9005');
+  const follow = here(page).getByRole('button', { name: 'Follow this run' });
+  await follow.tap();
+  await expect(page.getByText('Notifications are off on this device')).toBeVisible();
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  await page.goto(`${app.url}/pr/101`);
+  await expect(here(page).getByRole('button', { name: 'Follow to production' })).toBeVisible();
+});
+
 test('follows a pull request to its deployment and returns to it', async ({ app }) => {
   const page = await app.open('/pr/90');
   await here(page).getByRole('link', { name: 'app', exact: true }).tap();

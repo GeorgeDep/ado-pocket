@@ -29,7 +29,7 @@ export const MERGE_COMMIT = 'c0'.repeat(20);
 
 const DEV = 21;
 const TEST = 22;
-const PROD = 23;
+export const PROD = 23;
 const SERVICE: RawIdentity = {
   id: '00000002-0000-8888-8000-000000000000',
   displayName: 'Microsoft.VisualStudio.Services.TFS',
@@ -163,6 +163,12 @@ export function createFakePipelines(o: {
   ]);
   const approvals: RawApproval[] = [];
   const tests = new Map<number, HeldTests>();
+  const environments = [
+    { id: PROD, name: 'shop-prod' },
+    { id: DEV, name: 'shop-dev' },
+    { id: TEST, name: 'shop-test' },
+    { id: 24, name: 'sandbox' },
+  ];
   let nextLog = 1;
   let nextDeployment = 1;
   let nextBuild = 9100;
@@ -660,16 +666,7 @@ export function createFakePipelines(o: {
     );
     return c.json({ id });
   });
-  api.get('/distributedtask/environments', (c) =>
-    c.json({
-      value: [
-        { id: PROD, name: 'shop-prod' },
-        { id: DEV, name: 'shop-dev' },
-        { id: TEST, name: 'shop-test' },
-        { id: 24, name: 'sandbox' },
-      ],
-    }),
-  );
+  api.get('/distributedtask/environments', (c) => c.json({ value: environments }));
   api.get('/distributedtask/environments/:id/environmentdeploymentrecords', (c) =>
     c.json({ value: deployments.get(Number(c.req.param('id'))) ?? [] }),
   );
@@ -696,6 +693,8 @@ export function createFakePipelines(o: {
     approvals,
     tests,
     addTests,
+    environments,
+    deployments,
     addBuild,
     askApproval,
     deploy,

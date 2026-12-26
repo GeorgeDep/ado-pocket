@@ -647,3 +647,30 @@ test "a run that ends asks for its failed tests once more" {
     comes(mut s, .Run { id: 30 }, 200, run_detail(30, "failed"))
     assert asked(s, "/api/runs/30/tests")
 }
+
+test "following says so, and offers notifications where they are off" {
+    let s = showing(5, APPROVED)
+    comes(mut s, .PrFollowing { id: 5 }, 200, "{\"following\":false,\"canFollow\":true}")
+    assert s.pr is .Some(p) && p.following.canFollow && !p.following.following
+    let call = Call { method: "PUT", path: "/api/prs/5/follow", then: .Followed { toast: "Following to production" } }
+    comes(mut s, .Done { call: call.clone() }, 200, "{\"ok\":true}")
+    assert s.toasts[0].text == "Following to production" && s.sheets.is_empty() && asked(s, "/api/prs/5/follow")
+    s.prefs.notify = false
+    comes(mut s, .Done { call: call.clone() }, 200, "{\"ok\":true}")
+    assert s.sheets.len() == 1 && s.sheets[0] is .TurnOnNotifications
+    handle(mut s, .Close)
+    assert !s.prefs.notify && s.sheets.is_empty()
+    comes(mut s, .Done { call }, 200, "{\"ok\":true}")
+    handle(mut s, .Submit)
+    assert s.prefs.notify && s.sheets.is_empty()
+}
+
+test "a followed run shows it, and its alert opens it" {
+    let s = signed_in()
+    handle(mut s, .OpenRun { id: 30 })
+    let following = a_run(30, "running", "24")
+    comes(mut s, .Run { id: 30 }, 200, "${following[0..following.len() - 1]},\"parameters\":{},\"changes\":[],\"url\":\"\",\"following\":true}")
+    assert s.run is .Some(r) && r.detail.value is .Some(d) && d.following
+    handle(mut s, .Clicked { path: "/runs/31" })
+    assert s.run is .Some(next) && next.id == 31
+}

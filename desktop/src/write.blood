@@ -248,6 +248,7 @@ pub fn submit(mut s: State) {
         .LinkItem { pr } => { let n = std.text.parse_u64(s.text("item").replace("#", "").trim()) ?? 0; s.call(Call { method: "PUT", path: "/api/prs/$pr/work-items/$n", then: .CloseSheet }) }
         .AddTag { pr } => s.call(Call { method: "POST", path: "/api/prs/$pr/labels", body: object([("name", quoted(s.text("tag").trim()))]), then: .CloseSheet })
         .Approve { run, name, approval, yes } => s.call(Call { method: "POST", path: "/api/runs/$run/approvals/$approval", body: object([("status", if yes { "\"approved\"" } else { "\"rejected\"" }), ("comment", quoted(s.area("approve")))]), then: .CloseSheet, toast: if yes { "Approved $name" } else { "Rejected $name" } })
+        .TurnOnNotifications => { s.prefs.notify = true; let _ = s.sheets.try_pop() }
         .CancelRun { run } => s.call(Call { method: "POST", path: "/api/runs/$run/cancel", then: .CloseSheet, toast: "Canceling" })
         .Delete { call, .. } => { let _ = s.sheets.try_pop(); s.call(call.clone()) }
         .People { of } => { let found = s.offered(of); if !found.is_empty() { add_reviewer(mut s, found[0]) } }

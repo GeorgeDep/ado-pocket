@@ -402,6 +402,14 @@ export function createApp(deps: Deps) {
       },
     });
   });
+  app.put('/api/runs/:id/follow', async (c) => {
+    await runs.followRun(runId(c.req.param('id')));
+    return c.json({ ok: true });
+  });
+  app.delete('/api/runs/:id/follow', (c) => {
+    runs.unfollow('run', runId(c.req.param('id')));
+    return c.json({ ok: true });
+  });
   app.post('/api/runs/:id/cancel', async (c) => {
     await runs.cancel(runId(c.req.param('id')));
     return c.json({ ok: true });
@@ -434,6 +442,15 @@ export function createApp(deps: Deps) {
   app.get('/api/prs/:id/runs', async (c) =>
     c.json(await runs.forPr(await api.rawPr(await prRef(c.req.param('id'))))),
   );
+  app.get('/api/prs/:id/follow', async (c) => c.json(await runs.following(await prRef(c.req.param('id')))));
+  app.put('/api/prs/:id/follow', async (c) => {
+    await runs.followPr(await prRef(c.req.param('id')));
+    return c.json({ ok: true });
+  });
+  app.delete('/api/prs/:id/follow', (c) => {
+    runs.unfollow('pr', Number(c.req.param('id')));
+    return c.json({ ok: true });
+  });
   app.post('/api/prs/:id/seen', async (c) => {
     if (store.markSeen(Number(c.req.param('id')))) events.emit({ type: 'list' });
     return c.json({ ok: true });

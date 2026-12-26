@@ -260,12 +260,12 @@ test('offers only comments on a draft, and votes again once published', async ({
   const page = await app.open('/pr/101');
   const files = page.getByRole('region', { name: 'Files' });
   await expect(files.getByRole('button', { name: 'Approve' })).toBeVisible();
-  await page.locator('.main-menu').getByRole('button').click();
+  await page.locator('.main-menu').getByRole('button', { name: 'Pull request' }).click();
   await page.getByRole('menuitem', { name: 'Convert to draft' }).click();
   await expect(page.locator('.state')).toHaveText('Draft');
   await expect(files.getByRole('button', { name: 'Approve' })).toHaveCount(0);
   await expect(files.getByRole('button', { name: 'Comment', exact: true })).toBeVisible();
-  await page.locator('.main-menu').getByRole('button').click();
+  await page.locator('.main-menu').getByRole('button', { name: 'Pull request' }).click();
   await page.getByRole('menuitem', { name: 'Publish' }).click();
   await expect(files.getByRole('button', { name: 'Approve' })).toBeVisible();
 });
@@ -393,10 +393,35 @@ test('starts a run on a tag and cancels it', async ({ app }) => {
     resources: { repositories: { self: { refName: 'refs/tags/1.4.0' } } },
     templateParameters: { target: 'test', skipTests: 'true' },
   });
-  await page.locator('.main-menu').getByRole('button').click();
+  await page.locator('.main-menu').getByRole('button', { name: 'Run', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Cancel run' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel run' }).click();
   await expect(page.locator('.state')).toHaveText('Canceled');
+});
+
+test('follows a run and a pull request until told not to', async ({ app }) => {
+  const page = await app.open('/runs/9005');
+  const prompt = page.getByRole('dialog', { name: 'Turn on notifications?' });
+  for (const [path, name] of [
+    ['/runs/9005', 'Follow this run'],
+    ['/pr/101', 'Follow to production'],
+  ] as const) {
+    await page.goto(app.url + path);
+    const follow = page.getByRole('button', { name });
+    await expect(follow).toHaveAttribute('aria-pressed', 'false');
+    await follow.click();
+    await prompt.getByRole('button', { name: 'Not now' }).click();
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+    await page.reload();
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+    await follow.click();
+    await expect(page.getByText('No longer following')).toBeVisible();
+    await expect(follow).toHaveAttribute('aria-pressed', 'false');
+  }
+  await page.goto(`${app.url}/runs/9001`);
+  await expect(page.locator('.state')).toHaveText('Succeeded');
+  await expect(page.getByRole('button', { name: 'Follow this run' })).toHaveCount(0);
+  expect(await app.writes()).toEqual([]);
 });
 
 test('links a work item to Azure DevOps', async ({ app }) => {

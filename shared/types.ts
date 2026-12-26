@@ -103,6 +103,7 @@ export type PrDetail = PrSummary & {
   mentions: Record<string, string>;
   url: string;
 };
+export type Following = { following: boolean; canFollow: boolean };
 
 export type FileStatus = 'added' | 'deleted' | 'modified' | 'renamed';
 export type ChangedFile = {
@@ -207,6 +208,7 @@ export type RunDetail = Omit<RunSummary, 'stages'> & {
   parameters: Record<string, string>;
   changes: RunChange[];
   url: string;
+  following: boolean;
 };
 
 export type LogLine = [text: string, kind?: 'section' | 'command' | 'error' | 'warning'];
