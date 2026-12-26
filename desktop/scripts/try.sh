@@ -28,10 +28,12 @@ within() {
     sleep 0.2
   done
   echo "Not within $seconds seconds: $*" >&2
-  screencapture -x "$seen/failed.png"
+  screencapture -x "$seen/failed.png" || true
   cp "$HOME/Library/Application Support/ADO Pocket/engine.log" "$seen/" || true
   exit 1
 }
+# A runner now and then refuses a picture while another app is opening.
+picture() { within 20 screencapture -x "$seen/$1.png"; }
 runs() { pgrep -f "$1"; }
 gone() { ! pgrep -f "$1"; }
 is_version() { [ "$(defaults read "$app/Contents/Info" CFBundleShortVersionString)" = "$1" ]; }
@@ -58,7 +60,7 @@ scripts/package.sh 1.0.0
 open out/ADO-Pocket.dmg
 within 20 test -d "/Volumes/ADO Pocket/ADO Pocket.app"
 sleep 3
-screencapture -x "$seen/disk.png"
+picture disk
 ditto "/Volumes/ADO Pocket/ADO Pocket.app" "$app"
 hdiutil detach -quiet "/Volumes/ADO Pocket"
 
@@ -68,20 +70,20 @@ echo '{"tag_name":"v1.0.1","assets":[{"name":"ADO-Pocket-1.0.1-mac.zip","browser
 open --env ADO_POCKET_FEED=http://127.0.0.1:8123/feed.json "$app"
 within 20 runs Helpers/ado-pocket-engine
 sleep 3
-screencapture -x "$seen/start.png"
+picture start
 
 python3 -m http.server 8123 --bind 127.0.0.1 -d out 2> "$seen/feed.log" &
 feed=$!
 within 45 grep feed.json "$seen/feed.log"
 sleep 2
-screencapture -x "$seen/offer.png"
+picture offer
 first=$(pgrep -f "MacOS/ADO Pocket")
 press middle 67 72
 within 60 is_version 1.0.1
 within 20 is_new
 within 20 runs Helpers/ado-pocket-engine
 sleep 3
-screencapture -x "$seen/updated.png"
+picture updated
 codesign --verify --deep --strict "$app"
 
 press left 26 26
@@ -107,19 +109,19 @@ asked() { grep "$1" "$seen/asked.log"; }
 open "${settings[@]}" -a "$app" "$shop/_git/acme-shop-app/pullrequest/101?discussionId=5000"
 within 20 runs Helpers/ado-pocket-engine
 sleep 3
-screencapture -x "$seen/link-signed-out.png"
+picture link-signed-out
 press middle 0 390
 sleep 5
-screencapture -x "$seen/link-choosing.png"
+picture link-choosing
 press middle 0 369
 within 20 asked pullRequests/101/commits
 sleep 3
-screencapture -x "$seen/link-thread.png"
+picture link-thread
 
 open "ado-pocket://dev.azure.com/ACME/web%20shop/_build/results?view=logs&buildId=9002&t=$step"
 within 10 asked builds/9002/logs/
 sleep 2
-screencapture -x "$seen/link-log.png"
+picture link-log
 
 press left 26 26
 within 5 has_windows 0
@@ -127,13 +129,13 @@ open -a "$app" "https://acme.visualstudio.com/Web%20Shop/_git/acme-shop-app/pull
 within 10 asked pullRequests/102/commits
 within 5 has_windows 1
 sleep 2
-screencapture -x "$seen/link-file.png"
+picture link-file
 
 for elsewhere in "$shop/_workitems/edit/5" https://dev.azure.com/acme/Archive/_git/app/pullrequest/104; do
   open -a "$app" "$elsewhere"
   within 20 runs Safari.app/Contents/MacOS/Safari
   sleep 3
-  screencapture -x "$seen/link-elsewhere.png"
+  picture link-elsewhere
   pkill -x Safari
   within 10 gone Safari.app/Contents/MacOS/Safari
 done
@@ -144,6 +146,6 @@ within 10 gone "MacOS/ADO Pocket"
 open "${settings[@]}" -a "$app" "$shop/_git/acme-shop-app/pullrequest/103"
 within 20 asked pullRequests/103/commits
 sleep 3
-screencapture -x "$seen/link-cold.png"
+picture link-cold
 osascript -e 'quit app "ADO Pocket"'
 within 10 gone Helpers/ado-pocket-engine
