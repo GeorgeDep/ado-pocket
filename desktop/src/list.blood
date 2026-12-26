@@ -1,5 +1,12 @@
 namespace pocket
 
+/// What a row's icon, its gap and the edges take from the words beside them.
+priv const LEAD: f32 = 2.0 * EDGE + 34.0
+
+priv fn two_lines(mut look: Look, mut v: ui.View<Msg>, title: str, font: ui.Font, ink: ui.Color, room: f32) needs { Mac } {
+    v.text_box("title", look.widths.clamp(title, font, room, 2), .Fixed(room), .Hug, v.style(ui.Style { font, color: .Some(ink) }))
+}
+
 priv fn tab(look: Look, mut v: ui.View<Msg>, key: str, text: str, n: u64, on: bool, move msg: Msg) {
     let p = look.p
     v.stack(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press) }) }) { mut v =>
@@ -36,7 +43,7 @@ pub fn State.waiting_runs(s: State) -> u64 {
 pub fn draw_list(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { Mac } {
     let runs = s.section is .pipelines
     tabs(look, mut v, "sections", ("Pull requests", s.waiting_review(), .Section { to: .prs }), ("Pipelines", s.waiting_runs(), .Section { to: .pipelines }), runs)
-    v.col("head", ui.Box { w: .Fill, h: .Hug, gap: 9.0, pad: ui.Insets.all(10.0) }) { mut v =>
+    v.col("head", ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.xy(EDGE, 10.0) }) { mut v =>
         if runs {
             let at: u64 = match s.prefs.runsView { .deployments => 0, .all => 1, .environments => 2 }
             segments(look, mut v, "view", ["Deployments", "All", "Environments"], at, { i => .Change { prefs: Prefs { runsView: match i { 0 => .deployments, 1 => .all, _ => .environments }, ..s.prefs.clone() } } })
@@ -58,7 +65,7 @@ pub fn draw_list(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs
     }
     rule(look, mut v, "head-line")
     let key = if runs { match s.prefs.runsView { .deployments => "deployments", .all => "all", .environments => "environments" } } else { status_id(s.status) }
-    v.scroll("rows-$key", ui.Box { w: .Fill, h: .Fill }) { mut v => if runs { if s.prefs.runsView is .environments { env_rows(mut look, mut v, s) } else { run_rows(mut look, mut v, s) } } else { pr_rows(mut look, mut v, s, wide) } }
+    v.scroll("rows-$key", ui.Box { w: .Fill, h: .Fill }) { mut v => if runs { if s.prefs.runsView is .environments { env_rows(mut look, mut v, s) } else { run_rows(mut look, mut v, s, wide) } } else { pr_rows(mut look, mut v, s, wide) } }
 }
 
 pub fn State.usual_repo(s: State) -> str {
@@ -69,12 +76,12 @@ pub fn State.usual_repo(s: State) -> str {
 
 priv fn heading(look: Look, mut v: ui.View<Msg>, key: str, title: str, n: u64, folds: Option<bool>) {
     let p = look.p
-    v.row(key, ui.Box { w: .Fill, h: .Fixed(29.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(p.alt), hover_bg: .Some(if folds is .None { p.alt } else { p.press }), pressed_bg: .Some(p.press) }) }) { mut v =>
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(29.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(EDGE, 0.0), style: v.style(ui.Style { bg: .Some(p.alt), hover_bg: .Some(if folds is .None { p.alt } else { p.press }), pressed_bg: .Some(p.press) }) }) { mut v =>
         if folds is .Some(closed) {
             v.on_click(.Fold { group: title.clone() })
             symbol(mut v, "twist", if closed { "chevron-right" } else { "chevron-down" }, 9.5, p.muted)
         }
-        say(mut v, "title", title, semibold(12.0), p.text)
+        say(mut v, "title", title, semibold(SMALL), p.text)
         if n > 0 { count(look, mut v, "n", n) }
     }
     if folds is .Some(closed) { v.describe(if closed { 0u8 } else { ui.EXPANDED }, title) }
@@ -161,7 +168,7 @@ priv fn search_end(look: Look, mut v: ui.View<Msg>, s: State, none: bool) {
     let collecting = s.is_collecting()
     if !s.found.why.is_empty() && (!answered || collecting) { failure(look, mut v, "search-why", s.found.why) }
     else if collecting || (!answered && s.overdue) {
-        v.row("searching", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .Center, pad: ui.Insets.all(20.0) }) { mut v =>
+        v.row("searching", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .Center, pad: ui.Insets.xy(20.0, 40.0) }) { mut v =>
             spinner(mut v, "turning", 14.0, look.p.muted)
             say(mut v, "text", "Searching", regular(BODY), look.p.muted)
         }
@@ -173,7 +180,7 @@ priv fn search_end(look: Look, mut v: ui.View<Msg>, s: State, none: bool) {
 }
 
 priv fn load_more(look: Look, mut v: ui.View<Msg>, busy: bool) {
-    v.row("more", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(10.0) }) { mut v => button(look, mut v, "go", if busy { "Loading" } else { "Load more" }, .Plain, .More, .Fill, busy) }
+    v.row("more", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(EDGE, 10.0) }) { mut v => button(look, mut v, "go", if busy { "Loading" } else { "Load more" }, .Plain, .More, .Fill, busy) }
 }
 
 pub fn pr_icon(mut v: ui.View<Msg>, key: str, status: PrStatus, draft: bool, size: f32, ink: Inks) {
@@ -190,7 +197,7 @@ pub fn vote_icon(mut v: ui.View<Msg>, key: str, vote: i64, ink: Inks) {
         5 => symbol(mut v, key, "check-circle", 13.0, ink.good)
         -5 => symbol(mut v, key, "clock", 13.0, ink.warn)
         -10 => symbol(mut v, key, "x-circle-fill", 13.0, ink.bad)
-        _ => symbol(mut v, key, "dot-fill", 6.0, ink.faint)
+        _ => symbol(mut v, key, "dot-fill", 13.0, ink.faint)
     }
 }
 
@@ -212,8 +219,8 @@ pub fn words(mut v: ui.View<Msg>, texts: [str], ink: ui.Color) { for i in 0..tex
 priv fn repo_room(mut look: Look, pr: PrSummary, age: str, votes: u64, room: f32) -> f32 needs { Mac } {
     let gap: f32 = 7.0
     let left = room - look.widths.of("#${pr.id}", regular(SMALL)) - look.widths.of(age, regular(SMALL)) - 3.0 * gap
-    if pr.isDraft { left -= look.widths.of("Draft", medium(10.5)) + 14.0 + gap }
-    if pr.autoComplete { left -= look.widths.of("Auto", medium(10.5)) + 14.0 + gap }
+    if pr.isDraft { left -= look.widths.of("Draft", medium(SMALL)) + 14.0 + gap }
+    if pr.autoComplete { left -= look.widths.of("Auto", medium(SMALL)) + 14.0 + gap }
     if pr.lines is .Some(l) { left -= look.lines_wide(l, gap) }
     if pr.activeThreads > 0 { left -= look.widths.of("${pr.activeThreads}", regular(SMALL)) + 17.5 + gap }
     let icons = votes + (if pr.conflicts { 1u64 } else { 0u64 }) + (if pr.failedChecks > 0 { 1u64 } else { 0u64 })
@@ -226,16 +233,16 @@ priv fn pr_row(mut look: Look, mut v: ui.View<Msg>, s: State, pr: PrSummary, on:
     let votes: u64 = if pr.group is .review && vote != 0 { 1 } else { 0 }
     if pr.group is .mine { for r in pr.reviewers { if r.vote != 0 { votes += 1 } } }
     let age = s.clock.age(pr.closedAt ?? pr.createdAt)
-    let room = repo_room(mut look, pr, age, votes, wide - 60.0)
+    let room = repo_room(mut look, pr, age, votes, wide - LEAD)
     let fits = look.widths.of(pr.repo.short, regular(SMALL)) <= room
     let repo = if !fits && room < 24.0 { "" } else { look.widths.cut(pr.repo.short, regular(SMALL), room) }
-    v.row_ix(pr.id, ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: inset(14.0, 9.0, 12.0, 9.0), style: v.style(row_style(look, on)) }) { mut v =>
+    v.row_ix(pr.id, ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.xy(EDGE, 9.0), style: v.style(row_style(look, on)) }) { mut v =>
         v.on_click(.OpenPr { id: pr.id })
         v.row("lead", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
             if pr.group is .mine { pr_icon(mut v, "icon", pr.status, pr.isDraft, 14.0, ink) } else { avatar(mut look, mut v, "who", pr.author, 24.0) }
         }
         v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-            v.text_box("title", pr.title, .Fixed(wide - 60.0), .Hug, v.style(ui.Style { font: if pr.unread { semibold(BODY) } else { regular(BODY) }, color: .Some(ink.text) }))
+            two_lines(mut look, mut v, pr.title, if pr.unread { semibold(BODY) } else { regular(BODY) }, ink.text, wide - LEAD)
             v.row("meta", ui.Box { w: .Fill, h: .Fixed(18.0), align: .Center, gap: 7.0 }) { mut v =>
                 words(mut v, ["#${pr.id}", repo, age], ink.muted)
                 if pr.isDraft { tag(look, mut v, "draft", "Draft", .Some(ink.muted)) }
@@ -256,7 +263,7 @@ priv fn pr_row(mut look: Look, mut v: ui.View<Msg>, s: State, pr: PrSummary, on:
 
 priv fn urgency(r: RunSummary) -> u64 { if r.needsMe { 0 } else if r.state is .queued | .running { 1 } else { 2 } }
 
-priv fn run_rows(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
+priv fn run_rows(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { Mac } {
     let page = if s.prefs.runsView is .all { s.all_runs.clone() } else { s.deployments.clone() }
     let .Some(all) = page.value else {
         if page.why.is_empty() { bones(look, mut v, "bones", 12) } else { failure(look, mut v, "why", page.why) }
@@ -276,7 +283,7 @@ priv fn run_rows(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
             heading(look, mut v, group, group, n, .None)
             last = group
         }
-        run_row(mut look, mut v, s, r, r.id == shown)
+        run_row(mut look, mut v, s, r, r.id == shown, wide)
     }
     if all.more { load_more(look, mut v, false) }
 }
@@ -293,13 +300,13 @@ pub fn stage_icons(mut v: ui.View<Msg>, stages: [StageSummary], ink: Inks) {
     v.row("stages", ui.Box { w: .Hug, h: .Hug, align: .Center }) { mut v => for i in 0..stages.len() { run_icon(mut v, "stage$i", stages[i].state, 11.0, ink) } }
 }
 
-priv fn run_row(mut look: Look, mut v: ui.View<Msg>, s: State, r: RunSummary, on: bool) needs { Mac } {
+priv fn run_row(mut look: Look, mut v: ui.View<Msg>, s: State, r: RunSummary, on: bool, wide: f32) needs { Mac } {
     let ink = look.inks(on)
-    v.row_ix(r.id, ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: inset(14.0, 9.0, 12.0, 9.0), style: v.style(row_style(look, on)) }) { mut v =>
+    v.row_ix(r.id, ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.xy(EDGE, 9.0), style: v.style(row_style(look, on)) }) { mut v =>
         v.on_click(.OpenRun { id: r.id })
         v.row("lead", ui.Box { w: .Fixed(24.0), h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v => run_icon(mut v, "icon", r.state, 14.0, ink) }
         v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-            v.text_box("title", r.title, .Fill, .Hug, v.style(ui.Style { font: regular(BODY), color: .Some(ink.text) }))
+            two_lines(mut look, mut v, r.title, regular(BODY), ink.text, wide - LEAD)
             v.row("meta", ui.Box { w: .Fill, h: .Fixed(18.0), align: .Center, gap: 7.0 }) { mut v =>
                 if r.by is .Some(who) { avatar(mut look, mut v, "who", who, 16.0) }
                 say(mut v, "pipeline", r.pipeline.name, regular(SMALL), ink.muted)
@@ -345,12 +352,12 @@ priv fn env_rows(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
 
 priv fn env_row(mut look: Look, mut v: ui.View<Msg>, key: str, run: u64, on: bool, state: RunState, title: str, about: str, first: str, by: Option<Person>, last: str) needs { Mac } {
     let ink = look.inks(on)
-    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: inset(14.0, 9.0, 12.0, 9.0), style: v.style(row_style(look, on)) }) { mut v =>
+    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.xy(EDGE, 9.0), style: v.style(row_style(look, on)) }) { mut v =>
         v.on_click(.OpenRun { id: run })
         v.row("lead", ui.Box { w: .Fixed(24.0), h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v => run_icon(mut v, "icon", state, 14.0, ink) }
         v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
             fit(mut v, "title", title, medium(BODY), ink.text)
-            if !about.is_empty() { fit(mut v, "about", about, regular(12.0), ink.text) }
+            if !about.is_empty() { fit(mut v, "about", about, regular(SMALL), ink.text) }
             v.row("meta", ui.Box { w: .Fill, h: .Fixed(18.0), align: .Center, gap: 7.0 }) { mut v =>
                 if by is .Some(who) { avatar(mut look, mut v, "who", who, 16.0) }
                 words(mut v, [first.clone(), last.clone()], ink.muted)
@@ -365,10 +372,10 @@ priv fn waiting_rows(look: Look, mut v: ui.View<Msg>, s: State, deployment: str,
     let p = look.p
     let open = s.unfolded.contains(deployment)
     let label = waiting_label(changes)
-    v.row("waiting$deployment", ui.Box { w: .Fill, h: .Fixed(31.0), gap: 10.0, align: .Center, pad: inset(14.0, 0.0, 12.0, 0.0), style: v.style(row_style(look, false)) }) { mut v =>
+    v.row("waiting$deployment", ui.Box { w: .Fill, h: .Fixed(31.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(EDGE, 0.0), style: v.style(row_style(look, false)) }) { mut v =>
         v.on_click(.Unfold { deployment: deployment.clone() })
         v.row("lead", ui.Box { w: .Fixed(24.0), h: .Fill, align: .Center, justify: .Center }) { mut v => symbol(mut v, "twist", if open { "chevron-down" } else { "chevron-right" }, 9.5, p.muted) }
-        fit(mut v, "label", label, regular(12.0), p.muted)
+        fit(mut v, "label", label, regular(SMALL), p.muted)
     }
     v.describe(if open { ui.EXPANDED } else { 0u8 }, label)
     rule(look, mut v, "waiting-line$deployment")
@@ -376,7 +383,7 @@ priv fn waiting_rows(look: Look, mut v: ui.View<Msg>, s: State, deployment: str,
     let ink = look.inks()
     for c in changes {
         let style = if c.pr is .Some(_) { ui.Style { bg: .Some(p.alt), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press) } } else { ui.Style { bg: .Some(p.alt), hover_bg: .Some(p.alt), pressed_bg: .Some(p.alt) } }
-        v.row("change$deployment ${c.sha}", ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: inset(14.0, 9.0, 12.0, 9.0), style: v.style(style) }) { mut v =>
+        v.row("change$deployment ${c.sha}", ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.xy(EDGE, 9.0), style: v.style(style) }) { mut v =>
             if c.pr is .Some(pr) { v.on_click(.OpenPr { id: pr }) }
             v.row("lead", ui.Box { w: .Fixed(24.0), h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v => if c.pr is .Some(_) { symbol(mut v, "icon", "git-merge", 14.0, ink.merged) } else { symbol(mut v, "icon", "git-commit", 14.0, ink.muted) } }
             v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
