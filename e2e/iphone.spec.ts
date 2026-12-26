@@ -147,6 +147,7 @@ test('edits a reply', async ({ app }) => {
   await expect(thread.getByLabel('Edit comment')).toBeFocused();
   await thread.getByLabel('Edit comment').fill('Second wording');
   await thread.getByRole('button', { name: 'Save' }).tap();
+  await expect(thread.getByLabel('Edit comment')).toBeHidden();
   await expect(thread.getByText('Second wording')).toBeVisible();
   expect((await app.writes()).map((w) => [w.method, w.body.content])).toEqual([
     ['POST', 'First wording'],

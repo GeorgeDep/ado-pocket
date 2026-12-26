@@ -97,6 +97,7 @@ test('applies a suggestion and says so when the branch has moved', async ({ app 
       line,
     );
   await suggest(20);
+  await page.reload();
   const applying = page.getByRole('button', { name: 'Apply' });
   await expect(applying).toHaveCount(1);
   await page.route('**/suggestions', (route) => route.abort());
