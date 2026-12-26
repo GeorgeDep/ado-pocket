@@ -247,12 +247,12 @@ export function createFakePipelines(o: {
       finishTime: rest.status && rest.status !== 'completed' ? undefined : at(minutesAgo - 4),
       lastChangedDate: at(minutesAgo),
       sourceBranch: 'refs/heads/main',
-      sourceVersion: sha,
       definition: { id: found.id, name: found.name },
       repository: { id: found.repository.id, type: 'TfsGit' },
       requestedFor: ana,
       triggerInfo: {},
       ...rest,
+      sourceVersion: sha,
     };
     const held = { build, records: timelineOf(stages, minutesAgo), changes };
     builds.set(b.id, held);
