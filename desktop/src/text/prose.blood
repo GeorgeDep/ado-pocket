@@ -149,6 +149,15 @@ pub fn Widths.cut(mut w: Widths, text: str, font: ui.Font, room: f32) -> str nee
     "${text[0..at].trim_end_view()}…"
 }
 
+/// `text`, cut with an ellipsis to take at most `most` lines of `room`.
+pub fn Widths.clamp(mut w: Widths, text: str, font: ui.Font, room: f32, most: u64) -> str needs { Mac } {
+    if w.of(text, font) <= room { return text.clone() }
+    let set = set_runs(mut w, [Run { text: text.clone(), font, ink: clear() }], room)
+    if set.lines <= most { return text.clone() }
+    for p in set.pieces { if p.line + 1 == most { return "${text[0..p.from]}${w.cut(text[p.from..].clone(), font, room)}" } }
+    text.clone()
+}
+
 priv fn char_start(text: str, at: u64) -> u64 {
     let from = at
     while from > 0 && text.byte(from) & 0xC0 == 0x80 { from -= 1 }
