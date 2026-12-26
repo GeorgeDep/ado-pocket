@@ -42,7 +42,7 @@ function Follow({ kind, id, following, label, done }: Props) {
         disabled={busy}
         onClick={toggle}
       >
-        <Icon size={18} />
+        <Icon size={20} />
       </button>
       {asking && <TurnOnNotifications change={push.change} onClose={() => setAsking(false)} />}
     </>
