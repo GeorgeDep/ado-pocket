@@ -163,12 +163,18 @@ export function ListFrame(props: FrameProps) {
   );
 }
 
-type RowProps = { to: string; selected: boolean; unread?: boolean; children: ReactNode };
+type RowProps = { to: string; over?: boolean; selected: boolean; unread?: boolean; children: ReactNode };
 
-export function ListRow({ to, selected, unread, children }: RowProps) {
+export function ListRow({ to, over, selected, unread, children }: RowProps) {
   return (
     <li>
-      <Link to={to} className="pr-row" aria-current={selected || undefined} data-unread={unread || undefined}>
+      <Link
+        to={to}
+        over={over}
+        className="pr-row"
+        aria-current={selected || undefined}
+        data-unread={unread || undefined}
+      >
         {children}
       </Link>
     </li>

@@ -57,7 +57,7 @@ test('splits pull requests into to review, mine and other', async () => {
   expect(prs.find((p) => p.id === 104)).toMatchObject({ conflicts: true, failedChecks: 1 });
   expect(prs.find((p) => p.id === 101)).toMatchObject({ activeThreads: 1, author: { name: 'Ana Torres' } });
   const done = await ok<{ prs: PrSummary[] }>('GET', '/prs?status=completed');
-  expect(done.prs.map((p) => p.id)).toEqual([90]);
+  expect(done.prs.map((p) => p.id)).toEqual([90, 89, 88, 86, 84]);
 });
 
 test('lists how many lines each pull request changes', async () => {

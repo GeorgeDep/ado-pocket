@@ -319,7 +319,7 @@ pub struct StepLog { pub lines: Vec<LogLine>, pub skipped: u64 = 0 }
 @derive(std.Json)
 pub struct LatestRun { pub run: u64, pub number: str, pub state: RunState }
 @derive(std.Json)
-pub struct Deployment { pub pipeline: PipelineName, pub live: Option<RunSummary> = .None, pub liveAt: Option<str> = .None, pub latest: Option<LatestRun> = .None }
+pub struct Deployment { pub pipeline: PipelineName, pub live: Option<RunSummary> = .None, pub liveAt: Option<str> = .None, pub latest: Option<LatestRun> = .None, pub waiting: Vec<RunChange> = [] }
 @derive(std.Json)
 pub struct Environment { pub id: u64, pub name: str, pub deployments: Vec<Deployment> }
 

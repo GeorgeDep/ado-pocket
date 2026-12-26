@@ -230,6 +230,8 @@ pub struct State {
     pub deployments: Loaded<RunPage> = unloaded<RunPage>()
     pub all_runs: Loaded<RunPage> = unloaded<RunPage>()
     pub environments: Loaded<Vec<Environment>> = unloaded<Vec<Environment>>()
+    /// The deployments whose waiting changes are listed, as `ENVIRONMENT PIPELINE`.
+    pub unfolded: Vec<str> = []
     pub pipelines: Vec<Pipeline> = []
     pub parameters: Map<str, Loaded<Vec<Parameter>>> = std.Map.new<str, Loaded<Vec<Parameter>>>()
     pub branches: Map<str, Vec<str>> = std.Map.new<str, Vec<str>>()
@@ -363,6 +365,7 @@ pub enum Msg {
     Repo { id: str }
     AllRepos
     Fold { group: str }
+    Unfold { deployment: str }
     Call { call: Call }
     Viewed { paths: Vec<str>, on: bool }
     Vote { vote: Option<i64> }

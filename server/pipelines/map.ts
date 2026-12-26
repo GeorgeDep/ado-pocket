@@ -136,21 +136,32 @@ export function runSummary(
   };
 }
 
-export function runChanges(
-  raw: { id: string; message: string; author?: { displayName: string } }[],
-): RunChange[] {
-  const all = raw.map((c): RunChange => {
-    const pr = MERGED.exec(c.message);
-    return {
-      sha: c.id,
-      subject: c.message.replace(MERGED, ''),
-      author: person({ id: '', displayName: c.author?.displayName ?? '' }).name,
-      pr: pr ? Number(pr[1]) : null,
-    };
-  });
+type RawChange = { id: string; message: string; author?: { displayName: string } };
+
+export function runChange(c: RawChange): RunChange {
+  const pr = MERGED.exec(c.message);
+  return {
+    sha: c.id,
+    subject: c.message.replace(MERGED, ''),
+    author: person({ id: '', displayName: c.author?.displayName ?? '' }).name,
+    pr: pr ? Number(pr[1]) : null,
+  };
+}
+
+export function runChanges(raw: RawChange[]): RunChange[] {
+  const all = raw.map(runChange);
   const merges = all.filter((c) => c.pr !== null);
   return merges.length > 0 ? merges : all;
 }
+
+const ENVIRONMENT_ORDER = ['dev', 'test', 'prod'];
+const placeOf = (name: string) => ENVIRONMENT_ORDER.findIndex((e) => name.endsWith(e));
+const prefixOf = (name: string) => name.slice(0, -(ENVIRONMENT_ORDER[placeOf(name)]?.length ?? 0));
+
+export const environmentRank = (name: string) => (name.includes('-') ? 10 : 0) + placeOf(name);
+
+export const precedes = (earlier: string, later: string) =>
+  placeOf(earlier) >= 0 && placeOf(earlier) < placeOf(later) && prefixOf(earlier) === prefixOf(later);
 
 export type DeploymentRun = { run: number; number: string; state: RunState; at: string };
 

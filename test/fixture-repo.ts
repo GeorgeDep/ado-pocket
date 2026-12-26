@@ -15,17 +15,21 @@ export type Fixture = {
 const numbered = (n: number, change: (i: number) => string | null = () => null) =>
   `${Array.from({ length: n }, (_, i) => change(i + 1) ?? `export const value${i + 1} = ${i + 1};`).join('\n')}\n`;
 
-export function buildFixture(root: string, repoId: string): Fixture {
-  const work = join(root, 'work');
+export function workingCopy(work: string) {
   mkdirSync(work, { recursive: true });
+  let author = 'Ana Torres';
+  let minute = 0;
   const git = (...args: string[]) => {
+    const at = `2026-12-01T10:${String(minute++ % 60).padStart(2, '0')}:00Z`;
     const run = Bun.spawnSync(['git', '-C', work, ...args], {
       env: {
         ...process.env,
-        GIT_AUTHOR_NAME: 'Ana Torres',
-        GIT_AUTHOR_EMAIL: 'ana@example.com',
-        GIT_COMMITTER_NAME: 'Ana Torres',
-        GIT_COMMITTER_EMAIL: 'ana@example.com',
+        GIT_AUTHOR_NAME: author,
+        GIT_AUTHOR_EMAIL: 'someone@example.com',
+        GIT_AUTHOR_DATE: at,
+        GIT_COMMITTER_NAME: author,
+        GIT_COMMITTER_EMAIL: 'someone@example.com',
+        GIT_COMMITTER_DATE: at,
         GIT_CONFIG_GLOBAL: '/dev/null',
       },
     });
@@ -41,8 +45,42 @@ export function buildFixture(root: string, repoId: string): Fixture {
     git('commit', '-q', '-m', message);
     return git('rev-parse', 'HEAD');
   };
-
+  const change = (message: string, by = author) => {
+    author = by;
+    write(`src/${message.replaceAll(/\W+/g, '-').toLowerCase()}.ts`, numbered(12));
+    return commit(message);
+  };
+  const merge = (branch: string, message: string, by = author) => {
+    author = by;
+    git('merge', '-q', '--no-ff', '-m', message, branch);
+    return git('rev-parse', 'HEAD');
+  };
   git('init', '-q', '-b', 'main');
+  return { git, write, commit, change, merge };
+}
+
+export type ApiFixture = { prod: string; test: string; dev: string; pages: string };
+
+export function buildApiFixture(root: string, repoId: string): ApiFixture {
+  const work = join(root, 'api-work');
+  const { git, change, merge } = workingCopy(work);
+  const prod = change('Serve the orders');
+  git('checkout', '-q', '-b', 'pages');
+  change('Page through the orders', 'Lee Park');
+  const pages = change('Keep the page in the address');
+  git('checkout', '-q', 'main');
+  merge('pages', 'Merged PR 84: Page through the orders');
+  change('Merged PR 86: Keep the orders of a deleted customer in the yearly totals', 'Ana Torres');
+  change('Raise the memory limit', 'Sam Reid');
+  const test = change('Merged PR 88: Load the orders in one pass', 'Ana Torres');
+  const dev = change('Merged PR 89: Name the order that failed', 'Sam Reid');
+  git('clone', '-q', '--bare', work, join(root, repoId));
+  return { prod, test, dev, pages };
+}
+
+export function buildFixture(root: string, repoId: string): Fixture {
+  const work = join(root, 'work');
+  const { git, write, commit } = workingCopy(work);
   write('src/values.ts', numbered(200));
   write('src/old-name.ts', numbered(30));
   write('src/removed.py', 'def gone():\n    return 1\n');

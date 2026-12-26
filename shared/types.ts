@@ -204,6 +204,7 @@ export type Deployment = {
   live: RunSummary | null;
   liveAt: string | null;
   latest: { run: number; number: string; state: RunState } | null;
+  waiting: RunChange[];
 };
 export type Environment = { id: number; name: string; deployments: Deployment[] };
 

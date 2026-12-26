@@ -92,6 +92,14 @@ pub fn Clock.took(c: Clock, from: Option<str>, to: Option<str>) -> str {
     if minutes % 60 == 0 { "${minutes / 60}h" } else { "${minutes / 60}h ${minutes % 60}m" }
 }
 
+pub fn waiting_label(changes: [RunChange]) -> str {
+    let prs: u64 = 0
+    for c in changes { if c.pr is .Some(_) { prs += 1 } }
+    let commits = changes.len() - prs
+    let both = if prs > 0 && commits > 0 { ", " } else { "" }
+    "${if prs > 0 { plural(prs, "pull request") } else { "" }}$both${if commits > 0 { plural(commits, "commit") } else { "" }} waiting"
+}
+
 pub fn plural(n: u64, one: str) -> str { if n == 1 { "1 $one" } else { "$n ${one}s" } }
 
 pub fn split_path(path: str) -> (str, str) {

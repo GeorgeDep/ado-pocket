@@ -24,6 +24,7 @@ import * as ado from './ado';
 import {
   canAnswer,
   deploymentRuns,
+  environmentRank,
   outline,
   parseLog,
   parseParameters,
@@ -31,24 +32,23 @@ import {
   runSummary,
   stagesOf,
 } from './map';
+import { createWaiting } from './waiting';
 
 const PAGE = 40;
 const RECENT = 50;
 const CONCURRENCY = 8;
 const REMEMBERED_RUNS = 1000;
 const MERGE_LEEWAY_MS = 30_000;
+const isHosted = (d: ado.RawDefinition) => d.repository.type === 'TfsGit';
 
 type Known = { newest: number; states: Record<number, RunState>; asked: string[] };
-
-const ENVIRONMENT_ORDER = ['dev', 'test', 'prod'];
-const environmentRank = (name: string) =>
-  (name.includes('-') ? 10 : 0) + ENVIRONMENT_ORDER.findIndex((e) => name.endsWith(e));
 
 export type Runs = ReturnType<typeof createRuns>;
 
 export function createRuns(store: Store, notify: (alerts: Alert[]) => Promise<void>, events: Events) {
   const outlines = new Map<number, { changed: string; stages: StageSummary[] }>();
   const shown = new Map<number, string>();
+  const withWaiting = createWaiting(() => events.emit({ type: 'runs' }));
   const records = cached(60_000, async () => {
     const list = await ado.environments();
     return mapLimited(list, CONCURRENCY, async (e) => ({
@@ -87,7 +87,7 @@ export function createRuns(store: Store, notify: (alerts: Alert[]) => Promise<vo
   async function pipelines(): Promise<Pipeline[]> {
     const [definitions, environments] = await Promise.all([ado.definitions(), records()]);
     const deploying = new Set(environments.flatMap((e) => [...e.pipelines.keys()]));
-    const hosted = [...definitions.values()].filter((d) => d.repository.type === 'TfsGit');
+    const hosted = [...definitions.values()].filter(isHosted);
     const project = await projectId();
     const canRun = await allowed(
       hosted.map((d) => ({ permission: 'queueRuns', token: pipelineToken(project, d) })),
@@ -163,7 +163,7 @@ export function createRuns(store: Store, notify: (alerts: Alert[]) => Promise<vo
       ids.length > 0 ? ado.listBuilds({ ids: [...new Set(ids)] }) : [],
     ]);
     const runs = new Map((await summaries(builds)).map((r) => [r.id, r]));
-    return all
+    const environments = all
       .map((e) => ({
         id: e.id,
         name: shortName(e.name),
@@ -183,12 +183,15 @@ export function createRuns(store: Store, notify: (alerts: Alert[]) => Promise<vo
                 newest && newest !== live
                   ? { run: newest.run, number: newest.number, state: newest.state }
                   : null,
+              waiting: [],
             },
           ];
         }),
       }))
       .filter((e) => e.deployments.length > 0)
       .sort((a, b) => environmentRank(a.name) - environmentRank(b.name));
+    const hosted = [...definitions.values()].filter(isHosted);
+    return withWaiting(environments, new Set(hosted.map((d) => d.id)));
   }
 
   async function forPr(pr: RawPr): Promise<RunSummary[]> {
