@@ -211,7 +211,10 @@ export function createRuns(store: Store, notify: (alerts: Alert[]) => Promise<vo
     } else {
       const branches = [pr.sourceRefName, `refs/pull/${pr.pullRequestId}/merge`];
       const found = await Promise.all(branches.map((branch) => ado.listBuilds({ repoId, branch, top: 20 })));
-      builds = found.flat().sort((a, b) => b.id - a.id);
+      const head = pr.lastMergeSourceCommit?.commitId ?? '';
+      const all = found.flat().sort((a, b) => b.id - a.id);
+      const current = await Promise.all(all.map((b) => ado.hasBuilt(b, head)));
+      builds = all.filter((_, i) => current[i]);
     }
     const first = [...Map.groupBy(builds, (b) => b.definition.id).values()].flatMap(([b]) => b ?? []);
     return summaries(first);

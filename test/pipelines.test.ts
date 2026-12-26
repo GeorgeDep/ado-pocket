@@ -13,7 +13,7 @@ import type {
 } from '../shared/types';
 import { ado, origin } from './env';
 import { API_REPO, me, REPO } from './fake-ado';
-import { API_PIPELINE, APP_PIPELINE, longLog } from './fake-pipelines';
+import { API_PIPELINE, APP_PIPELINE, LINT_PIPELINE, longLog } from './fake-pipelines';
 import { harness } from './harness';
 
 const { store, alerts, events, runs, cookie, request, close } = harness('pipelines-data');
@@ -133,9 +133,28 @@ test('describes a run down to the failing step and its log', async () => {
 
 test('finds the runs of a pull request', async () => {
   expect((await ok<RunSummary[]>('GET', '/prs/90/runs')).map((r) => r.id)).toContain(9001);
-  expect((await ok<RunSummary[]>('GET', '/prs/101/runs')).map((r) => r.id)).toEqual([9004]);
   const pr = await ok<PrDetail>('GET', '/prs/104');
   expect(pr.checks.find((k) => k.name === 'Unit tests')?.run).toBe(9002);
+});
+
+test('shows a pull request only the runs of its current version', async () => {
+  const head = ado.state.prs.get(101)?.lastMergeSourceCommit?.commitId ?? '';
+  const { base } = ado.fixture;
+  const [older, olderMerge, merge] = ['a'.repeat(40), 'b'.repeat(40), 'c'.repeat(40)];
+  pipelines.parents.set(olderMerge, [base, older]);
+  pipelines.parents.set(merge, [base, head]);
+  const shownAfter = async (id: number, branch: string, sourceVersion: string) => {
+    pipelines.addBuild(
+      { id, pipeline: LINT_PIPELINE, minutesAgo: 60, sourceBranch: `refs/${branch}`, sourceVersion },
+      [pipelines.passed('Build')],
+    );
+    return (await ok<RunSummary[]>('GET', '/prs/101/runs')).map((r) => r.id);
+  };
+  expect(await shownAfter(9101, 'heads/feature/values', head)).toEqual([9101]);
+  expect(await shownAfter(9102, 'heads/feature/values', older)).toEqual([9101]);
+  expect(await shownAfter(9103, 'pull/101/merge', olderMerge)).toEqual([9101]);
+  expect(await shownAfter(9104, 'pull/101/merge', merge)).toEqual([9104]);
+  for (const id of [9101, 9102, 9103, 9104]) pipelines.builds.delete(id);
 });
 
 test('tells me once when a deployment needs my approval', async () => {

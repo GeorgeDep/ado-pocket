@@ -126,6 +126,26 @@ export async function listBuilds(q: BuildQuery): Promise<RawBuild[]> {
 
 export const build = (id: number) => ado<RawBuild>(`${builds}/${id}`);
 
+const parents = new Map<string, string[]>();
+async function parentsOf(repoId: string, sha: string): Promise<string[]> {
+  const known = parents.get(sha);
+  if (known) return known;
+  const path = `${project}/_apis/git/repositories/${repoId}/commits/${sha}`;
+  const found = (await ado<{ parents?: string[] }>(path)).parents ?? [];
+  parents.set(sha, found);
+  return found;
+}
+
+/** A pull request is built on a merge of its version into the target, made for the occasion. */
+export async function hasBuilt(b: RawBuild, head: string): Promise<boolean> {
+  if (b.sourceVersion === head) return true;
+  if (!b.sourceBranch.startsWith('refs/pull/')) return false;
+  return parentsOf(b.repository.id, b.sourceVersion).then(
+    (built) => built.includes(head),
+    () => false,
+  );
+}
+
 export const timeline = async (id: number) =>
   (await ado<{ records: RawRecord[] } | null>(`${builds}/${id}/timeline`))?.records ?? [];
 

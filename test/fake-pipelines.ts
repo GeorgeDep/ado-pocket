@@ -84,6 +84,7 @@ export function createFakePipelines(o: {
   me: RawIdentity;
   ana: RawIdentity;
   lee: RawIdentity;
+  prHead: string;
 }) {
   const { me, ana, lee, repos } = o;
   const definition = (id: number, name: string, repoId: string, repoName: string): RawDefinition => ({
@@ -104,6 +105,7 @@ export function createFakePipelines(o: {
   const builds = new Map<number, Held>();
   const logs = new Map<number, string>();
   const subjects = new Map<string, string>();
+  const parents = new Map<string, string[]>();
   const deployments = new Map<number, RawDeployment[]>([
     [DEV, []],
     [TEST, []],
@@ -337,6 +339,7 @@ export function createFakePipelines(o: {
       pipeline: LINT_PIPELINE,
       minutesAgo: 150,
       sourceBranch: 'refs/heads/feature/values',
+      sourceVersion: o.prHead,
       subject: 'Spell out one hundred',
     },
     [
@@ -520,6 +523,9 @@ export function createFakePipelines(o: {
     c.json({ value: deployments.get(Number(c.req.param('id'))) ?? [] }),
   );
   api.get('/git/repositories/:repo/items', (c) => c.text(YAML));
+  api.get('/git/repositories/:repo/commits/:sha', (c) =>
+    c.json({ commitId: c.req.param('sha'), parents: parents.get(c.req.param('sha')) ?? [] }),
+  );
   api.get('/git/repositories/:repo/commits', (c) => {
     const wanted = [...new URL(c.req.url).searchParams]
       .filter(([key]) => key.startsWith('searchCriteria.ids['))
@@ -532,5 +538,5 @@ export function createFakePipelines(o: {
     });
   });
 
-  return { api, builds, approvals, addBuild, askApproval, deploy, finish, passed, YAML };
+  return { api, builds, parents, approvals, addBuild, askApproval, deploy, finish, passed, YAML };
 }
