@@ -7,10 +7,12 @@ import {
   DiffModifiedIcon,
   DiffRemovedIcon,
   DiffRenamedIcon,
+  FileIcon,
   GearIcon,
+  SearchIcon,
 } from '@primer/octicons-react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import type { ChangedFile, FileStatus, LineTotal, PrDetail } from '../../../shared/types';
+import type { ChangedFile, FileStatus, LineTotal, PrDetail, Side } from '../../../shared/types';
 import { type FileSet, useFiles, useSetViewed } from '../api';
 import { plural, splitPath } from '../format';
 import { setPrefs, usePrefs } from '../prefs';
@@ -19,6 +21,25 @@ import { Bones, Checkbox, Failure, LineCounts } from '../ui/bits';
 import { usePhone } from '../ui/hooks';
 import { Menu, type MenuItem } from '../ui/Menu';
 import { DiffView } from './DiffView';
+
+export function FilePath({ path, stacked }: { path: string; stacked: boolean }) {
+  const [dir, name] = splitPath(path);
+  return (
+    <span className="file-path">
+      {stacked ? (
+        <>
+          <span className="file-name">{name}</span>
+          {dir && <span className="file-dir">{dir.slice(0, -1)}</span>}
+        </>
+      ) : (
+        <>
+          <span className="file-dir">{dir}</span>
+          <span className="file-name">{name}</span>
+        </>
+      )}
+    </span>
+  );
+}
 
 const icons: Record<FileStatus, typeof DiffAddedIcon> = {
   added: DiffAddedIcon,
@@ -64,9 +85,9 @@ function compareLabel(pr: PrDetail, { commit, since }: Compare): string {
   return since === pr.lastVotedUpdate ? 'Since my last review' : `Since update ${since}`;
 }
 
-type Props = { pr: PrDetail; compare: Compare; selected: string | null };
+type Props = { pr: PrDetail; compare: Compare; selected: string | null; onSearch: () => void };
 
-export function FileList({ pr, compare, selected }: Props) {
+export function FileList({ pr, compare, selected, onSearch }: Props) {
   const query = useFiles(pr, compare);
   const setViewed = useSetViewed(pr.id);
   const list = useRef<HTMLUListElement>(null);
@@ -99,6 +120,15 @@ export function FileList({ pr, compare, selected }: Props) {
             {compareLabel(pr, compare)} <ChevronDownIcon />
           </Menu>
         )}
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Search files and code"
+          title="Search files and code"
+          onClick={onSearch}
+        >
+          <SearchIcon />
+        </button>
       </div>
       <ul ref={list}>
         {files.map((f) => (
@@ -126,7 +156,7 @@ type RowProps = {
 
 function FileRow({ file, comments, current, to, onViewed }: RowProps) {
   const phone = usePhone();
-  const [dir, name] = splitPath(file.path);
+  const [, name] = splitPath(file.path);
   const Icon = icons[file.status];
   return (
     <li className="file-row" aria-current={current || undefined} data-viewed={file.viewed || undefined}>
@@ -140,19 +170,7 @@ function FileRow({ file, comments, current, to, onViewed }: RowProps) {
           navigate(to, { replace: !phone && window.location.pathname.includes('/changes/') });
         }}
       >
-        <span className="file-path">
-          {phone ? (
-            <>
-              <span className="file-name">{name}</span>
-              {dir && <span className="file-dir">{dir.slice(0, -1)}</span>}
-            </>
-          ) : (
-            <>
-              <span className="file-dir">{dir}</span>
-              <span className="file-name">{name}</span>
-            </>
-          )}
-        </span>
+        <FilePath path={file.path} stacked={phone} />
         {comments > 0 && (
           <span className="pr-comments">
             <CommentIcon /> {comments}
@@ -184,12 +202,52 @@ function DiffOptions() {
   );
 }
 
-export function DiffPane({ pr, set, file }: { pr: PrDetail; set: FileSet; file: ChangedFile }) {
+function placeIn(diff: Element | null | undefined, side: Side): { line?: number; top?: number } {
+  const lines = [...(diff?.querySelectorAll<HTMLElement>(`.ln[data-side="${side}"]`) ?? [])];
+  const picked = lines.find((l) => l.dataset.selected);
+  if (picked) return { line: Number(picked.dataset.at) };
+  const edge = diff?.querySelector('.diff-scroll')?.getBoundingClientRect().top ?? 0;
+  const first = lines.find((l) => l.getBoundingClientRect().bottom > edge + 1) ?? lines.at(-1);
+  return first ? { top: Number(first.dataset.at) } : {};
+}
+
+type WholeFileProps = {
+  pr: PrDetail;
+  set: FileSet;
+  file: ChangedFile;
+  diff: () => Element | null | undefined;
+};
+
+function WholeFile({ pr, set, file, diff }: WholeFileProps) {
+  const phone = usePhone();
+  if (file.binary) return null;
+  const commit = file.newSha ? set.head : set.base;
+  const at = commit === pr.headSha ? null : commit;
+  return (
+    <button
+      type="button"
+      className="icon-button"
+      aria-label="View file"
+      title="View file"
+      onClick={() => {
+        const place = placeIn(diff(), file.newSha ? 'right' : 'left');
+        navigate(paths.code(pr.id, file.path, { at, ...place }), { over: true });
+      }}
+    >
+      <FileIcon size={phone ? 20 : 16} />
+    </button>
+  );
+}
+
+type PaneProps = { pr: PrDetail; set: FileSet; file: ChangedFile; onSearch: (text: string) => void };
+
+export function DiffPane({ pr, set, file, onSearch }: PaneProps) {
+  const pane = useRef<HTMLElement>(null);
   const setViewed = useSetViewed(pr.id);
   const [dir, name] = splitPath(file.path);
   const Icon = icons[file.status];
   return (
-    <section className="diff-pane" aria-label={file.path}>
+    <section className="diff-pane" aria-label={file.path} ref={pane}>
       <header className="diff-head">
         <span className="diff-title" title={file.path}>
           <span className="file-dir">{dir}</span>
@@ -198,16 +256,30 @@ export function DiffPane({ pr, set, file }: { pr: PrDetail; set: FileSet; file: 
         {!file.binary && <LineCounts {...file} />}
         <Icon className={`file-${file.status}`} aria-label={file.status} />
         <Checkbox label="Viewed" checked={file.viewed} onChange={(v) => setViewed([file], v)} />
+        <WholeFile pr={pr} set={set} file={file} diff={() => pane.current} />
         <DiffOptions />
       </header>
-      <DiffView key={`${set.base}${set.head}${file.path}`} pr={pr} set={set} file={file} />
+      <DiffView
+        key={`${set.base}${set.head}${file.path}`}
+        pr={pr}
+        set={set}
+        file={file}
+        onSearch={onSearch}
+      />
     </section>
   );
 }
 
-type PagerProps = { pr: PrDetail; set: FileSet; compare: Compare; selected: string; review: React.ReactNode };
+type PagerProps = {
+  pr: PrDetail;
+  set: FileSet;
+  compare: Compare;
+  selected: string;
+  review: React.ReactNode;
+  onSearch: (text: string) => void;
+};
 
-export function DiffPager({ pr, set, compare, selected, review }: PagerProps) {
+export function DiffPager({ pr, set, compare, selected, review, onSearch }: PagerProps) {
   const setViewed = useSetViewed(pr.id);
   const track = useRef<HTMLDivElement>(null);
   const settle = useRef(0);
@@ -268,12 +340,13 @@ export function DiffPager({ pr, set, compare, selected, review }: PagerProps) {
             {index + 1} of {set.files.length} {!file.binary && <LineCounts {...file} />}
           </span>
         </span>
+        <WholeFile pr={pr} set={set} file={file} diff={() => track.current?.children[index]} />
         <DiffOptions />
       </header>
       <div className="pager" ref={track} onScroll={onScroll}>
         {set.files.map((f, i) => (
           <div className="page" key={f.path} aria-hidden={i !== index}>
-            {Math.abs(i - index) <= 1 && <DiffView pr={pr} set={set} file={f} />}
+            {Math.abs(i - index) <= 1 && <DiffView pr={pr} set={set} file={f} onSearch={onSearch} />}
           </div>
         ))}
       </div>

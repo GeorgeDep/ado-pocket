@@ -487,3 +487,84 @@ test('compares both versions of a picture, zooming them together', async ({ app 
   await expect(compare).toHaveCount(0);
   await expect(page).toHaveURL(/docs\/shot\.png$/);
 });
+
+test('reads code around a diff and returns to the same place in it', async ({ app }) => {
+  const page = await app.open('/pr/101/changes/src/values.ts');
+  const diff = page.locator('.diff-pane:not(.code-pane)');
+  const code = page.locator('.code-pane');
+  await diff.locator('.gap-buttons button').first().click();
+  await expect(diff.locator('.ln[data-side="right"][data-at="80"]')).toBeVisible();
+  const scroller = diff.locator('.diff-scroll');
+  await scroller.evaluate((el) => el.scrollTo(0, 210));
+  const place = await scroller.evaluate((el) => el.scrollTop);
+  const top = await scroller.evaluate((el) => {
+    const edge = el.getBoundingClientRect().top;
+    const lines = [...el.querySelectorAll<HTMLElement>('.ln[data-side="right"]')];
+    return lines.find((l) => l.getBoundingClientRect().bottom > edge + 1)?.dataset.at;
+  });
+  await diff.getByRole('button', { name: 'View file' }).click();
+  const topLine = code.locator(`.ln[data-at="${top}"]`);
+  await expect(topLine).toBeInViewport();
+  const head = await code.locator('.diff-head').boundingBox();
+  const line = await topLine.boundingBox();
+  expect(Math.abs((line?.y ?? 0) - (head?.y ?? 0) - (head?.height ?? 0))).toBeLessThan(2);
+  await expect(code.locator('.add-comment')).toHaveCount(0);
+  await code.getByRole('button', { name: 'Back' }).click();
+  await expect(code).toHaveCount(0);
+  await expect(diff.locator('.ln[data-side="right"][data-at="80"]')).toBeAttached();
+  expect(await scroller.evaluate((el) => el.scrollTop)).toBe(place);
+
+  await diff
+    .locator('.ln[data-side="right"][data-at="100"] .t-v, .ln[data-side="right"][data-at="100"] .c')
+    .first()
+    .dblclick({ position: { x: 130, y: 10 } });
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  const found = page.getByRole('region', { name: 'Search' });
+  await expect(found.getByRole('textbox').or(found.getByRole('searchbox'))).toHaveValue('value100');
+  await found.getByRole('link', { name: /2500/ }).click();
+  await expect(code.locator('.ln[data-at="2500"]')).toBeInViewport();
+  await expect(code.locator('.ln[data-at="2500"]')).toHaveAttribute('data-selected', 'true');
+  await expect(page).toHaveURL(/code\/lib\/table\.ts\?line=2500$/);
+  await found.getByRole('region', { name: 'lib/table.min.js' }).getByRole('link').click();
+  await expect(code.locator('.ln')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(found).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(code).toHaveCount(0);
+  await expect(diff.locator('.ln[data-side="right"][data-at="100"]')).toBeInViewport();
+  expect(await app.writes()).toEqual([]);
+});
+
+test('opens any file by part of its path, and says what it cannot show', async ({ app }) => {
+  const page = await app.open('/pr/101/changes/src/values.ts');
+  const code = page.locator('.code-pane');
+  await expect(page.locator('.ln').first()).toBeVisible();
+  await page.keyboard.press('/');
+  const field = page.getByLabel('Search files and code').and(page.locator('input'));
+  await field.fill('LIB table.ts');
+  await expect(page.locator('.found[data-settled] .found-file')).toHaveCount(1);
+  await field.press('Enter');
+  await expect(code.locator('.ln[data-at="1"]')).toBeVisible();
+  await field.fill('table.bin');
+  await page
+    .locator('.found')
+    .getByRole('link', { name: /table\.bin/ })
+    .click();
+  await expect(code.getByText('Binary file')).toBeVisible();
+  await field.fill('shot');
+  await page
+    .locator('.found')
+    .getByRole('link', { name: /shot\.png/ })
+    .click();
+  await expect(code.getByRole('button', { name: 'Open image: shot.png' })).toBeVisible();
+  await field.fill('nothing like this');
+  await expect(page.getByText('Nothing found')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('.diff-pane:not(.code-pane) .ln').first()).toBeVisible();
+});
+
+test('opens a deleted file as it was', async ({ app }) => {
+  const page = await app.open('/pr/101/changes/src/removed.py');
+  await page.getByRole('button', { name: 'View file' }).click();
+  await expect(page.locator('.code-pane .ln').first()).toHaveText(/def gone/);
+});

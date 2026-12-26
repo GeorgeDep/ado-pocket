@@ -18,10 +18,11 @@ import { usePhone, useTouch } from '../ui/hooks';
 import { dismissSheet, Sheet } from '../ui/Sheet';
 import { toast } from '../ui/Toast';
 import { ImageDiff } from './ImageDiff';
+import { SelectedText } from './SelectedText';
 import { Tokens } from './Tokens';
 
 const CHUNK = 60;
-const LINE_HEIGHT = 20;
+export const LINE_HEIGHT = 20;
 const EXPAND_ALL_BELOW = 40;
 const EXPAND_STEP = 20;
 const HEAVY = 4000;
@@ -35,9 +36,9 @@ type Block = { key: string; lines: DiffLine[] } | { key: string; gap: Gap };
 const placeOf = (line: DiffLine): { side: Side; at: number } =>
   line.t === '-' ? { side: 'left', at: line.o ?? 0 } : { side: 'right', at: line.n ?? 0 };
 
-type Props = { pr: PrDetail; set: FileSet; file: ChangedFile };
+type Props = { pr: PrDetail; set: FileSet; file: ChangedFile; onSearch: (text: string) => void };
 
-export function DiffView({ pr, set, file }: Props) {
+export function DiffView({ pr, set, file, onSearch }: Props) {
   const { ignoreSpace } = usePrefs();
   const diff = useDiff(pr.repo.id, set, file, ignoreSpace);
   const [accepted, setAccepted] = useState(false);
@@ -68,7 +69,7 @@ export function DiffView({ pr, set, file }: Props) {
       </div>
     );
   }
-  return <TextDiff pr={pr} set={set} file={file} diff={diff.data} />;
+  return <TextDiff pr={pr} set={set} file={file} onSearch={onSearch} diff={diff.data} />;
 }
 
 function buildBlocks(diff: Extract<FileDiff, { kind: 'text' }>, extra: Map<number, DiffLine>): Block[] {
@@ -129,13 +130,14 @@ function pairUp(lines: DiffLine[]): Pair[] {
   return pairs;
 }
 
-function TextDiff({ pr, set, file, diff }: Props & { diff: Extract<FileDiff, { kind: 'text' }> }) {
+function TextDiff({ pr, set, file, onSearch, diff }: Props & { diff: Extract<FileDiff, { kind: 'text' }> }) {
   const { wrap, split } = usePrefs();
   const phone = usePhone();
   const touch = useTouch();
   const drafts = useDrafts(pr.id).data;
   const scroller = useRef<HTMLDivElement>(null);
   const adder = useRef<HTMLButtonElement>(null);
+  const hadText = useRef(false);
   const [extra, setExtra] = useState(new Map<number, DiffLine>());
   const [selection, setSelection] = useState<Selection | null>(null);
 
@@ -202,7 +204,7 @@ function TextDiff({ pr, set, file, diff }: Props & { diff: Extract<FileDiff, { k
     return sides[side] ? { el, side, at: Number(el.dataset.at) } : null;
   };
   const tap = (e: React.MouseEvent) => {
-    if (!touch || !window.getSelection()?.isCollapsed) return;
+    if (!touch || hadText.current || !window.getSelection()?.isCollapsed) return;
     const hit = lineAt(e.target);
     if (!hit) return;
     setSelection((now) => {
@@ -295,6 +297,9 @@ function TextDiff({ pr, set, file, diff }: Props & { diff: Extract<FileDiff, { k
           data-wrap={wrap || columns || undefined}
           data-split={columns || undefined}
           style={{ minWidth: width }}
+          onPointerDown={() => {
+            hadText.current = window.getSelection()?.isCollapsed === false;
+          }}
           onClick={pr.canEdit ? tap : undefined}
           onMouseOver={pr.canEdit ? hover : undefined}
           onMouseLeave={() => {
@@ -332,6 +337,7 @@ function TextDiff({ pr, set, file, diff }: Props & { diff: Extract<FileDiff, { k
           )}
         </div>
       </div>
+      <SelectedText scroller={scroller} onSearch={onSearch} />
       {touch && selection && !selection.writing && (
         <div className="selection-bar">
           <span>{where}</span>
@@ -408,7 +414,7 @@ function GapRow({
   );
 }
 
-function Lazy({
+export function Lazy({
   root,
   lines,
   eager,

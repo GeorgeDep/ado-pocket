@@ -127,6 +127,15 @@ export type FileDiff =
   | { kind: 'binary' }
   | { kind: 'unchanged' };
 
+export type CodeFile =
+  | { kind: 'text'; sha: string; total: number; longest: number }
+  | { kind: 'image' | 'binary' | 'large' | 'submodule'; sha: string };
+export type FoundFiles = { paths: string[]; more: boolean };
+/** The part of a line around the first match, which is the token marked as changed. */
+export type FoundLine = { n: number; s: Token[] };
+export type FoundIn = { path: string; lines: FoundLine[]; more: boolean };
+export type FoundCode = { files: FoundIn[]; more: boolean };
+
 export type Suggestion = {
   id: string;
   thread: number;

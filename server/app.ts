@@ -29,6 +29,7 @@ import { type Me, summary } from './ado/map';
 import type { RawPr } from './ado/raw';
 import { createAuth, type Env, sameOriginOnly } from './auth';
 import { signInAgain } from './azure-login';
+import { codeFile, findFiles, searchCode } from './code';
 import { config } from './config';
 import { fileDiff, fileLines } from './diff';
 import type { Events } from './events';
@@ -79,6 +80,7 @@ const IMAGE_TYPES: Record<string, string> = {
   ico: 'image/x-icon',
 };
 const PAGE_SIZE = 50;
+const LONGEST_SEARCH = 400;
 const TOTALS_WITHIN_MS = 2500;
 const project = `${config.adoBase}/${config.adoProject}`;
 const CHALLENGE = /^[\w-]{43}$/;
@@ -344,7 +346,23 @@ export function createApp(deps: Deps) {
     const to = Number(q.to);
     if (!q.path || !Number.isInteger(from) || !Number.isInteger(to)) throw bad('Choose a range of lines');
     c.header('Cache-Control', FOREVER);
-    return c.json(await fileLines(c.req.param('repo'), { path: q.path, sha: sha(q.sha), from, to }));
+    const cut = q.cut === 'long';
+    return c.json(await fileLines(c.req.param('repo'), { path: q.path, sha: sha(q.sha), from, to, cut }));
+  });
+  app.get('/api/repos/:repo/file', async (c) => {
+    const { commit, path } = c.req.query();
+    if (!path || path.includes('\0')) throw bad('Choose a file');
+    return c.json(await codeFile(c.req.param('repo'), sha(commit), path));
+  });
+  app.get('/api/repos/:repo/files', async (c) => {
+    const { commit, q = '' } = c.req.query();
+    return c.json(await findFiles(c.req.param('repo'), sha(commit), q));
+  });
+  app.get('/api/repos/:repo/search', async (c) => {
+    const { commit, q = '' } = c.req.query();
+    if (!q.trim() || /[\0\r\n]/.test(q) || q.length > LONGEST_SEARCH)
+      throw bad('Search for part of one line');
+    return c.json(await searchCode(c.req.param('repo'), sha(commit), q, c.req.raw.signal));
   });
 
   const runId = (value: string) => {

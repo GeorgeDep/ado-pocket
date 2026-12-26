@@ -128,6 +128,14 @@ export function buildFixture(root: string, repoId: string): Fixture {
   write('src/old-name.ts', numbered(30));
   write('src/removed.py', 'def gone():\n    return 1\n');
   write('docs/shot.png', Buffer.from(PIXEL, 'base64'));
+  write(
+    'lib/table.ts',
+    numbered(3000, (i) =>
+      i === 2500 ? 'export const total = value100 + value2499; // the longest table' : null,
+    ),
+  );
+  write('lib/table.min.js', `${'a();'.repeat(4000)}table(value100);${'b();'.repeat(4000)}\n`);
+  write('lib/table.bin', Buffer.from([0, 1, 2, 3]));
   const base = commit('Start');
 
   git('checkout', '-q', '-b', 'feature/values');

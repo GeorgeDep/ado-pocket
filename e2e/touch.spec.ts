@@ -110,3 +110,40 @@ test('applies a suggestion and says so when the branch has moved', async ({ app 
   await expect(page.locator('.thread.folded:visible')).toContainText('Resolved');
   expect((await app.writes()).filter((w) => w.path.endsWith('/pushes'))).toHaveLength(1);
 });
+
+test('selecting text offers a search, and tapping lines still picks them', async ({ app }) => {
+  const page = await app.open('/pr/101/changes/src/values.ts');
+  const here = page.locator('.screen[data-place="here"]');
+  const line = (n: number) => here.locator(`.ln[data-side="right"][data-at="${n}"]`);
+  const select = () =>
+    line(100)
+      .locator('.c')
+      .evaluate((el) => {
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        while (walk.nextNode()) {
+          const at = walk.currentNode.textContent?.indexOf('value100') ?? -1;
+          if (at >= 0)
+            window.getSelection()?.setBaseAndExtent(walk.currentNode, at, walk.currentNode, at + 8);
+        }
+      });
+  await expect(line(100)).toBeVisible();
+  await select();
+  await expect(here.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
+  await line(98).locator('.c').tap();
+  await expect(here.locator('.ln[data-selected]')).toHaveCount(0);
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
+  await line(98).locator('.c').tap();
+  await expect(here.getByText('Line 98')).toBeVisible();
+  await here
+    .getByRole('button', { name: 'Clear selection' })
+    .or(here.locator('.selection-bar .icon-button'))
+    .first()
+    .tap();
+
+  await select();
+  await here.getByRole('button', { name: 'Search', exact: true }).tap();
+  await expect(here.getByRole('searchbox')).toHaveValue('value100');
+  await expect(here.getByRole('link', { name: /2500/ })).toBeVisible();
+  await here.getByRole('button', { name: 'Back' }).tap();
+  await expect(line(100)).toBeInViewport();
+});

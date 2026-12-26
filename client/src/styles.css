@@ -695,6 +695,7 @@ svg {
   background: var(--bg);
 }
 .main {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -876,6 +877,7 @@ svg {
 
 .pr-row[aria-current],
 .file-row[aria-current],
+.found a[aria-current],
 .conversation-row[aria-current],
 .step-row[aria-current],
 .commits li[aria-current] {
@@ -1346,6 +1348,126 @@ button.failed-tests-more:hover {
   white-space: nowrap;
 }
 
+.code-pane {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+}
+.code-pane .diff-head {
+  padding-left: 4px;
+  gap: 4px;
+}
+.main[data-reading] > :not(.code-pane) {
+  visibility: hidden;
+}
+.code .diff {
+  --gutters: calc(var(--gutter) + 18px);
+}
+.code .g.new {
+  left: 0;
+}
+.text-search {
+  position: fixed;
+  z-index: 4;
+}
+.text-search .button {
+  background: var(--bg);
+  box-shadow: 0 4px 14px rgb(27 31 35 / 0.22);
+}
+.text-search .button:hover {
+  background: var(--selected);
+}
+
+.search-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.search-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 8px 6px 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--alt);
+}
+.search-head input::-webkit-search-cancel-button {
+  display: none;
+}
+.found section {
+  border-bottom: 1px solid var(--line);
+}
+.found ul {
+  border-bottom: 1px solid var(--line);
+}
+.found a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  color: inherit;
+  text-decoration: none;
+}
+.found a:hover:not([aria-current]) {
+  background: var(--hover);
+}
+.found-file {
+  height: 29px;
+}
+.found-file > svg {
+  flex: none;
+  color: var(--muted);
+}
+.found .file-name {
+  flex-shrink: 0;
+}
+.found-more {
+  height: 29px;
+  padding: 0 10px;
+}
+.found h3 {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 29px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--alt);
+  font-size: inherit;
+  font-weight: 500;
+}
+.found-line {
+  min-height: 24px;
+  font: 12px / 20px var(--mono);
+}
+.found-line > span {
+  flex: none;
+  min-width: 32px;
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.found-line code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.found-line .changed {
+  background: var(--pick);
+  color: var(--text);
+}
+.found-end {
+  padding: 14px;
+  color: var(--muted);
+  text-align: center;
+}
+
 .diff {
   --gutter: 46px;
   --gutters: calc(var(--gutter) * 2 + 18px);
@@ -1551,6 +1673,12 @@ button.failed-tests-more:hover {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   animation: rise 220ms var(--ease);
+}
+.selection-bar.text {
+  padding: 6px;
+}
+.selection-bar.text .button {
+  border-radius: 20px;
 }
 .selection-bar .icon-button {
   color: #fff;
@@ -2807,6 +2935,11 @@ select:focus-visible {
 }
 
 @media (hover: none) and (min-width: 761px) {
+  .found-file,
+  .found-more,
+  .found-line {
+    height: 40px;
+  }
   .button {
     min-height: 36px;
   }
@@ -2949,6 +3082,38 @@ select:focus-visible {
     background: none;
   }
   .file-row:active {
+    background: var(--selected);
+  }
+  .nav-bar .search {
+    margin-right: 8px;
+    background: var(--bg);
+  }
+  .found-file {
+    height: 58px;
+    border-bottom: 1px solid var(--line);
+  }
+  .found li:last-child > .found-file {
+    border-bottom: 0;
+  }
+  .found-more {
+    height: 44px;
+  }
+  .found h3 {
+    height: 40px;
+  }
+  .found h3 .file-path {
+    display: flex;
+  }
+  .found h3 .file-dir {
+    font-size: inherit;
+  }
+  .found-line {
+    min-height: 40px;
+  }
+  .found a:hover:not([aria-current]) {
+    background: none;
+  }
+  .found a:active {
     background: var(--selected);
   }
   .file-path {
