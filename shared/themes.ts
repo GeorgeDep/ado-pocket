@@ -103,11 +103,20 @@ function palette(seed: Seed, barFrom: string, dark: boolean): Palette {
   const { bg, alt } = seed;
   const edge = dark ? '#ffffff' : '#000000';
   const text = readable(seed.text, [bg, alt], edge, 7);
-  const add = mix(bg, seed.good, dark ? 0.18 : 0.14);
-  const del = mix(bg, seed.bad, dark ? 0.18 : 0.12);
+  const add = mix(bg, seed.good, 0.12);
+  const del = mix(bg, seed.bad, dark ? 0.14 : 0.1);
+  const addGutter = mix(bg, seed.good, 0.19);
+  const delGutter = mix(bg, seed.bad, dark ? 0.22 : 0.17);
+  const addWord = mix(bg, seed.good, dark ? 0.26 : 0.27);
+  const delWord = mix(bg, seed.bad, dark ? 0.32 : 0.24);
+  const pick = mix(bg, seed.warn, dark ? 0.2 : 0.26);
+  const gap = mix(bg, seed.accent, dark ? 0.14 : 0.08);
+  const gapGutter = mix(bg, seed.accent, dark ? 0.24 : 0.17);
   const selected = mix(bg, seed.text, dark ? 0.14 : 0.1);
-  const ink = (color: string, on = [bg, alt]) => readable(color, on, text, 4.5);
-  const code = (color: string) => readable(color, [bg, add, del], text, 4.5);
+  const hover = mix(bg, seed.text, 0.05);
+  const press = mix(alt, seed.text, 0.1);
+  const ink = (color: string, on = [bg, alt, hover, selected]) => readable(color, on, text, 4.5);
+  const code = (color: string) => readable(color, [bg, add, del, addWord, delWord, pick], text, 4.5);
   const fill = (color: string) => readable(color, ['#ffffff'], '#000000', 4.5);
   const inked = dark && contrast(seed.accent, alt) >= 4.5;
   const accent = inked ? seed.accent : fill(seed.accent);
@@ -124,13 +133,13 @@ function palette(seed: Seed, barFrom: string, dark: boolean): Palette {
     bg,
     alt,
     toolbar: alt,
-    press: mix(alt, seed.text, 0.1),
+    press,
     text,
-    muted: ink(seed.muted, [bg, alt, selected]),
-    faint: readable(mix(seed.muted, bg, 0.3), [bg, alt], text, 3),
+    muted: ink(seed.muted, [bg, alt, selected, press, gap, addGutter, delGutter, pick]),
+    faint: readable(mix(seed.muted, bg, 0.3), [bg, alt, selected], text, 3),
     line: seed.line,
     'field-line': mix(seed.line, seed.text, 0.16),
-    hover: mix(bg, seed.text, 0.05),
+    hover,
     selected,
     button: dark ? mix(bg, seed.text, 0.12) : alt,
     accent,
@@ -139,20 +148,20 @@ function palette(seed: Seed, barFrom: string, dark: boolean): Palette {
     'on-accent-muted': readable(mix(onAccent, accent, 0.16), [accent], onAccent, 4.5),
     danger,
     'danger-hover': mix(danger, '#000000', 0.14),
-    link: ink(seed.accent),
+    link: ink(seed.accent, [bg, alt, hover, selected, gap]),
     good: ink(seed.good),
-    bad: ink(seed.bad),
+    bad: ink(seed.bad, [bg, alt, hover, selected, del]),
     warn: ink(seed.warn),
     merged: ink(seed.merged),
     add,
-    'add-gutter': mix(bg, seed.good, dark ? 0.28 : 0.24),
-    'add-word': mix(bg, seed.good, dark ? 0.42 : 0.36),
+    'add-gutter': addGutter,
+    'add-word': addWord,
     del,
-    'del-gutter': mix(bg, seed.bad, dark ? 0.28 : 0.22),
-    'del-word': mix(bg, seed.bad, dark ? 0.44 : 0.34),
-    gap: mix(bg, seed.accent, dark ? 0.14 : 0.08),
-    'gap-gutter': mix(bg, seed.accent, dark ? 0.24 : 0.17),
-    pick: mix(bg, seed.warn, dark ? 0.28 : 0.26),
+    'del-gutter': delGutter,
+    'del-word': delWord,
+    gap,
+    'gap-gutter': gapGutter,
+    pick,
     void: alt,
     't-k': code(k),
     't-s': code(s),
@@ -188,7 +197,7 @@ const github: ColorTheme = {
     press: '#e7eaee',
     text: '#24292e',
     muted: '#57606a',
-    faint: '#8c959f',
+    faint: '#7c8590',
     line: '#e1e4e8',
     'field-line': '#c9d1d9',
     hover: '#f3f4f6',
@@ -197,25 +206,25 @@ const github: ColorTheme = {
     accent: '#0366d6',
     'accent-hover': '#0256b9',
     'on-accent': '#ffffff',
-    'on-accent-muted': '#dbe9ff',
+    'on-accent-muted': '#e1ecff',
     danger: '#cb2431',
     'danger-hover': '#b01f2b',
     link: '#0366d6',
-    good: '#1a7f37',
+    good: '#187833',
     bad: '#cb2431',
-    warn: '#9a6700',
+    warn: '#946200',
     merged: '#8250df',
     add: '#e6ffed',
     'add-gutter': '#cdffd8',
-    'add-word': '#acf2bd',
+    'add-word': '#b2f4c2',
     del: '#ffeef0',
     'del-gutter': '#ffdce0',
-    'del-word': '#fdb8c0',
+    'del-word': '#ffced4',
     gap: '#f1f8ff',
     'gap-gutter': '#dbedff',
     pick: '#fff5b1',
     void: '#f6f8fa',
-    't-k': '#cf222e',
+    't-k': '#ba1e2a',
     't-s': '#0a3069',
     't-c': '#0550ae',
     't-f': '#6f42c1',
@@ -246,7 +255,7 @@ const github: ColorTheme = {
     accent: '#0366d6',
     'accent-hover': '#0256b9',
     'on-accent': '#ffffff',
-    'on-accent-muted': '#dbe9ff',
+    'on-accent-muted': '#e1ecff',
     danger: '#cb2431',
     'danger-hover': '#b01f2b',
     link: '#79b8ff',
@@ -254,23 +263,23 @@ const github: ColorTheme = {
     bad: '#ff7b81',
     warn: '#e3b341',
     merged: '#b392f0',
-    add: '#213d2e',
-    'add-gutter': '#245236',
-    'add-word': '#2e7344',
-    del: '#43282d',
+    add: '#1f3a2b',
+    'add-gutter': '#214631',
+    'add-word': '#22543a',
+    del: '#40272c',
     'del-gutter': '#5b2d33',
-    'del-word': '#8a3940',
+    'del-word': '#6b3037',
     gap: '#243447',
     'gap-gutter': '#26405c',
-    pick: '#4d4524',
+    pick: '#443d23',
     void: '#1f2428',
-    't-k': '#ff8d85',
+    't-k': '#ffa29b',
     't-s': '#a5d6ff',
     't-c': '#79c0ff',
-    't-f': '#d2a8ff',
+    't-f': '#d3aaff',
     't-v': '#ffa657',
     't-t': '#7ee787',
-    't-m': '#a3abb4',
+    't-m': '#b4bcc4',
     't-e': '#ffa198',
   },
 };

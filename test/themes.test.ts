@@ -1,24 +1,27 @@
 import { expect, test } from 'bun:test';
-import { contrast, TOKENS, themes } from '../shared/themes';
+import { contrast, type Palette, TOKENS, type Token, themes } from '../shared/themes';
 
-const pairs = [
-  ['text', 'bg'],
-  ['text', 'alt'],
-  ['muted', 'bg'],
-  ['muted', 'alt'],
-  ['muted', 'selected'],
-  ['link', 'bg'],
-  ['good', 'bg'],
-  ['bad', 'bg'],
-  ['warn', 'bg'],
-  ['on-accent', 'accent'],
-  ['on-accent-muted', 'accent'],
-  ['bar-text', 'bar'],
-  ['bar-muted', 'bar'],
-  ['t-m', 'add'],
-  ['t-m', 'del'],
-  ['t-k', 'add'],
-  ['t-s', 'del'],
+function expectContrast(palette: Palette, ink: Token, on: Token, least: number) {
+  const ratio = contrast(palette[ink], palette[on]);
+  if (ratio < least) throw new Error(`${ink} on ${on} is ${ratio.toFixed(3)}`);
+}
+
+const paper = ['bg', 'alt', 'hover', 'selected'] as const;
+const code = ['bg', 'add', 'del', 'add-word', 'del-word', 'pick'] as const;
+
+const readable = [
+  ['text', [...paper, 'press', 'gap', 'button', 'toolbar', ...code]],
+  ['muted', [...paper, 'press', 'gap', 'add-gutter', 'del-gutter', 'pick', 'button', 'toolbar']],
+  ['link', [...paper, 'gap']],
+  ['good', paper],
+  ['bad', [...paper, 'del']],
+  ['warn', ['bg', 'alt', 'hover']],
+  ['merged', ['bg', 'alt', 'hover']],
+  ['on-accent', ['accent', 'accent-hover']],
+  ['on-accent-muted', ['accent']],
+  ['bar-text', ['bar', 'bar-hover', 'bar-pick']],
+  ['bar-muted', ['bar', 'bar-hover']],
+  ...(['t-k', 't-s', 't-c', 't-f', 't-v', 't-t', 't-m', 't-e'] as const).map((ink) => [ink, code] as const),
 ] as const;
 
 for (const { name, light, dark } of themes) {
@@ -27,9 +30,9 @@ for (const { name, light, dark } of themes) {
     ['dark', dark],
   ] as const)(`${name} %s is complete and readable`, (_, palette) => {
     for (const token of TOKENS) expect(palette[token]).toMatch(/^#[0-9a-f]{6}$/);
-    for (const [ink, on] of pairs) {
-      const ratio = contrast(palette[ink], palette[on]);
-      if (ratio < 4.4) throw new Error(`${ink} on ${on} is ${ratio.toFixed(2)}`);
+    for (const [ink, under] of readable) {
+      for (const on of under) expectContrast(palette, ink, on, 4.5);
     }
+    for (const on of paper) expectContrast(palette, 'faint', on, 3);
   });
 }
