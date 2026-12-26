@@ -1,0 +1,291 @@
+namespace pocket
+
+priv const PAGE: u64 = 200
+priv const FILES_FIRST: u64 = 5
+priv const SHORTEST: u64 = 2
+priv const FOUND_NUMBER: f32 = 46.0
+
+pub fn Reading.key(r: Reading) -> str { "${r.commit}:${r.path}" }
+
+pub fn State.reading(s: State) -> bool { s.section is .prs && match s.pr { .Some(p) => p.reading is .Some(_), .None => false } }
+pub fn State.searching(s: State) -> bool { s.section is .prs && match s.pr { .Some(p) => p.searching, .None => false } }
+
+pub fn read_code(mut s: State, to: Reading) {
+    edit(mut s.pr, { mut p => p.reading = .Some(to.clone()) })
+    s.swipe = .None
+    s.over = .None
+    s.wheel.drag = .None
+    s.reads += 1
+    s.load_code()
+}
+
+pub fn stop_reading(mut s: State) {
+    edit(mut s.pr, { mut p => p.reading = .None })
+    s.swipe = .None
+    s.wheel.drag = .None
+}
+
+pub fn State.load_code(mut s: State) {
+    let .Some(p) = s.pr else { return }
+    let .Some(d) = p.detail.value else { return }
+    let .Some(r) = p.reading else { return }
+    let key = r.key()
+    if p.code.get_view_str(key) is .Some(had) { if had.file.why.is_empty() { return } }
+    let path = "/api/repos/${d.repo.id}/file?commit=${r.commit}&path=${encode(r.path)}"
+    if s.net.asking(path) { return }
+    let id = p.id
+    s.net.ask(.CodeFile { pr: id, key }, "GET", path)
+}
+
+pub fn State.load_page(mut s: State, page: u64) {
+    let .Some(p) = s.pr else { return }
+    let .Some(d) = p.detail.value else { return }
+    let .Some(r) = p.reading else { return }
+    let key = r.key()
+    let .Some(open) = p.code.get_view_str(key) else { return }
+    let .Some(file) = open.file.value else { return }
+    if open.pages.contains(page) || page * PAGE >= file.total { return }
+    let (from, to) = (page * PAGE + 1, std.num.min((page + 1) * PAGE, file.total))
+    let path = "/api/repos/${d.repo.id}/lines?path=${encode(r.path)}&sha=${file.sha}&from=$from&to=$to&cut=long"
+    if s.net.asking(path) { return }
+    let id = p.id
+    s.net.ask(.CodePage { pr: id, key, page }, "GET", path)
+}
+
+pub fn retry_code(mut s: State) {
+    edit(mut s.pr, { mut p =>
+        if p.reading is .Some(r) {
+            let key = r.key()
+            let failed = match p.code.get_view_str(key) { .Some(open) => !open.file.why.is_empty() || open.missed, .None => false }
+            if failed { let _ = p.code.remove(key) }
+        }
+    })
+    s.load_code()
+    let again = match s.pr { .Some(p) => p.searching && !p.found.why().is_empty(), .None => false }
+    if again { find(mut s, s.text("find")) }
+}
+
+pub fn Found.why(f: Found) -> str { if f.files.why.is_empty() { f.code.why.clone() } else { f.files.why.clone() } }
+
+pub fn open_search(mut s: State, text: str) {
+    if s.pr is .None { return }
+    edit(mut s.pr, { mut p => p.searching = true })
+    s.swipe = .None
+    if !text.is_empty() { s.texts.insert("find", text.clone()); find(mut s, text) }
+    s.orders.push(.Focus { area: "field:find" })
+}
+
+pub fn stop_search(mut s: State) {
+    s.finding = false
+    s.texts.insert("find", "")
+    s.net.quit({ ask => ask is .FindFiles { .. } | .FindCode { .. } })
+    edit(mut s.pr, { mut p => p.searching = false; p.found = Found {} })
+}
+
+pub fn find(mut s: State, text: str) {
+    s.net.quit({ ask => ask is .FindFiles { .. } | .FindCode { .. } })
+    if text.trim().is_empty() { edit(mut s.pr, { mut p => p.found = Found {} }); return }
+    let .Some(p) = s.pr else { return }
+    let .Some(d) = p.detail.value else { return }
+    let (id, at) = (p.id, "/api/repos/${d.repo.id}")
+    let query = "commit=${d.headSha}&q=${encode(text)}"
+    let short = text.trim().len() < SHORTEST
+    edit(mut s.pr, { mut p =>
+        p.found.text = text.clone()
+        p.found.files.why = ""
+        p.found.code.why = ""
+        if short { p.found.code = unloaded<FoundCode>(); p.found.code_for = text.clone() }
+    })
+    s.net.ask(.FindFiles { pr: id, text: text.clone() }, "GET", "$at/files?$query")
+    if !short { s.net.ask(.FindCode { pr: id, text: text.clone() }, "GET", "$at/search?$query") }
+}
+
+pub fn first_found(mut s: State) {
+    let .Some(p) = s.pr else { return }
+    let .Some(d) = p.detail.value else { return }
+    let f = p.found.clone()
+    if f.text.is_empty() || f.text != s.text("find") || f.files_for != f.text || f.code_for != f.text { return }
+    let commit = d.headSha.clone()
+    if f.files.value is .Some(x) { if !x.paths.is_empty() { read_code(mut s, Reading { path: x.paths[0].clone(), commit }); return } }
+    if f.code.value is .Some(x) { if !x.files.is_empty() { read_code(mut s, Reading { path: x.files[0].path.clone(), commit, line: .Some(x.files[0].lines[0].n) }) } }
+}
+
+pub struct CodeLook {
+    priv key: str = ""
+    priv made: str = ""
+    priv reel: Reel
+    priv x: f32 = 0.0
+    priv followed: f32 = 0.0
+    priv reads: u64 = 0
+    priv aimed: f32 = 0.0
+}
+pub fn CodeLook.new() -> CodeLook { CodeLook { reel: Reel.new() } }
+
+priv fn read_line(open: OpenCode, i: u64) -> DiffLine {
+    let tokens: Vec<Token> = []
+    if open.pages.get_view(i / PAGE) is .Some(page) { if i % PAGE < page.len() { tokens = page[i % PAGE].clone() } }
+    DiffLine { t: " ", n: .Some(i + 1), s: tokens }
+}
+
+priv fn lay_code(mut look: Look, open: OpenCode, total: u64, across: Across) needs { Mac } {
+    let heights: Vec<f32> = []
+    for i in 0..total { heights.push(if across.wrap && open.pages.contains(i / PAGE) { line_tall(mut look, read_line(open, i), across) } else { DIFF_LINE }) }
+    heights.push(40.0)
+    look.code.reel.fill(heights)
+}
+
+pub fn draw_code(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrDetail, r: Reading, wide: f32) needs { Mac } {
+    let q = look.p
+    look.diff.rest(s.wheel)
+    v.row("code-head", ui.Box { w: .Fill, h: .Fixed(34.0), gap: 4.0, align: .Center, pad: inset(5.0, 0.0, 14.0, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v =>
+        icon_button(look, mut v, "back", "chevron-left", "Back", .StopReading, 26.0)
+        path_line(mut look, mut v, r.path, wide - 60.0)
+    }
+    rule(look, mut v, "code-head-line")
+    let key = r.key()
+    let .Some(open) = p.code.get_view_str(key) else { bones(look, mut v, "bones", 16); return }
+    let .Some(file) = open.file.value else { if open.file.why.is_empty() { bones(look, mut v, "bones", 16) } else { failure(look, mut v, "why", open.file.why) }; return }
+    if file.kind == "image" { v.scroll("image", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(20.0) }) { mut v => picture(mut look, mut v, 0, "", blob_path(d, file.sha, r.path), wide - 40.0) }; return }
+    if file.kind == "binary" { empty(look, mut v, "binary", "Binary file"); return }
+    if file.kind == "submodule" { empty(look, mut v, "submodule", "Submodule at ${file.sha[0..std.num.min(file.sha.len(), 7)]}"); return }
+    if file.kind != "text" { empty(look, mut v, "large", "This file is too large to show"); return }
+    if file.total == 0 { empty(look, mut v, "nothing", "Empty file"); return }
+
+    let digit = look.widths.of("0", mono(CODE))
+    let across = Across { wide, split: false, wrap: s.prefs.wrap, gutter: std.num.max(GUTTER, "${file.total}".len().to_f32() * digit + 16.0) }
+    let tall = v.height() - s.diff_top()
+    let made = "$key ${file.sha} $wide ${across.wrap} ${open.pages.len()}"
+    let aims = look.code.key != key || look.code.reads != s.reads
+    if look.code.made != made {
+        let top = look.code.reel.at(0.0)
+        let into = look.code.reel.y - look.code.reel.top(top)
+        lay_code(mut look, open, file.total, across)
+        look.code.made = made.clone()
+        if !aims && s.wheel.y == look.code.aimed { aim(mut look.code.reel, r, tall) } else if !aims { look.code.reel.go(look.code.reel.top(top) + into) }
+    }
+    if aims {
+        look.code.key = key.clone()
+        look.code.reads = s.reads
+        look.code.reel.follow(s.wheel, tall)
+        look.code.aimed = s.wheel.y
+        look.code.followed = s.wheel.x
+        look.code.x = 0.0
+        aim(mut look.code.reel, r, tall)
+    }
+    look.code.reel.follow(s.wheel, tall)
+    let most = if across.wrap { 0.0 } else { std.num.max(file.longest.to_f32() * digit - across.room() + 20.0, 0.0) }
+    look.code.x = std.num.clamp(look.code.x + s.wheel.x - look.code.followed, 0.0, most)
+    look.code.followed = s.wheel.x
+    let (first, last) = (look.code.reel.at(0.0) / PAGE, look.code.reel.at(tall) / PAGE)
+    for page in first..last + 1 { if !open.pages.contains(page) { look.pages.push(page) } }
+    if s.swipe is .Some(w) { if w.on == key && w.row < file.total { look.marked = mark_of(mut look, w, read_line(open, w.row), across, 0.0, look.code.reel.top(w.row) - look.code.reel.y, look.code.x, tall) } }
+
+    let mine = std.mem.replace(mut look.code, CodeLook.new())
+    v.stack("code", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        mine.reel.draw(q.faint, mut v, "rows", { mut v, i => if i < file.total { half(mut look, mut v, "line", read_line(open, i), r.line == .Some(i + 1), "${i + 1}", .None, across, mine.x, false, look.spans(i, 0)) } })
+        offer_search(look, mut v)
+    }
+    let marked = look.marked.clone()
+    v.on_input { move e => match e.kind {
+        .Wheel { dx, dy, .. } => .Send(.Wheel { dx, dy })
+        .Down { button: .Left, clicks } => {
+            if marked is .Some(m) { if m.holds(e.x, e.y) { return .Pass } }
+            if e.y < 0.0 || e.y + mine.reel.y >= mine.reel.tall() || e.x <= across.gutters() || e.x > wide - 12.0 { return .Pass }
+            let row = mine.reel.at(e.y)
+            .Send(.Swipe { to: .Some(swipe_from(key, row, 0, e.x - across.gutters() - CODE_LEFT + mine.x, e.y + mine.reel.y - mine.reel.top(row), clicks == 2)) })
+        }
+        .Move => match s.swipe { .Some(w) => if w.held { .Send(.Swipe { to: .Some(w.reach(e.x - across.gutters() - CODE_LEFT + mine.x, e.y + mine.reel.y - mine.reel.top(w.row))) }) } else { .Pass }, .None => .Pass }
+        .Up { .. } | .Cancel => match s.swipe { .Some(w) => if w.held { .Send(.Swipe { to: w.ended() }) } else { .Pass }, .None => .Pass }
+        _ => .Pass
+    } }
+    look.code = move mine
+}
+
+priv fn aim(mut reel: Reel, r: Reading, tall: f32) {
+    match r.line {
+        .Some(n) => { let y = reel.top(std.num.max(n, 1) - 1); reel.go(y - tall / 3.0) }
+        .None => { let y = reel.top(std.num.max(r.top, 1) - 1); reel.go(y) }
+    }
+}
+
+pub fn draw_search(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrDetail, wide: f32) needs { Mac } {
+    let q = look.p
+    v.row("find-head", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 4.0, align: .Center, pad: inset(10.0, 0.0, 6.0, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v =>
+        v.stack("find", ui.Box { w: .Fill, h: .Fixed(28.0) }) { mut v =>
+            look.spots.insert("field:find", v.scope_id().child("field"))
+            v.field("field", "Files and code", s.text("find"), ui.FieldSpec { h: .Fixed(28.0), style: v.style(field_style(look, true)) }) { move text => .Type { name: "find", text: move text } }
+            v.on_input { move e => match e.kind { .Focus => .Send(.Finding { on: true }), .Blur => .Send(.Finding { on: false }), .Key { key: .Enter, .. } => .Send(.FirstFound), _ => .Pass } }
+            v.row("icon", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: inset(8.0, 0.0, 0.0, 0.0) }) { mut v => symbol(mut v, "glass", "search", 12.0, q.muted) }
+        }
+        icon_button(look, mut v, "close", "x", "Close search", .StopSearch, 26.0)
+    }
+    rule(look, mut v, "find-head-line")
+    let f = p.found
+    if f.text.is_empty() || s.text("find").trim().is_empty() { return }
+    if !f.why().is_empty() { failure(look, mut v, "why", f.why()); return }
+    let .Some(files) = f.files.value else { bones(look, mut v, "bones", 10); return }
+    let groups: Vec<FoundIn> = []
+    let more = false
+    if f.code.value is .Some(x) { groups = x.files.clone(); more = x.more } else if f.code_for != f.text { bones(look, mut v, "bones", 10); return }
+    if files.paths.is_empty() && groups.is_empty() { empty(look, mut v, "none", "Nothing found"); return }
+    let all = f.all || groups.is_empty()
+    let shown = if all { files.paths.len() } else { std.num.min(files.paths.len(), FILES_FIRST) }
+    v.scroll("found${p.id}:${f.text}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        for i in 0..shown { found_file(mut look, mut v, p, d, files.paths[i], i, wide) }
+        if shown < files.paths.len() {
+            v.row("all", ui.Box { w: .Fill, h: .Fixed(29.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(row_style(look, false)) }) { mut v =>
+                v.on_click(.AllFound)
+                say(mut v, "label", "All ${files.paths.len()}${if files.more { "+" } else { "" }} files", regular(BODY), q.link)
+            }
+            v.describe(0u8, "All files")
+        }
+        if shown > 0 { rule(look, mut v, "files-line") }
+        for g in 0..groups.len() {
+            v.col("group$g", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                v.row("head", ui.Box { w: .Fill, h: .Fixed(29.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v =>
+                    path_line(mut look, mut v, groups[g].path, wide - 74.0, false)
+                    badge(look, mut v, "n", "${groups[g].lines.len()}${if groups[g].more { "+" } else { "" }}")
+                }
+                rule(look, mut v, "head-line")
+                for i in 0..groups[g].lines.len() { found_line(mut look, mut v, p, d, groups[g].path, groups[g].lines[i], i, wide) }
+                rule(look, mut v, "end-line")
+            }
+        }
+        if more { empty(look, mut v, "more", "There are more matches") }
+    }
+}
+
+priv fn PrView.reads(p: PrView, commit: str, path: str, line: Option<u64>) -> bool { match p.reading { .Some(r) => r.path == path && r.commit == commit && r.line == line, .None => false } }
+
+priv fn found_file(mut look: Look, mut v: ui.View<Msg>, p: PrView, d: PrDetail, path: str, i: u64, wide: f32) needs { Mac } {
+    let on = p.reads(d.headSha, path, .None)
+    let ink = look.inks(on)
+    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(29.0), gap: 7.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(row_style(look, on)) }) { mut v =>
+        v.on_click(.Read { to: Reading { path: path.clone(), commit: d.headSha.clone() } })
+        symbol(mut v, "icon", "file", 14.0, ink.muted)
+        path_line(mut look, mut v, path, wide - 50.0, false, on)
+    }
+    v.describe(if on { ui.SELECTED } else { 0u8 }, path)
+}
+
+priv fn found_line(mut look: Look, mut v: ui.View<Msg>, p: PrView, d: PrDetail, path: str, l: FoundLine, i: u64, wide: f32) needs { Mac } {
+    let q = look.p
+    let on = p.reads(d.headSha, path, .Some(l.n))
+    let ink = look.inks(on)
+    let said = ""
+    for t in l.s { said.push(t.text) }
+    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center, style: v.style(row_style(look, on)) }) { mut v =>
+        v.on_click(.Read { to: Reading { path: path.clone(), commit: d.headSha.clone(), line: .Some(l.n) } })
+        v.text_box("n", "${l.n}", .Fixed(FOUND_NUMBER), .Fixed(16.0), v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_MONO, .Right), color: .Some(ink.muted), pad: inset(0.0, 0.0, 10.0, 0.0), skip_text_measure: true }))
+        let room = wide - FOUND_NUMBER - 12.0
+        for k in 0..l.s.len() {
+            if room < 8.0 { break }
+            let text = look.widths.cut(untab(l.s[k].text, 0), mono(CODE), room)
+            let w = look.widths.of(text, mono(CODE))
+            room -= w
+            let bg = if l.s[k].changed { q.pick } else { clear() }
+            v.row_at("part", k, ui.Box { w: .Fixed(w), h: .Fixed(18.0), align: .Center, style: v.style(ui.Style { bg: .Some(bg), radius: 2.0, inherit_hover: true }) }) { mut v => v.text_box("t", text, .Fixed(w), .Fixed(line_of(mono(CODE))), v.style(ui.Style { font: mono(CODE), color: .Some(if l.s[k].changed { q.text } else { ink.text }), skip_text_measure: true })) }
+        }
+    }
+    v.describe(if on { ui.SELECTED } else { 0u8 }, "Line ${l.n}: ${said.trim()}")
+}

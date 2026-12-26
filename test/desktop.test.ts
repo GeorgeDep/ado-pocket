@@ -5,8 +5,11 @@ import type {
   AzureOrganization,
   BrowserSignIn,
   ChangedFile,
+  CodeFile,
   DesktopState,
   FileDiff,
+  FoundCode,
+  FoundFiles,
   PhoneAccess,
   PrDetail,
   PrSummary,
@@ -85,6 +88,17 @@ test('someone new signs in with Microsoft, picks a project and reviews, with no 
     `/repos/${pr.repo.id}/diff?base=${pr.baseSha}&head=${pr.headSha}&path=${values.path}&oldSha=${values.oldSha}&newSha=${values.newSha}`,
   );
   expect(diff).toMatchObject({ kind: 'text', newTotal: 200 });
+
+  const code = `/repos/${pr.repo.id}`;
+  const matches = await app.ok<FoundCode>(
+    'GET',
+    `${code}/search?commit=${pr.headSha}&q=${encodeURIComponent('= "ONE h')}`,
+  );
+  expect(matches.files.map((f) => [f.path, f.lines.map((l) => l.n)])).toEqual([['src/values.ts', [100]]]);
+  const typed = await app.ok<FoundFiles>('GET', `${code}/files?commit=${pr.headSha}&q=table.ts`);
+  expect(typed.paths).toEqual(['lib/table.ts']);
+  const whole = await app.ok<CodeFile>('GET', `${code}/file?commit=${pr.headSha}&path=lib/table.ts`);
+  expect(whole).toMatchObject({ kind: 'text', total: 3000 });
 });
 
 test('an access token works in place of a Microsoft sign-in, and a wrong one says so', async () => {

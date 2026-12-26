@@ -131,6 +131,8 @@ fn cookie(s: State) -> str { if s.token.is_empty() { "" } else { "ado_pocket=${s
 priv fn carry_out(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look: Look, mut g: Rig) needs { ui.WindowHost, Mac, std.sys.Fs, ui.desktop.Host, ui.desktop.CredentialHost } {
     for url in look.wanted { if url.starts_with(QR) { keep_code(mut r, mut look, url) } else if !look.shots.contains_str(url) && !s.net.asking(url) { s.net.ask(.Picture { url: url.clone() }, "GET", url) } }
     look.wanted = []
+    for page in look.pages { s.load_page(page) }
+    look.pages = []
     let later = std.mem.replace(mut s.later, [])
     for w in later { if look.spots.lookup_str(w.0) is .Some(id) { post(mut r, mut s, .FocusAt { id }) } else if w.1 > 0 { s.later.push((w.0.clone(), w.1 - 1)) } }
     if !s.later.is_empty() { r.wake_now(); r.invalidate(ui.app.MAIN) }

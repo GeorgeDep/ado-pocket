@@ -27,6 +27,7 @@ pub fn draw_files(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) need
         if p.detail.why.is_empty() { bones(look, mut v, "bones", 10) } else { failure(look, mut v, "why", p.detail.why) }
         return
     }
+    if p.searching { draw_search(mut look, mut v, s, p, d, wide); return }
     let files: u64 = match p.files.value { .Some(set) => set.files.len(), .None => 0 }
     tabs(look, mut v, "side-tabs", ("Changes", files, .Side { to: .changes }), ("Commits", d.commits.len(), .Side { to: .commits }), p.tab is .commits)
     conversation_row(look, mut v, p, d)
@@ -64,7 +65,7 @@ priv fn file_rows(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: P
         let compares = d.updates.len() > 1 || !p.compare.commit.is_empty()
         let lines = Lines { additions: set.files.fold(0u64, { n, f => n + f.additions }), deletions: set.files.fold(0u64, { n, f => n + f.deletions }) }
         let said = plural(set.files.len(), "file")
-        let room = wide - 90.0 - look.lines_wide(lines, 5.0)
+        let room = wide - 118.0 - look.lines_wide(lines, 5.0)
         let beside = room - look.widths.of(said, regular(BODY))
         let named = !compares || beside >= std.num.min(look.widths.of(label, regular(BODY)), 110.0)
         if named { say(mut v, "n", said, regular(BODY), q.text) }
@@ -77,6 +78,7 @@ priv fn file_rows(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: P
             }
             opens(mut v, "Compare", .Compare)
         }
+        icon_button(look, mut v, "find", "search", "Search files and code", .SearchCode { text: "" }, 26.0)
     }
     rule(look, mut v, "files-head-line")
     v.scroll("files${p.id}", ui.Box { w: .Fill, h: .Fill }) { mut v => for i in 0..set.files.len() { file_row(mut look, mut v, p, d, set.files[i], i, wide) } }
@@ -170,6 +172,7 @@ pub fn draw_pr(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs {
         if p.detail.why.is_empty() { bones(look, mut v, "bones", 12) } else { failure(look, mut v, "why", p.detail.why) }
         return
     }
+    if p.reading is .Some(r) { draw_code(mut look, mut v, s, p, d, r, wide); return }
     if p.file_at() is .Some(at) { if p.files.value is .Some(set) { draw_diff(mut look, mut v, s, p, d, set, at, wide); return } }
     let two = wide >= 900.0
     let main = if two { std.num.min(wide - 56.0 - SIDE - 36.0, 860.0) } else { std.num.min(wide - 48.0, 760.0) }

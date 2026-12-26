@@ -27,11 +27,13 @@ pub fn sheet_key(sheet: Sheet) -> str { match sheet { .People { .. } => "people"
 pub fn update(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) {
     if m is .FocusAt { id } { c.focus(id); return }
     let (toasts, searches) = (s.toasts.len(), s.searches)
+    let wanted: Option<str> = if m is .Type { name, text } { if name == "find" { .Some(text.clone()) } else { .None } } else { .None }
     handle(mut s, move m)
     if s.searches > searches && s.is_searching() {
         c.after(std.time.millis(150), .Settled { search: s.searches })
         c.after(std.time.millis(400), .Overdue { search: s.searches })
     }
+    if wanted is .Some(text) { c.after(std.time.millis(200), .FindNow { text: text.clone() }) }
     if s.toasts.len() > toasts { c.after(std.time.seconds(5), .Later) }
 }
 
@@ -77,20 +79,21 @@ pub fn handle(mut s: State, move m: Msg) {
         .Settled { search } => if search == s.searches { s.load_found() }
         .Overdue { search } => if search == s.searches { s.overdue = true }
         .Disconnect { id } => s.net.ask(.Phone, "DELETE", "/api/desktop/phone/devices/${encode(id)}")
-        .Refresh => if s.phase is .In { s.net.ask(.Silent, "POST", "/api/refresh", .Json { text: "{}" }); s.load_everything() }
+        .Refresh => if s.phase is .In { s.net.ask(.Silent, "POST", "/api/refresh", .Json { text: "{}" }); s.load_everything(); retry_code(mut s) }
 
-        .Section { to } => { s.section = to; s.filtering = false }
+        .Section { to } => { s.section = to; s.filtering = false; s.finding = false; s.swipe = .None }
         .Status { to } => { s.status = to; s.load_prs(to) }
         .More => more(mut s)
         .OpenPr { id } => open_pr(mut s, id)
-        .OpenFile { path } => open_file(mut s, path, .Top)
-        .Conversation => { edit(mut s.pr, { mut p => p.file = .None; p.pick = .None }); s.leap(.Top); s.load_snippets() }
+        .OpenFile { path } => { let covered = s.reading() && match s.pr { .Some(p) => p.file == .Some(path.clone()), .None => false }; if covered { stop_reading(mut s) } else { open_file(mut s, path, .Top) } }
+        .Conversation => { stop_reading(mut s); edit(mut s.pr, { mut p => p.file = .None; p.pick = .None }); s.leap(.Top); s.load_snippets() }
         .Side { to } => {
             let back = false
             edit(mut s.pr, { mut p => p.tab = to; if to is .changes && !p.compare.commit.is_empty() { p.compare = Compare {}; back = true } })
             if back { s.load_files() }
         }
         .Compare { to } => {
+            stop_reading(mut s)
             edit(mut s.pr, { mut p => p.compare = to.clone(); p.pick = .None; if p.file is .None { p.file = .Some("") } })
             s.load_files()
         }
@@ -105,6 +108,7 @@ pub fn handle(mut s: State, move m: Msg) {
         .Summary => edit(mut s.run, { mut r => r.step = .None; r.failed = .None })
         .Step { down } => step(mut s, down)
         .ToggleViewed => {
+            if s.reading() { return }
             let .Some(p) = s.pr else { return }
             let .Some(at) = p.file_at() else { return }
             let .Some(set) = p.files.value else { return }
@@ -163,6 +167,7 @@ pub fn handle(mut s: State, move m: Msg) {
         .FoldThread { id, open } => edit(mut s.pr, { mut p => p.folds.insert(id, open); p.marks += 1 })
         .Pick { pick } => {
             s.over = .None
+            s.swipe = .None
             let writes = pick is .Some(Pick { writing: true, .. })
             let id: u64 = 0
             edit(mut s.pr, { mut p => p.pick = pick.clone(); id = p.id })
@@ -172,6 +177,15 @@ pub fn handle(mut s: State, move m: Msg) {
         .Expand { from, to, shift } => expand(mut s, from, to, shift)
         .Accept => { let key = s.shown_diff(); edit(mut s.pr, { mut p => p.diffs.modify(key, { mut d => d.accepted = true }); p.marks += 1 }) }
         .CopyLines => copy_lines(mut s)
+        .Swipe { to } => s.swipe = to.clone()
+        .Read { to } => read_code(mut s, to)
+        .StopReading => stop_reading(mut s)
+        .SearchCode { text } => open_search(mut s, text)
+        .FindNow { text } => if s.searching() && s.text("find") == text { find(mut s, text) }
+        .FirstFound => first_found(mut s)
+        .AllFound => edit(mut s.pr, { mut p => p.found.all = true })
+        .StopSearch => stop_search(mut s)
+        .Finding { on } => s.finding = on
         .Do { order } => if order is .Browse { url } { s.browse(url) } else { s.orders.push(order.clone()) }
         .InstallUpdate => match s.upgrade {
             .Ready { version, url } | .Failed { version, url, .. } => { s.orders.push(.Install { url: url.clone(), version: version.clone() }); s.upgrade = .Installing { version: version.clone() } }
@@ -332,12 +346,15 @@ pub fn open_pr(mut s: State, id: u64) {
     s.section = .prs
     if s.pr is .Some(p) { if p.id == id { s.load_pr(id); return } }
     match move std.mem.replace(mut s.pr, .None) {
-        .Some(was) => { s.kept.push(move was); if s.kept.len() > KEPT { let _ = s.kept.try_remove(0) } }
+        .Some(was) => { let left = move was; left.reading = .None; left.searching = false; left.found = Found {}; s.kept.push(move left); if s.kept.len() > KEPT { let _ = s.kept.try_remove(0) } }
         .None => {}
     }
     let at = s.kept.find_index({ p => p.id == id })
     let view: Option<PrView> = match at { .Some(i) => s.kept.try_remove(i), .None => .None }
     s.pr = .Some(view ?? PrView { id })
+    s.swipe = .None
+    s.finding = false
+    s.texts.insert("find", "")
     s.leap(.Top)
     s.load_pr(id)
     s.net.ask(.Silent, "POST", "/api/prs/$id/seen", .Json { text: "{}" })
@@ -345,6 +362,7 @@ pub fn open_pr(mut s: State, id: u64) {
 }
 
 pub fn open_file(mut s: State, path: str, jump: Jump) {
+    stop_reading(mut s)
     edit(mut s.pr, { mut p => p.file = .Some(path.clone()); p.pick = .None })
     s.leap(jump)
     load_shown(mut s)
@@ -364,7 +382,7 @@ pub fn load_shown(mut s: State) {
 }
 
 priv fn step(mut s: State, down: bool) {
-    if !(s.section is .prs) || !s.sheets.is_empty() || s.menu is .Some(_) { return }
+    if !(s.section is .prs) || !s.sheets.is_empty() || s.menu is .Some(_) || s.reading() { return }
     let .Some(p) = s.pr else { return }
     let .Some(set) = p.files.value else { return }
     if set.files.is_empty() { return }
@@ -494,6 +512,9 @@ priv fn escape(mut s: State) {
     if s.menu is .Some(_) { s.menu = .None; return }
     if !s.sheets.is_empty() { let _ = s.sheets.try_pop(); return }
     if s.filtering { let name = if s.section is .prs { "prs" } else { "runs" }; s.texts.insert(name, ""); s.search_anew(); return }
+    if s.finding { stop_search(mut s); return }
+    if s.swipe is .Some(_) { s.swipe = .None; return }
+    if s.reading() { stop_reading(mut s); return }
     let area = s.typing()
     if !area.is_empty() && !area.starts_with("new:") {
         if s.writes(area) && s.area(area).trim().is_empty() { s.unwrite(area) }
@@ -501,6 +522,7 @@ priv fn escape(mut s: State) {
     }
     let id: u64 = 0
     edit(mut s.pr, { mut p => if p.pick is .Some(_) { id = p.id; p.pick = .None; p.marks += 1 } })
+    if id == 0 && s.searching() { stop_search(mut s) }
     if id > 0 && s.area("new:$id").trim().is_empty() { let _ = s.areas.remove("new:$id") }
 }
 

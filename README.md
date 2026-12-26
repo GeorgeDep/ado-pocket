@@ -18,6 +18,7 @@ Download it for the Mac, sign in with Microsoft, and scan a code to have it on y
 - Pull requests in three groups: to review, mine and other.
 - One field that finds any pull request of the project by number, title, author, branch, repository or address.
 - Diffs with comments, replies, votes and viewed files.
+- The rest of the repository while you review: open a whole file, or search files and code.
 - Suggested changes as a small diff, applied to the branch with one button.
 - Full-screen images, one at a time or several next to each other with one zoom for all of them.
 - Merge, auto-complete, abandon, revert, cherry-pick, and skip a policy.

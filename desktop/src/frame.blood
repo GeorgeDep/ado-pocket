@@ -8,7 +8,8 @@ pub fn draw(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
     look.dress(s)
     look.spots = std.Map.new<str, ui.Id>()
     let p = look.p
-    keys(mut v, s)
+    keys(look, mut v, s)
+    look.marked = .None
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(p.bg) }) }) { mut v =>
         v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             draw_bar(mut look, mut v, s)
@@ -21,7 +22,7 @@ pub fn draw(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
     }
 }
 
-priv fn keys(mut v: ui.View<Msg>, s: State) {
+priv fn keys(look: Look, mut v: ui.View<Msg>, s: State) {
     let cmd = ui.Mods { cmd: true }
     v.key(.Escape, ui.Mods {}, .Escape)
     v.key(.Char(','), cmd, .Open { sheet: .Settings })
@@ -38,8 +39,12 @@ priv fn keys(mut v: ui.View<Msg>, s: State) {
     v.key(.Char('1'), cmd, .Section { to: .prs })
     v.key(.Char('2'), cmd, .Section { to: .pipelines })
     v.key(.Char('0'), cmd, .Change { prefs: Prefs { listOpen: !s.prefs.listOpen, ..s.prefs.clone() } })
-    if !typing.is_empty() || s.filtering { return }
-    if s.pr is .Some(p) { if p.pick is .Some(_) { v.key(.Char('c'), cmd, .CopyLines) } }
+    let reviews = s.section is .prs && s.pr is .Some(_)
+    if reviews { v.key(.Char('f'), cmd, .SearchCode { text: "" }) }
+    if !typing.is_empty() || s.filtering || s.finding { return }
+    if reviews { v.key(.Char('/'), ui.Mods {}, .SearchCode { text: "" }) }
+    if look.marked is .Some(m) { v.key(.Char('c'), cmd, .Do { order: .Copy { text: m.text.clone() } }) }
+    else if s.pr is .Some(p) { if p.pick is .Some(_) && !s.reading() { v.key(.Char('c'), cmd, .CopyLines) } }
     v.key(.Char('j'), ui.Mods {}, .Step { down: true })
     v.key(.Char('k'), ui.Mods {}, .Step { down: false })
     v.key(.Down, ui.Mods {}, .Step { down: true })

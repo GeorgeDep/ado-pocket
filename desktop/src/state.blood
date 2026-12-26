@@ -62,6 +62,10 @@ pub enum Ask {
     Diff { pr: u64, key: str }
     Expand { pr: u64, key: str, from: u64, shift: i64 }
     Snippet { key: str }
+    CodeFile { pr: u64, key: str }
+    CodePage { pr: u64, key: str, page: u64 }
+    FindFiles { pr: u64, text: str }
+    FindCode { pr: u64, text: str }
     People { query: str }
     Branches { repo: str }
     Tags { repo: str }
@@ -125,6 +129,28 @@ pub struct OpenDiff {
     pub accepted: bool = false
 }
 
+/// A file outside the diff, as it is in `commit`: at `line`, or with `top` as the first line on screen.
+pub struct Reading { pub path: str, pub commit: str, pub line: Option<u64> = .None, pub top: u64 = 1 }
+
+pub struct OpenCode {
+    pub file: Loaded<CodeFile> = unloaded<CodeFile>()
+    pub pages: Map<u64, Vec<Vec<Token>>> = std.Map.new<u64, Vec<Vec<Token>>>()
+    pub missed: bool = false
+}
+
+/// What the search for `text` found. Until its own answers come, what was found for the text before stays.
+pub struct Found {
+    pub text: str = ""
+    pub files: Loaded<FoundFiles> = unloaded<FoundFiles>()
+    pub files_for: str = ""
+    pub code: Loaded<FoundCode> = unloaded<FoundCode>()
+    pub code_for: str = ""
+    pub all: bool = false
+}
+
+/// Text being selected in one row of the code `on`, measured from where that row's code starts.
+pub struct Swipe { pub on: str, pub row: u64, pub half: u64, pub x0: f32, pub y0: f32, pub x1: f32, pub y1: f32, pub held: bool, pub word: bool }
+
 pub struct PrView {
     pub id: u64
     pub detail: Loaded<PrDetail> = unloaded<PrDetail>()
@@ -139,6 +165,10 @@ pub struct PrView {
     pub file: Option<str> = .None
     pub diffs: Map<str, OpenDiff> = std.Map.new<str, OpenDiff>()
     pub pick: Option<Pick> = .None
+    pub searching: bool = false
+    pub found: Found = Found {}
+    pub reading: Option<Reading> = .None
+    pub code: Map<str, OpenCode> = std.Map.new<str, OpenCode>()
     pub focus: Option<u64> = .None
     pub marks: u64 = 0
     pub folds: Map<u64, bool> = std.Map.new<u64, bool>()
@@ -243,6 +273,7 @@ pub struct State {
 
     pub section: Section = .prs
     pub filtering: bool = false
+    pub finding: bool = false
     pub status: PrStatus = .active
     pub repos: Vec<Repo> = []
     pub active: Loaded<PrPage> = unloaded<PrPage>()
@@ -290,6 +321,9 @@ pub struct State {
     pub wheel: Wheel = Wheel {}
     pub gallery: Gallery = Gallery {}
     pub over: Option<(u64, u64)> = .None
+    pub swipe: Option<Swipe> = .None
+    /// How often `reading` was set; the drawing goes to its line once for each.
+    pub reads: u64 = 0
     pub jump: Jump = .Top
     /// How often `jump` was set; the drawing goes there once for each.
     pub jumps: u64 = 0
@@ -409,6 +443,15 @@ pub enum Msg {
     Expand { from: u64, to: u64, shift: i64 }
     Accept
     CopyLines
+    Swipe { to: Option<Swipe> }
+    Read { to: Reading }
+    StopReading
+    SearchCode { text: str }
+    FindNow { text: str }
+    FirstFound
+    AllFound
+    StopSearch
+    Finding { on: bool }
     Do { order: Order }
     Later
     InstallUpdate
@@ -495,6 +538,12 @@ pub fn Net.ask(mut n: Net, move ask: Ask, method: str, path: str, move payload: 
     n.next += 1
     n.waiting.push((id, key, ask.clone()))
     n.out.push(Request { id, ask: move ask, method: method.clone(), path: path.clone(), payload: move payload })
+}
+
+pub fn Net.quit(mut n: Net, which: |Ask| -> bool) {
+    for was in n.waiting { if which(was.2) { n.drop.push(was.0) } }
+    n.waiting.retain({ was => !which(was.2) })
+    n.out.retain({ q => !which(q.ask) })
 }
 
 pub fn Net.asking(n: Net, path: str) -> bool {

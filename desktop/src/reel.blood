@@ -34,6 +34,9 @@ pub fn Reel.follow(mut r: Reel, wheel: Wheel, view: f32) {
     r.go(y)
 }
 
+/// Leaves out what was scrolled while something else was on screen.
+pub fn Reel.rest(mut r: Reel, wheel: Wheel) { r.followed = wheel.y; r.held = .None }
+
 priv fn Reel.thumb(r: Reel) -> f32 { std.num.max(r.view * r.view / std.num.max(r.tall(), 1.0), 28.0) }
 
 pub fn Reel.at(r: Reel, y: f32) -> u64 {

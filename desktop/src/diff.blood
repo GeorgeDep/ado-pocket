@@ -1,8 +1,8 @@
 namespace pocket
 
-priv const GUTTER: f32 = 46.0
-priv const DIFF_LINE: f32 = 20.0
-priv const CODE_LEFT: f32 = 18.0
+const GUTTER: f32 = 46.0
+const DIFF_LINE: f32 = 20.0
+const CODE_LEFT: f32 = 18.0
 priv const GAP: f32 = 26.0
 priv const WHOLE_BELOW: u64 = 40
 priv const GAP_STEP: u64 = 20
@@ -32,10 +32,10 @@ pub struct DiffLook {
 pub fn DiffLook.new() -> DiffLook { DiffLook { reel: Reel.new() } }
 
 @derive(Copy)
-priv struct Across { wide: f32, split: bool, wrap: bool }
-priv fn Across.gutters(a: Across) -> f32 { if a.split { GUTTER } else { GUTTER * 2.0 } }
-priv fn Across.code(a: Across) -> f32 { (if a.split { std.f32.floor((a.wide - 1.0) / 2.0) } else { a.wide }) - a.gutters() }
-priv fn Across.room(a: Across) -> f32 { a.code() - CODE_LEFT - 10.0 }
+struct Across { wide: f32, split: bool, wrap: bool, gutter: f32 = GUTTER }
+fn Across.gutters(a: Across) -> f32 { a.gutter }
+fn Across.code(a: Across) -> f32 { (if a.split { std.f32.floor((a.wide - 1.0) / 2.0) } else { a.wide }) - a.gutters() }
+fn Across.room(a: Across) -> f32 { a.code() - CODE_LEFT - 10.0 }
 priv fn Across.card(a: Across) -> f32 { std.num.min(a.wide - 28.0, CARD) }
 
 priv enum Stretch { Line(u64), Gap { from: u64, to: u64, shift: i64, context: str, last: bool } }
@@ -163,15 +163,15 @@ priv fn line_width(mut look: Look, l: DiffLine) -> f32 needs { Mac } {
     w
 }
 
-priv fn line_tall(mut look: Look, l: DiffLine, across: Across) -> f32 needs { Mac } {
+fn line_tall(mut look: Look, l: DiffLine, across: Across) -> f32 needs { Mac } {
     if !across.wrap || line_width(mut look, l) <= across.room() { return DIFF_LINE }
     let parts = broken(mut look, l, across.room())
     (parts[parts.len() - 1].row + 1).to_f32() * DIFF_LINE
 }
 
-priv struct Scrap { text: str, w: f32, class: u8, changed: bool, row: u64 }
+struct Scrap { text: str, w: f32, class: u8, changed: bool, row: u64 }
 
-priv fn broken(mut look: Look, l: DiffLine, room: f32) -> Vec<Scrap> needs { Mac } {
+fn broken(mut look: Look, l: DiffLine, room: f32) -> Vec<Scrap> needs { Mac } {
     let out: Vec<Scrap> = []
     let x: f32 = 0.0
     let row: u64 = 0
@@ -206,13 +206,7 @@ pub fn draw_diff(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: Pr
     let f = set.files[at]
     let q = look.p
     v.row("diff-head", ui.Box { w: .Fill, h: .Fixed(34.0), gap: 9.0, align: .Center, pad: inset(14.0, 0.0, 6.0, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v =>
-        let (dir, name) = split_path(f.path)
-        let room = wide - 250.0
-        let shown = look.widths.cut(name, semibold(BODY), room)
-        v.row("path", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
-            if !dir.is_empty() { say(mut v, "dir", cut_left(mut look, dir, regular(BODY), room - look.widths.of(shown, semibold(BODY))), regular(BODY), q.muted) }
-            say(mut v, "name", shown, semibold(BODY), q.text)
-        }
+        path_line(mut look, mut v, f.path, wide - 285.0)
         line_counts(mut v, Lines { additions: f.additions, deletions: f.deletions }, look.inks())
         file_icon(mut v, "status", f.status, look.inks())
         v.row("viewed", ui.Box { w: .Hug, h: .Fixed(26.0), gap: 6.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(q.hover), pressed_bg: .Some(q.press), radius: 6.0 }) }) { mut v =>
@@ -221,6 +215,7 @@ pub fn draw_diff(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: Pr
             say(mut v, "label", "Viewed", regular(BODY), q.text)
         }
         v.describe(if f.viewed { ui.CHECKED } else { 0u8 }, "Viewed")
+        if !f.binary { icon_button(look, mut v, "whole", "file", "View file", .Read { to: look.diff.whole(set, f, p.pick) }, 26.0) }
         menu_button(look, mut v, "options", "gear", "Diff options", .DiffOptions, 26.0)
     }
     rule(look, mut v, "diff-head-line")
@@ -239,7 +234,7 @@ pub fn draw_diff(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: Pr
         return
     }
     let split = s.prefs.split && wide >= 640.0
-    let across = Across { wide, split, wrap: s.prefs.wrap || split }
+    let across = Across { wide, split, wrap: s.prefs.wrap || split, gutter: if split { GUTTER } else { GUTTER * 2.0 } }
     let picked = match p.pick { .Some(k) => if k.writing { "${k.side}${k.end}" } else { "" }, .None => "" }
     let made = "$key ${open.diff.rev} ${open.extra.len()} ${p.marks} ${p.detail.rev} ${p.drafts.len()} $wide $split ${across.wrap} ${s.snippets.len()} $picked"
     let fresh = !look.diff.key.starts_with("$key ")
@@ -263,14 +258,25 @@ pub fn draw_diff(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: Pr
     let most = if across.wrap { 0.0 } else { std.num.max(look.diff.longest - across.room() + 20.0, 0.0) }
     look.diff.x = std.num.clamp(look.diff.x + s.wheel.x - look.diff.followed, 0.0, most)
     look.diff.followed = s.wheel.x
+    let second = across.gutters() + across.code() + 1.0
+    if s.swipe is .Some(w) { if w.on == look.diff.key { if look.diff.line_in(w.row, w.half) is .Some(l) { look.marked = mark_of(mut look, w, l, across, if w.half == 1 { second } else { 0.0 }, look.diff.reel.top(w.row) - look.diff.reel.y, look.diff.x, tall) } } }
     let mine = std.mem.replace(mut look.diff, DiffLook.new())
     v.stack("diff", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
         mine.reel.draw(q.faint, mut v, "rows", { mut v, i => draw_row(mut look, mut v, s, p, d, f, mine, i, across) })
+        offer_search(look, mut v)
     }
+    let marked = look.marked.clone()
     v.on_input { move e => match e.kind {
         .Wheel { dx, dy, .. } => .Send(.Wheel { dx, dy })
-        .Down { button: .Left, .. } => if d.canEdit { match mine.hit(e.x, e.y, across) { .Some(h) => .Send(.Pick { pick: .Some(Pick { path: f.path.clone(), side: h.0, anchor: h.1, start: h.1, end: h.1, writing: false }) }), .None => .Pass } } else { .Pass }
-        .Move => match p.pick {
+        .Down { button: .Left, clicks } => {
+            if marked is .Some(m) { if m.holds(e.x, e.y) { return .Pass } }
+            if d.canEdit { if mine.hit(e.x, e.y, across) is .Some(h) { return .Send(.Pick { pick: .Some(Pick { path: f.path.clone(), side: h.0, anchor: h.1, start: h.1, end: h.1, writing: false }) }) } }
+            match mine.ink_at(e.x, e.y, across) {
+                .Some(at) => .Send(.Swipe { to: .Some(swipe_from(mine.key, at.0, at.1, e.x - at.2 - across.gutters() - CODE_LEFT + mine.x, e.y + mine.reel.y - mine.reel.top(at.0), clicks == 2)) })
+                .None => .Pass
+            }
+        }
+        .Move => if s.swipe is .Some(w) && w.held { .Send(.Swipe { to: .Some(w.reach(e.x - (if w.half == 1 { second } else { 0.0 }) - across.gutters() - CODE_LEFT + mine.x, e.y + mine.reel.y - mine.reel.top(w.row))) }) } else { match p.pick {
             .Some(k) => if k.writing { .Pass } else {
                 let at = mine.nearest(e.y, k.side) ?? k.end
                 let (start, end) = (std.num.min(k.anchor, at), std.num.max(k.anchor, at))
@@ -280,12 +286,65 @@ pub fn draw_diff(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: Pr
                 let over: Option<(u64, u64)> = if d.canEdit { mine.under(e.x, e.y, across) } else { .None }
                 if over == s.over { .Pass } else { .Send(.Over { row: over }) }
             }
-        }
+        } }
         .Leave => if s.over is .None { .Pass } else { .Send(.Over { row: .None }) }
-        .Up { .. } | .Cancel => match p.pick { .Some(k) => if k.writing { .Pass } else { .Send(.Pick { pick: .Some(Pick { writing: true, ..k.clone() }) }) }, .None => .Pass }
+        .Up { .. } | .Cancel => if s.swipe is .Some(w) && w.held { .Send(.Swipe { to: w.ended() }) } else { match p.pick { .Some(k) => if k.writing { .Pass } else { .Send(.Pick { pick: .Some(Pick { writing: true, ..k.clone() }) }) }, .None => .Pass } }
         _ => .Pass
     } }
     look.diff = move mine
+}
+
+pub fn path_line(mut look: Look, mut v: ui.View<Msg>, path: str, room: f32, strong: bool = true, on: bool = false) needs { Mac } {
+    let (dir, name) = split_path(path)
+    let font = if strong { semibold(BODY) } else { regular(BODY) }
+    let ink = look.inks(on)
+    let shown = look.widths.cut(name, font, room)
+    v.row("path", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+        if !dir.is_empty() { say(mut v, "dir", cut_left(mut look, dir, regular(BODY), room - look.widths.of(shown, font)), regular(BODY), ink.muted) }
+        say(mut v, "name", shown, font, ink.text)
+    }
+}
+
+pub fn DiffLook.rest(mut look: DiffLook, wheel: Wheel) { look.reel.rest(wheel); look.followed = wheel.x }
+
+priv fn DiffLook.whole(look: DiffLook, set: FileSet, f: ChangedFile, pick: Option<Pick>) -> Reading {
+    let side: Side = if f.newSha is .None { .left } else { .right }
+    let to = Reading { path: f.path.clone(), commit: if side is .left { set.base.clone() } else { set.head.clone() } }
+    if pick is .Some(k) { if k.side == side { to.line = .Some(k.start); return to } }
+    if !look.key.contains(":${f.path}:") || look.rows.is_empty() { return to }
+    for i in look.reel.at(0.0)..look.rows.len() { if look.number_at(i, side) is .Some(n) { to.top = n; return to } }
+    to
+}
+
+priv fn DiffLook.number_at(look: DiffLook, row: u64, side: Side) -> Option<u64> {
+    match look.rows[row] {
+        .One { line } => look.lines[line].number_on(side)
+        .Two { left, right } => match (if side is .left { left } else { right }) { .Some(x) => look.lines[x].number_on(side), .None => .None }
+        _ => .None
+    }
+}
+
+priv fn DiffLook.ink_at(look: DiffLook, x: f32, y: f32, across: Across) -> Option<(u64, u64, f32)> {
+    if y < 0.0 || look.rows.is_empty() || y + look.reel.y >= look.reel.tall() || x > across.wide - 12.0 { return .None }
+    let row = look.reel.at(y)
+    match look.rows[row] {
+        .One { .. } => if x > across.gutters() { .Some((row, 0, 0.0)) } else { .None }
+        .Two { left, right } => {
+            let second = across.gutters() + across.code() + 1.0
+            if x >= second { if right is .Some(_) && x > second + GUTTER { .Some((row, 1, second)) } else { .None } }
+            else if left is .Some(_) && x > GUTTER { .Some((row, 0, 0.0)) } else { .None }
+        }
+        _ => .None
+    }
+}
+
+priv fn DiffLook.line_in(look: DiffLook, row: u64, half: u64) -> Option<DiffLine> {
+    if row >= look.rows.len() { return .None }
+    match look.rows[row] {
+        .One { line } => .Some(look.lines[line].clone())
+        .Two { left, right } => match (if half == 0 { left } else { right }) { .Some(x) => .Some(look.lines[x].clone()), .None => .None }
+        _ => .None
+    }
 }
 
 pub fn State.diff_top(s: State) -> f32 { BAR + s.banners_tall() + 35.0 }
@@ -358,14 +417,14 @@ priv fn draw_row(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: Pr
         .One { line } => {
             let l = mine.lines[line]
             let (side, at) = place_of(l)
-            half(mut look, mut v, "line", l, picks(p.pick, side, at), if l.t == "+" { "" } else { num(l.o) }, .Some(num(l.n)), across, mine.x, s.over == .Some((i, 0)))
+            half(mut look, mut v, "line", l, picks(p.pick, side, at), if l.t == "+" { "" } else { num(l.o) }, .Some(num(l.n)), across, mine.x, s.over == .Some((i, 0)), look.spans(i, 0))
         }
         .Two { left, right } => v.row("pair", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             let wide = across.gutters() + across.code()
             for k in 0..2 {
                 v.col_ix(k, ui.Box { w: .Fixed(wide), h: .Fill }) { mut v =>
                     match (if k == 0 { left } else { right }) {
-                        .Some(x) => { let l = mine.lines[x]; let (side, at) = place_of(l); half(mut look, mut v, "half", l, picks(p.pick, side, at) && (l.t != " " || k == 1), if k == 0 { num(l.o) } else { num(l.n) }, .None, across, 0.0, s.over == .Some((i, k))) }
+                        .Some(x) => { let l = mine.lines[x]; let (side, at) = place_of(l); half(mut look, mut v, "half", l, picks(p.pick, side, at) && (l.t != " " || k == 1), if k == 0 { num(l.o) } else { num(l.n) }, .None, across, 0.0, s.over == .Some((i, k)), look.spans(i, k)) }
                         .None => v.rect("void", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(q.void) }) })
                     }
                 }
@@ -389,17 +448,18 @@ priv fn num(n: Option<u64>) -> str { match n { .Some(x) => "$x", .None => "" } }
 
 priv fn picks(pick: Option<Pick>, side: Side, at: u64) -> bool { match pick { .Some(k) => k.side == side && at >= k.start && at <= k.end, .None => false } }
 
-priv fn half(mut look: Look, mut v: ui.View<Msg>, key: str, l: DiffLine, picked: bool, first: str, second: Option<str>, across: Across, x: f32, adds: bool) needs { Mac } {
+fn half(mut look: Look, mut v: ui.View<Msg>, key: str, l: DiffLine, picked: bool, first: str, second: Option<str>, across: Across, x: f32, adds: bool, spans: Vec<Span>) needs { Mac } {
     let q = look.p
     let (row, gutter, word) = if picked { (q.pick, q.pick, clear()) } else if l.t == "+" { (q.add, q.add_gutter, q.add_word) } else if l.t == "-" { (q.del, q.del_gutter, q.del_word) } else { (q.bg, q.bg, clear()) }
     if picked && l.t == "+" { word = q.add_word } else if picked && l.t == "-" { word = q.del_word }
     v.stack(key, ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.row("line", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(row) }) }) { mut v =>
             v.row("gutter", ui.Box { w: .Fixed(across.gutters()), h: .Fill, pad: inset(0.0, 2.0, 0.0, 0.0), style: v.style(ui.Style { bg: .Some(gutter) }) }) { mut v =>
-                line_number(look, mut v, "a", first, GUTTER)
+                line_number(look, mut v, "a", first, if second is .None { across.gutters() } else { GUTTER })
                 if second is .Some(n) { line_number(look, mut v, "b", n, GUTTER) }
             }
             v.stack("code", ui.Box { w: .Fixed(across.code()), h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                for i in 0..spans.len() { v.row_at("mark", i, ui.Box { w: .Fill, h: .Fill, pad: inset(CODE_LEFT + spans[i].x, spans[i].y, 0.0, 0.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v => v.rect("ink", ui.Box { w: .Fixed(spans[i].w), h: .Fixed(DIFF_LINE), style: v.style(ui.Style { bg: .Some(q.accent.with_alpha(0.35)), blocks_input: false }) }) } }
                 if l.t != " " { sign(look, mut v, l.t) }
                 if across.wrap { wrapped_code(mut look, mut v, l, across.room(), word) } else { flat_code(mut look, mut v, l, across.code() - CODE_LEFT, x, word) }
             }
@@ -505,10 +565,10 @@ priv fn draw_images(mut look: Look, mut v: ui.View<Msg>, d: PrDetail, f: Changed
     }
 }
 
-priv fn picture(mut look: Look, mut v: ui.View<Msg>, i: u64, name: str, url: str, room: f32) {
+fn picture(mut look: Look, mut v: ui.View<Msg>, i: u64, name: str, url: str, room: f32) {
     let q = look.p
     v.col_ix(i, ui.Box { w: .Fixed(room), h: .Hug, gap: 8.0 }) { mut v =>
-        say(mut v, "name", name, medium(12.0), if name == "Before" || name == "Deleted" { q.bad } else { q.good })
+        if !name.is_empty() { say(mut v, "name", name, medium(12.0), if name == "Before" || name == "Deleted" { q.bad } else { q.good }) }
         let frame = v.style(ui.Style { bg: .Some(q.alt), border: .Some(q.field_line), border_w: 1.0, radius: 6.0 })
         match look.shot(url) {
             .Some(x) => {
