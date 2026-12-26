@@ -88,9 +88,7 @@ pub fn handle(mut s: State, move m: Msg) {
             s.load_files()
         }
         .GoTo { path, side, at } => {
-            let back = false
-            edit(mut s.pr, { mut p => if !p.compare.is_whole() { p.compare = Compare {}; back = true } })
-            if back { s.load_files() }
+            compare_all(mut s)
             open_file(mut s, path, match side { .Some(x) => .Line { side: x, at }, .None => .Top })
         }
         .OpenRun { id } => open_run(mut s, id)
@@ -105,6 +103,8 @@ pub fn handle(mut s: State, move m: Msg) {
             viewed(mut s, [path], on)
         }
         .OpenPath { path } => open_path(mut s, path)
+        .Link { url } => arrive(mut s, url)
+        .Follow { url } => follow_in_app(mut s, url)
 
         .Type { name, text } => { s.texts.insert(name.clone(), text.clone()); typed(mut s, name, text) }
         .Area { name, edit } => edited(mut s, name, edit)
@@ -162,7 +162,7 @@ pub fn handle(mut s: State, move m: Msg) {
         .Expand { from, to, shift } => expand(mut s, from, to, shift)
         .Accept => { let key = s.shown_diff(); edit(mut s.pr, { mut p => p.diffs.modify(key, { mut d => d.accepted = true }); p.marks += 1 }) }
         .CopyLines => copy_lines(mut s)
-        .Do { order } => s.orders.push(order.clone())
+        .Do { order } => if order is .Browse { url } { s.browse(url) } else { s.orders.push(order.clone()) }
         .InstallUpdate => match s.upgrade {
             .Ready { version, url } | .Failed { version, url, .. } => { s.orders.push(.Install { url: url.clone(), version: version.clone() }); s.upgrade = .Installing { version: version.clone() } }
             .Installed { .. } => s.orders.push(.Relaunch)
@@ -206,6 +206,7 @@ pub fn State.enter(mut s: State) {
     s.why = ""
     s.load_everything()
     s.orders.push(.Stream { on: true })
+    s.follow_link()
 }
 
 pub fn State.leave(mut s: State, why: str) {
@@ -225,10 +226,10 @@ pub fn State.leave(mut s: State, why: str) {
 pub fn State.clean(mut s: State) {
     s.net.forget()
     s.orders.push(.Stream { on: false })
-    let kept = (s.prefs.clone(), s.version.clone(), s.system_dark, s.clock, s.upgrade.clone(), s.focused)
+    let kept = (s.prefs.clone(), s.version.clone(), s.system_dark, s.clock, s.upgrade.clone(), s.focused, s.link.clone())
     let sign_in = (s.base.clone(), s.token.clone(), s.secret.clone(), s.tools.clone())
     let (orders, net, places) = (std.mem.replace(mut s.orders, []), std.mem.replace(mut s.net, Net.new()), std.mem.replace(mut s.places, unloaded<Vec<Organization>>()))
-    s = State { prefs: kept.0.clone(), saved: s.saved.clone(), version: kept.1.clone(), system_dark: kept.2, clock: kept.3, upgrade: kept.4.clone(), focused: kept.5, base: sign_in.0.clone(), token: sign_in.1.clone(), secret: sign_in.2.clone(), tools: sign_in.3.clone(), places: move places, net: move net, orders: move orders }
+    s = State { prefs: kept.0.clone(), saved: s.saved.clone(), version: kept.1.clone(), system_dark: kept.2, clock: kept.3, upgrade: kept.4.clone(), focused: kept.5, link: kept.6.clone(), base: sign_in.0.clone(), token: sign_in.1.clone(), secret: sign_in.2.clone(), tools: sign_in.3.clone(), places: move places, net: move net, orders: move orders }
 }
 
 pub fn server_address(typed: str) -> Option<str> {
@@ -337,6 +338,12 @@ pub fn open_file(mut s: State, path: str, jump: Jump) {
     load_shown(mut s)
 }
 
+priv fn compare_all(mut s: State) {
+    let back = false
+    edit(mut s.pr, { mut p => if !p.compare.is_whole() { p.compare = Compare {}; back = true } })
+    if back { s.load_files() }
+}
+
 pub fn load_shown(mut s: State) {
     let .Some(p) = s.pr else { return }
     let .Some(at) = p.file_at() else { return }
@@ -384,6 +391,7 @@ pub fn open_path(mut s: State, path: str) {
     }
     if parts[0] != "pr" { return }
     open_pr(mut s, id)
+    if parts.len() > 3 || query.contains("thread=") { compare_all(mut s) }
     for q in query.split("&") { if q.starts_with("thread=") { let thread = std.text.parse_u64(q[7..]) ?? 0; edit(mut s.pr, { mut p => p.focus = .Some(thread); p.file = .None }) } }
     if parts.len() > 3 {
         let file = parts[3].clone()
@@ -409,10 +417,10 @@ pub fn follow_focus(mut s: State) {
     let .Some(p) = s.pr else { return }
     let .Some(id) = p.focus else { return }
     let .Some(d) = p.detail.value else { return }
-    for t in d.threads {
-        if t.id != id { continue }
-        if t.anchor is .Some(a) { if a.side is .Some(side) { let (path, at) = (a.path.clone(), a.end); edit(mut s.pr, { mut q => q.focus = .None; q.folds.insert(id, true) }); open_file(mut s, path, .Line { side, at }); return } }
-    }
+    let .Some(at) = d.threads.find_index({ t => t.id == id }) else { return }
+    let anchor = d.threads[at].anchor.clone()
+    edit(mut s.pr, { mut q => q.focus = .None; q.folds.insert(id, true); q.marks += 1 })
+    if anchor is .Some(a) { if a.side is .Some(side) { open_file(mut s, a.path, .Line { side, at: a.end }) } }
 }
 
 priv fn viewed(mut s: State, paths: Vec<str>, on: bool) {

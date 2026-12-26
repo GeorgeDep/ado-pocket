@@ -80,6 +80,7 @@ priv fn arrived(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look: 
         .Look => post(mut r, mut s, .SystemLook { dark: Mac.dark() == 1 })
         .Engine { round, port } => if round == g.round { post(mut r, mut s, .Engine { port }) }
         .Updated { ok, why } => post(mut r, mut s, .Updated { ok, why: why.clone() })
+        .Link { url } => post(mut r, mut s, .Link { url: url.clone() })
     }
 }
 
@@ -154,6 +155,7 @@ priv fn carry_out(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look
 priv fn obey(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look: Look, mut g: Rig, o: Order) needs { ui.WindowHost, Mac, std.sys.Fs, ui.desktop.Host, ui.desktop.CredentialHost } {
     match o {
         .Browse { url } => if g.live { let _ = try ui.desktop.open_url(url) } else { g.opened.push(url.clone()) }
+        .BrowseElsewhere { url } => if g.live { Mac.browse(url) } else { g.opened.push(url.clone()) }
         .Copy { text } => { let _ = r.with_window(ui.app.MAIN, { mut w => let _ = w.clipboard_write(text) }) }
         .PasteInto { area } => paste(mut r, mut s, area)
         .PickImage { area } => {

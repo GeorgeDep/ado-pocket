@@ -173,12 +173,7 @@ pub fn draw_text(mut look: Look, mut v: ui.View<Msg>, key: str, text: str, width
 
 pub fn follow(to: str) -> Msg {
     if to.starts_with("/pr/") { return .OpenPath { path: to.clone() } }
-    let at = to.lower().find("/pullrequest/") ?? to.len()
-    if at < to.len() {
-        let id = std.text.parse_u64(to[at + 13..]) ?? 0
-        if id > 0 { return .OpenPr { id } }
-    }
-    if to.starts_with("http://") || to.starts_with("https://") || to.starts_with("mailto:") { .Do { order: .Browse { url: to.clone() } } } else { .Nothing }
+    if to.starts_with("http://") || to.starts_with("https://") || to.starts_with("mailto:") { .Follow { url: to.clone() } } else { .Nothing }
 }
 
 priv fn draw_doc(look: Look, mut v: ui.View<Msg>, key: str, doc: Doc) {

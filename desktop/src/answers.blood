@@ -63,6 +63,7 @@ pub fn answer(mut s: State, ask: Ask, status: i32, body: [u8]) {
         .Run { id } => {
             edit(mut s.run, { mut r => if r.id == id { let _ = settle(mut r.detail, status, body) } })
             s.load_log()
+            if read<Linked>(status, body) is .Some(x) { s.learn(x.url) }
         }
         .Log { run, log } => edit(mut s.run, { mut r =>
             if r.id != run { return }
@@ -79,6 +80,7 @@ pub fn answer(mut s: State, ask: Ask, status: i32, body: [u8]) {
         }
         .Feed => feed_came(mut s, status, body)
         .Azure => match read<AzurePrompt>(status, body) { .Some(p) => s.azure = .Some(p.clone()), .None => s.say(problem(status, body), true) }
+        .Linked => linked(mut s, status, body)
         .Picture { .. } | .Silent => {}
         .Done { call } => done(mut s, call, status, body)
     }
@@ -125,6 +127,7 @@ priv fn runs_came(mut s: State, view: RunsView, more: bool, status: i32, body: [
 priv fn pr_came(mut s: State, id: u64, status: i32, body: [u8]) {
     let come = unloaded<PrDetail>()
     let ok = settle(mut come, status, body)
+    if come.value is .Some(d) { s.learn(d.url) }
     let stale = false
     with_pr(mut s, id, { mut p =>
         if !ok { p.detail.why = come.why.clone(); return }
