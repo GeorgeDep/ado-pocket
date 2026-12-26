@@ -92,6 +92,7 @@ const sha = (value: string | undefined): string => {
   if (!value || !SHA.test(value)) throw bad('That is not a commit');
   return value;
 };
+const REPO_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const optionalSha = (value: string | undefined) => (value ? sha(value) : null);
 const contentVersion = (f: Pick<ChangedFile, 'oldSha' | 'newSha'>) => f.newSha ?? `deleted:${f.oldSha}`;
 
@@ -189,6 +190,10 @@ export function createApp(deps: Deps) {
   });
 
   app.use('/api/*', auth.requireSession);
+  app.use('/api/repos/:repo/*', async (c, next) => {
+    if (!REPO_ID.test(c.req.param('repo'))) throw bad('That is not a repository');
+    await next();
+  });
 
   app.post('/api/connect', async (c) => {
     const { challenge } = await c.req.json<{ challenge?: string }>();
