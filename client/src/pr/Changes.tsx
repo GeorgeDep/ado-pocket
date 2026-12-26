@@ -10,12 +10,12 @@ import {
   GearIcon,
 } from '@primer/octicons-react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import type { ChangedFile, FileStatus, PrDetail } from '../../../shared/types';
+import type { ChangedFile, FileStatus, LineTotal, PrDetail } from '../../../shared/types';
 import { type FileSet, useFiles, useSetViewed } from '../api';
 import { plural, splitPath } from '../format';
 import { setPrefs, usePrefs } from '../prefs';
 import { type Compare, everything, goUp, navigate, paths } from '../router';
-import { Bones, Checkbox, Failure } from '../ui/bits';
+import { Bones, Checkbox, Failure, LineCounts } from '../ui/bits';
 import { usePhone } from '../ui/hooks';
 import { Menu, type MenuItem } from '../ui/Menu';
 import { DiffView } from './DiffView';
@@ -56,6 +56,8 @@ export function compareItems(pr: PrDetail, compare: Compare): MenuItem[] {
   ];
 }
 
+const sum = (files: ChangedFile[], what: keyof LineTotal) => files.reduce((n, f) => n + f[what], 0);
+
 function compareLabel(pr: PrDetail, { commit, since }: Compare): string {
   if (commit) return commit.slice(0, 7);
   if (since === null) return 'All changes';
@@ -89,7 +91,8 @@ export function FileList({ pr, compare, selected }: Props) {
           mixed={seen > 0 && seen < files.length}
           onChange={() => setViewed(files, seen !== files.length)}
         />
-        <span>{plural(files.length, 'changed file')}</span>
+        <span>{plural(files.length, 'file')}</span>
+        <LineCounts additions={sum(files, 'additions')} deletions={sum(files, 'deletions')} />
         <span className="spacer" />
         {(pr.updates.length > 1 || compare.commit) && (
           <Menu title="Compare" items={compareItems(pr, compare)} className="text-button" align="end">
@@ -181,15 +184,6 @@ function DiffOptions() {
   );
 }
 
-function Counts({ file }: { file: ChangedFile }) {
-  if (file.binary) return null;
-  return (
-    <span className="counts">
-      <span className="tone-good">+{file.additions}</span> <span className="tone-bad">−{file.deletions}</span>
-    </span>
-  );
-}
-
 export function DiffPane({ pr, set, file }: { pr: PrDetail; set: FileSet; file: ChangedFile }) {
   const setViewed = useSetViewed(pr.id);
   const [dir, name] = splitPath(file.path);
@@ -201,7 +195,7 @@ export function DiffPane({ pr, set, file }: { pr: PrDetail; set: FileSet; file: 
           <span className="file-dir">{dir}</span>
           <strong>{name}</strong>
         </span>
-        <Counts file={file} />
+        {!file.binary && <LineCounts {...file} />}
         <Icon className={`file-${file.status}`} aria-label={file.status} />
         <Checkbox label="Viewed" checked={file.viewed} onChange={(v) => setViewed([file], v)} />
         <DiffOptions />
@@ -271,7 +265,7 @@ export function DiffPager({ pr, set, compare, selected, review }: PagerProps) {
         <span className="nav-heading">
           <strong className="ellipsis">{name}</strong>
           <span>
-            {index + 1} of {set.files.length} <Counts file={file} />
+            {index + 1} of {set.files.length} {!file.binary && <LineCounts {...file} />}
           </span>
         </span>
         <DiffOptions />

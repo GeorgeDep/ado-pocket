@@ -46,6 +46,8 @@ export function dayLabel(iso: string, now = new Date()): string {
   return at.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
+export const lines = (n: number) => (n < 10_000 ? `${n}` : `${Math.round(n / 1000)}k`);
+
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export function splitPath(path: string): [dir: string, name: string] {

@@ -6,12 +6,12 @@ import type {
   Environment,
   FileDiff,
   GitRef,
+  ListedPr,
   Parameter,
   Person,
   Pipeline,
   PrDetail,
   PrStatus,
-  PrSummary,
   Repo,
   RunDetail,
   RunKind,
@@ -70,7 +70,7 @@ export const queryClient = new QueryClient({
 export const useSession = () =>
   useQuery({ queryKey: ['session'], queryFn: () => call<Session>('GET', '/session'), staleTime: 60_000 });
 
-export type PrPage = { prs: PrSummary[]; refreshedAt: number; more: boolean };
+export type PrPage = { prs: ListedPr[]; refreshedAt: number; more: boolean };
 export const usePrs = (status: PrStatus) =>
   useQuery({ queryKey: ['prs', status], queryFn: () => call<PrPage>('GET', `/prs?status=${status}`) });
 

@@ -838,6 +838,7 @@ svg {
   font-variant-numeric: tabular-nums;
 }
 .pr-meta > :not(.ellipsis) {
+  flex: none;
   white-space: nowrap;
 }
 .pr-signals {
@@ -1233,6 +1234,8 @@ svg {
   font-weight: 600;
 }
 .counts {
+  display: inline-flex;
+  gap: 4px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

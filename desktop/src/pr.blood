@@ -61,13 +61,18 @@ priv fn file_rows(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: P
     v.row("files-head", ui.Box { w: .Fill, h: .Fixed(32.0), gap: 5.0, align: .Center, pad: inset(7.0, 0.0, 6.0, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v =>
         checkbox(look, mut v, "all", "All files viewed", if all { .On } else if seen > 0 { .Mixed } else { .Off }, false, .Viewed { paths: [f.path.clone() for f in set.files], on: !all })
         let label = compare_label(s, p, d)
-        let said = plural(set.files.len(), "changed file")
-        say(mut v, "n", said, regular(BODY), q.text)
+        let compares = d.updates.len() > 1 || !p.compare.commit.is_empty()
+        let lines = Lines { additions: set.files.fold(0u64, { n, f => n + f.additions }), deletions: set.files.fold(0u64, { n, f => n + f.deletions }) }
+        let said = plural(set.files.len(), "file")
+        let room = wide - 90.0 - look.lines_wide(lines, 5.0)
+        let beside = room - look.widths.of(said, regular(BODY))
+        let named = !compares || beside >= std.num.min(look.widths.of(label, regular(BODY)), 110.0)
+        if named { say(mut v, "n", said, regular(BODY), q.text) }
+        line_counts(mut v, lines, look.inks())
         v.spacer("mid", .Fill, .Fixed(1.0))
-        if d.updates.len() > 1 || !p.compare.commit.is_empty() {
-            let room = wide - 90.0 - look.widths.of(said, regular(BODY))
+        if compares {
             v.row("compare", ui.Box { w: .Hug, h: .Fixed(24.0), gap: 4.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(q.hover), pressed_bg: .Some(q.press), radius: 6.0 }) }) { mut v =>
-                say(mut v, "label", look.widths.cut(label, regular(BODY), room), regular(BODY), q.link)
+                say(mut v, "label", look.widths.cut(label, regular(BODY), if named { beside } else { room }), regular(BODY), q.link)
                 symbol(mut v, "down", "chevron-down", 12.0, q.link)
             }
             opens(mut v, "Compare", .Compare)

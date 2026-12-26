@@ -32,6 +32,7 @@ import { changedFiles, parentOf, readBlob, SHA } from './git';
 import type { Runs } from './pipelines/service';
 import type { createPush } from './push';
 import type { Store } from './store';
+import type { Totals } from './totals';
 import type { createWatcher } from './watcher';
 
 type Deps = {
@@ -41,6 +42,7 @@ type Deps = {
   events: Events;
   watcher: ReturnType<typeof createWatcher>;
   runs: Runs;
+  totals: Totals;
   distDir: string;
   signIn: Session['signIn'];
 };
@@ -69,6 +71,7 @@ const IMAGE_TYPES: Record<string, string> = {
   ico: 'image/x-icon',
 };
 const PAGE_SIZE = 50;
+const TOTALS_WITHIN_MS = 2500;
 const CHALLENGE = /^[\w-]{43}$/;
 const JOIN_CODE = /^[\w-]{43}$/;
 
@@ -81,7 +84,8 @@ const sha = (value: string | undefined): string => {
 const optionalSha = (value: string | undefined) => (value ? sha(value) : null);
 const contentVersion = (f: Pick<ChangedFile, 'oldSha' | 'newSha'>) => f.newSha ?? `deleted:${f.oldSha}`;
 
-export function createApp({ access, store, push, events, watcher, runs, distDir, signIn }: Deps) {
+export function createApp(deps: Deps) {
+  const { access, store, push, events, watcher, runs, totals, distDir, signIn } = deps;
   const auth = createAuth(access);
   const app = new Hono<Env>();
   const repoOf = new Map<number, string>();
@@ -232,9 +236,10 @@ export function createApp({ access, store, push, events, watcher, runs, distDir,
       api.repositories(),
       api.listPrs(status, PAGE_SIZE, skip),
     ]);
+    await Promise.race([totals.count(prs), Bun.sleep(TOTALS_WITHIN_MS)]);
     const none = { activeThreads: 0, failedChecks: 0, unread: false };
     return c.json({
-      prs: prs.map((pr) => summary(pr, me, repos, none)),
+      prs: prs.map((pr) => ({ ...summary(pr, me, repos, none), lines: totals.of(pr) })),
       refreshedAt: Date.now(),
       more: prs.length === PAGE_SIZE,
     });

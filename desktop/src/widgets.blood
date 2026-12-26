@@ -103,6 +103,18 @@ pub fn select(look: Look, mut v: ui.View<Msg>, key: str, label: str, value: str,
     opens(mut v, "$label: $value", menu)
 }
 
+pub fn line_counts(mut v: ui.View<Msg>, l: Lines, ink: Inks) {
+    if l.additions > 0 { say(mut v, "plus", "+${short_count(l.additions)}", medium(SMALL), ink.good) }
+    if l.deletions > 0 { say(mut v, "minus", "-${short_count(l.deletions)}", medium(SMALL), ink.bad) }
+}
+
+pub fn Look.lines_wide(mut look: Look, l: Lines, gap: f32) -> f32 needs { Mac } {
+    let w: f32 = 0.0
+    if l.additions > 0 { w += look.widths.of("+${short_count(l.additions)}", medium(SMALL)) + gap }
+    if l.deletions > 0 { w += look.widths.of("-${short_count(l.deletions)}", medium(SMALL)) + gap }
+    w
+}
+
 pub fn tag(look: Look, mut v: ui.View<Msg>, key: str, text: str, ink: Option<ui.Color> = .None) {
     let ink = ink ?? look.p.muted
     v.row(key, ui.Box { w: .Hug, h: .Fixed(17.0), align: .Center, pad: ui.Insets.xy(7.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), border: .Some(ink.with_alpha(0.55)), border_w: 1.0, corners: .Capsule }) }) { mut v => say(mut v, "text", text, medium(10.5), ink) }

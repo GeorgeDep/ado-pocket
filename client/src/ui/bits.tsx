@@ -16,8 +16,8 @@ import {
   XCircleFillIcon,
 } from '@primer/octicons-react';
 import { type ReactNode, useState } from 'react';
-import type { CheckState, Person, PrSummary, RunState, Vote } from '../../../shared/types';
-import { checkLabel, runLabel, voteLabel } from '../format';
+import type { CheckState, LineTotal, Person, PrSummary, RunState, Vote } from '../../../shared/types';
+import { checkLabel, lines, runLabel, voteLabel } from '../format';
 
 export function Avatar({ person, size = 20 }: { person: Person; size?: number }) {
   const [failed, setFailed] = useState(false);
@@ -43,6 +43,13 @@ export function Avatar({ person, size = 20 }: { person: Person; size?: number })
     </span>
   );
 }
+
+export const LineCounts = ({ additions, deletions }: LineTotal) => (
+  <span className="counts">
+    {additions > 0 && <span className="tone-good">+{lines(additions)}</span>}
+    {deletions > 0 && <span className="tone-bad">−{lines(deletions)}</span>}
+  </span>
+);
 
 export function PrIcon({ pr, size = 16 }: { pr: Pick<PrSummary, 'status' | 'isDraft'>; size?: number }) {
   if (pr.status === 'completed')

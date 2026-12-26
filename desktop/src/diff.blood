@@ -213,10 +213,7 @@ pub fn draw_diff(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: Pr
             if !dir.is_empty() { say(mut v, "dir", cut_left(mut look, dir, regular(BODY), room - look.widths.of(shown, semibold(BODY))), regular(BODY), q.muted) }
             say(mut v, "name", shown, semibold(BODY), q.text)
         }
-        if !f.binary {
-            if f.additions > 0 { say(mut v, "plus", "+${f.additions}", medium(12.0), q.good) }
-            if f.deletions > 0 { say(mut v, "minus", "-${f.deletions}", medium(12.0), q.bad) }
-        }
+        line_counts(mut v, Lines { additions: f.additions, deletions: f.deletions }, look.inks())
         file_icon(mut v, "status", f.status, look.inks())
         v.row("viewed", ui.Box { w: .Hug, h: .Fixed(26.0), gap: 6.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(q.hover), pressed_bg: .Some(q.press), radius: 6.0 }) }) { mut v =>
             v.on_click(.Viewed { paths: [f.path.clone()], on: !f.viewed })

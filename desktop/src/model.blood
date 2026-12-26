@@ -74,7 +74,10 @@ pub struct PrSummary {
     pub activeThreads: u64
     pub failedChecks: u64
     pub unread: bool
+    pub lines: Option<Lines> = .None
 }
+@derive(std.Json)
+pub struct Lines { pub additions: u64, pub deletions: u64 }
 @derive(std.Json)
 pub struct PrPage { pub prs: Vec<PrSummary>, pub refreshedAt: i64 = 0, pub more: bool = false }
 

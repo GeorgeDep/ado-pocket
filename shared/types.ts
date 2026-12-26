@@ -30,6 +30,8 @@ export type PrSummary = {
   failedChecks: number;
   unread: boolean;
 };
+export type LineTotal = { additions: number; deletions: number };
+export type ListedPr = PrSummary & { lines: LineTotal | null };
 
 export type Check = {
   id: string;

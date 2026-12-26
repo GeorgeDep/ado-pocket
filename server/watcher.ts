@@ -1,12 +1,12 @@
-import type { Check, PrSummary, Thread } from '../shared/types';
+import type { Check, ListedPr, Thread } from '../shared/types';
 import { listPrs, type PrRef, rawPr, repositories, reviewState, whoAmI } from './ado/api';
 import { classify, type Me, needsResolving, summary } from './ado/map';
 import type { RawPr } from './ado/raw';
 import { type Alert, alertsFor, type Tracked, track } from './alerts';
 import type { Events } from './events';
-import { ensureCommits } from './git';
 import { mapLimited } from './limited';
 import type { Store } from './store';
+import type { Totals } from './totals';
 
 const OTHERS_EVERY = 5;
 const CONCURRENCY = 5;
@@ -18,9 +18,10 @@ const countOpen = ({ threads, checks }: { threads: Thread[]; checks: Check[] }):
   failedChecks: checks.filter((c) => c.state === 'failed').length,
 });
 
-export function createWatcher(store: Store, notify: (alerts: Alert[]) => Promise<void>, { emit }: Events) {
+type Deps = { store: Store; notify: (alerts: Alert[]) => Promise<void>; events: Events; totals: Totals };
+
+export function createWatcher({ store, notify, events: { emit }, totals }: Deps) {
   const counts = new Map<number, Counts>();
-  const fetched = new Set<string>();
   let active: RawPr[] = [];
   let refreshedAt = 0;
   let cycle = 0;
@@ -67,23 +68,12 @@ export function createWatcher(store: Store, notify: (alerts: Alert[]) => Promise
       changed.push(Number(id));
     }
     store.set('snapshots', snapshots);
-    prefetch(latest);
+    totals.count(latest).then((more) => more && emit({ type: 'list' }));
     active = latest;
     refreshedAt = Date.now();
     if (changed.length > 0) emit({ type: 'list' });
     for (const id of changed) emit({ type: 'pr', id });
     if (alerts.length > 0) await notify(alerts);
-  }
-
-  async function prefetch(prs: RawPr[]) {
-    for (const pr of prs) {
-      const head = pr.lastMergeSourceCommit?.commitId;
-      if (!head || fetched.has(head)) continue;
-      await ensureCommits(pr.repository.id, [head]).then(
-        () => fetched.add(head),
-        (e: Error) => console.error('prefetch failed:', e.message),
-      );
-    }
   }
 
   function refresh(): Promise<void> {
@@ -96,16 +86,17 @@ export function createWatcher(store: Store, notify: (alerts: Alert[]) => Promise
   return {
     refresh,
     refreshedAt: () => refreshedAt,
-    async list(): Promise<PrSummary[]> {
+    async list(): Promise<ListedPr[]> {
       if (refreshedAt === 0) await refresh();
       const [me, repos] = await Promise.all([whoAmI(), repositories()]);
       const unread = store.unread();
-      return active.map((pr) =>
-        summary(pr, me, repos, {
+      return active.map((pr) => ({
+        ...summary(pr, me, repos, {
           ...(counts.get(pr.pullRequestId) ?? { activeThreads: 0, failedChecks: 0 }),
           unread: unread.has(pr.pullRequestId),
         }),
-      );
+        lines: totals.of(pr),
+      }));
     },
     async touch(ref: PrRef) {
       await running?.catch(() => {});

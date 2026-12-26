@@ -157,9 +157,27 @@ pub fn run_icon(mut v: ui.View<Msg>, key: str, state: RunState, size: f32, ink: 
 
 pub fn words(mut v: ui.View<Msg>, texts: [str], ink: ui.Color) { for i in 0..texts.len() { if !texts[i].is_empty() { say(mut v, "word$i", texts[i], regular(SMALL), ink) } } }
 
+/// The room a pull request's repository has beside everything else on its second line.
+priv fn repo_room(mut look: Look, pr: PrSummary, age: str, votes: u64, room: f32) -> f32 needs { Mac } {
+    let gap: f32 = 7.0
+    let left = room - look.widths.of("#${pr.id}", regular(SMALL)) - look.widths.of(age, regular(SMALL)) - 3.0 * gap
+    if pr.isDraft { left -= look.widths.of("Draft", medium(10.5)) + 14.0 + gap }
+    if pr.autoComplete { left -= look.widths.of("Auto", medium(10.5)) + 14.0 + gap }
+    if pr.lines is .Some(l) { left -= look.lines_wide(l, gap) }
+    if pr.activeThreads > 0 { left -= look.widths.of("${pr.activeThreads}", regular(SMALL)) + 17.5 + gap }
+    let icons = votes + (if pr.conflicts { 1u64 } else { 0u64 }) + (if pr.failedChecks > 0 { 1u64 } else { 0u64 })
+    left - icons.to_f32() * (15.0 + gap)
+}
+
 priv fn pr_row(mut look: Look, mut v: ui.View<Msg>, s: State, pr: PrSummary, on: bool, wide: f32) needs { Mac } {
     let ink = look.inks(on)
     let vote = my_vote(pr.reviewers, s.me().id)
+    let votes: u64 = if pr.group is .review && vote != 0 { 1 } else { 0 }
+    if pr.group is .mine { for r in pr.reviewers { if r.vote != 0 { votes += 1 } } }
+    let age = s.clock.age(pr.closedAt ?? pr.createdAt)
+    let room = repo_room(mut look, pr, age, votes, wide - 60.0)
+    let fits = look.widths.of(pr.repo.short, regular(SMALL)) <= room
+    let repo = if !fits && room < 24.0 { "" } else { look.widths.cut(pr.repo.short, regular(SMALL), room) }
     v.row_ix(pr.id, ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: inset(14.0, 9.0, 12.0, 9.0), style: v.style(row_style(look, on)) }) { mut v =>
         v.on_click(.OpenPr { id: pr.id })
         v.row("lead", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
@@ -168,9 +186,10 @@ priv fn pr_row(mut look: Look, mut v: ui.View<Msg>, s: State, pr: PrSummary, on:
         v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
             v.text_box("title", pr.title, .Fixed(wide - 60.0), .Hug, v.style(ui.Style { font: if pr.unread { semibold(BODY) } else { regular(BODY) }, color: .Some(ink.text) }))
             v.row("meta", ui.Box { w: .Fill, h: .Fixed(18.0), align: .Center, gap: 7.0 }) { mut v =>
-                words(mut v, ["#${pr.id}", pr.repo.short.clone(), s.clock.age(pr.closedAt ?? pr.createdAt)], ink.muted)
+                words(mut v, ["#${pr.id}", repo, age], ink.muted)
                 if pr.isDraft { tag(look, mut v, "draft", "Draft", .Some(ink.muted)) }
                 v.spacer("mid", .Fill, .Fixed(1.0))
+                if pr.lines is .Some(l) { line_counts(mut v, l, ink) }
                 if pr.autoComplete { tag(look, mut v, "auto", "Auto", .Some(ink.muted)) }
                 if pr.conflicts { symbol(mut v, "conflicts", "alert", 13.0, ink.warn) }
                 if pr.failedChecks > 0 { symbol(mut v, "failed", "x-circle-fill", 13.0, ink.bad) }

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, test } from 'bun:test';
 import { forgetPermissions } from '../server/ado/permissions';
-import type { ChangedFile, FileDiff, PrDetail, PrSummary, Token } from '../shared/types';
+import type { ChangedFile, FileDiff, ListedPr, PrDetail, PrSummary, Token } from '../shared/types';
 import { ado, origin } from './env';
 import { ana, me } from './fake-ado';
 import { harness } from './harness';
@@ -58,6 +58,23 @@ test('splits pull requests into to review, mine and other', async () => {
   expect(prs.find((p) => p.id === 101)).toMatchObject({ activeThreads: 1, author: { name: 'Ana Torres' } });
   const done = await ok<{ prs: PrSummary[] }>('GET', '/prs?status=completed');
   expect(done.prs.map((p) => p.id)).toEqual([90]);
+});
+
+test('lists how many lines each pull request changes', async () => {
+  const list = () => ok<{ prs: ListedPr[] }>('GET', '/prs');
+  while ((await list()).prs.some((p) => !p.lines)) await Bun.sleep(20);
+  const { prs } = await list();
+  for (const { id, lines } of prs) {
+    const pr = await detail(id);
+    const { files } = await ok<Files>('GET', `/prs/${id}/files?base=${pr.baseSha}&head=${pr.headSha}`);
+    expect(files.length).toBeGreaterThan(0);
+    expect(lines).toEqual({
+      additions: files.reduce((n, f) => n + f.additions, 0),
+      deletions: files.reduce((n, f) => n + f.deletions, 0),
+    });
+  }
+  const done = await ok<{ prs: ListedPr[] }>('GET', '/prs?status=completed');
+  expect(done.prs[0]?.lines).toEqual(prs.find((p) => p.id === 102)?.lines);
 });
 
 test('describes a pull request in full', async () => {

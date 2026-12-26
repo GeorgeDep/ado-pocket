@@ -335,3 +335,11 @@ test "the token page belongs to the organization, however it was typed" {
     assert token_page("acme.visualstudio.com") == "https://dev.azure.com/acme/_usersSettings/tokens"
     assert token_page("acme") == "https://dev.azure.com/acme/_usersSettings/tokens"
 }
+
+priv fn listed(lines: str) -> Option<PrSummary> { read<PrSummary>(200, std.bytes.of_str("{\"id\":5,\"repo\":$APP,\"title\":\"Values\",\"author\":$ANA,\"status\":\"active\",\"isDraft\":false,\"source\":\"feature\",\"target\":\"main\",\"createdAt\":\"2026-12-01T10:00:00Z\",\"reviewers\":[],\"group\":\"mine\",\"conflicts\":false,\"autoComplete\":false,\"headSha\":\"abc\",\"activeThreads\":0,\"failedChecks\":0,\"unread\":false$lines}")) }
+
+test "a pull request says how many lines it changes, unless they are not counted yet" {
+    assert listed(",\"lines\":{\"additions\":120,\"deletions\":45}") is .Some(p) && p.lines is .Some(l) && l.additions == 120 && l.deletions == 45
+    assert listed(",\"lines\":null") is .Some(p) && p.lines is .None
+    assert listed("") is .Some(p) && p.lines is .None
+}

@@ -7,6 +7,7 @@ import { createEvents } from '../server/events';
 import { createRuns } from '../server/pipelines/service';
 import { createPush } from '../server/push';
 import { openStore } from '../server/store';
+import { createTotals } from '../server/totals';
 import { createWatcher } from '../server/watcher';
 import type { Session } from '../shared/types';
 import { ado, origin, root } from './env';
@@ -21,7 +22,8 @@ export function harness(name: string, how: Session['signIn'] = 'passkey') {
   const alerts: Alert[] = [];
   const notify = async (a: Alert[]) => void alerts.push(...a);
   const events = createEvents();
-  const watcher = createWatcher(store, notify, events);
+  const totals = createTotals();
+  const watcher = createWatcher({ store, notify, events, totals });
   const runs = createRuns(store, notify, events);
   const app = createApp({
     access,
@@ -30,6 +32,7 @@ export function harness(name: string, how: Session['signIn'] = 'passkey') {
     events,
     watcher,
     runs,
+    totals,
     distDir: join(root, 'dist'),
     signIn: how,
   });

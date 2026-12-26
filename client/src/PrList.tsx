@@ -1,12 +1,12 @@
 import { AlertIcon, ChevronDownIcon, CommentIcon, SyncIcon, XCircleFillIcon } from '@primer/octicons-react';
 import { useMemo, useState } from 'react';
-import type { Group, Person, PrStatus, PrSummary } from '../../shared/types';
+import type { Group, ListedPr, Person, PrStatus, PrSummary } from '../../shared/types';
 import { call, type PrPage, queryClient, usePrs } from './api';
 import { ago, plural } from './format';
 import { inRepos, ListFrame, ListRow, matches } from './ListFrame';
 import { setPrefs, usePrefs } from './prefs';
 import { paths } from './router';
-import { Avatar, Bones, Failure, PrIcon, Segmented, VoteIcon } from './ui/bits';
+import { Avatar, Bones, Failure, LineCounts, PrIcon, Segmented, VoteIcon } from './ui/bits';
 import { useMinuteTick, usePhone } from './ui/hooks';
 import { toast } from './ui/Toast';
 
@@ -124,7 +124,7 @@ export function PrList({ me, hidden, selected, onNew, onSettings }: Props) {
   );
 }
 
-function PrRow({ pr, me, selected }: { pr: PrSummary; me: Person; selected: boolean }) {
+function PrRow({ pr, me, selected }: { pr: ListedPr; me: Person; selected: boolean }) {
   const phone = usePhone();
   const vote = myVote(pr, me);
   const votes = pr.group === 'mine' ? pr.reviewers.filter((r) => r.vote !== 0) : [];
@@ -145,6 +145,7 @@ function PrRow({ pr, me, selected }: { pr: PrSummary; me: Person; selected: bool
           <span>{ago(pr.closedAt ?? pr.createdAt)}</span>
           {pr.isDraft && <span className="tag">Draft</span>}
           <span className="pr-signals">
+            {pr.lines && <LineCounts {...pr.lines} />}
             {pr.autoComplete && <span className="tag">Auto</span>}
             {pr.conflicts && <AlertIcon className="tone-warn" aria-label="Conflicts" />}
             {pr.failedChecks > 0 && (

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ChangedFile, FileStatus } from '../shared/types';
+import type { ChangedFile, FileStatus, LineTotal } from '../shared/types';
 import { AdoError, adoAuthorization } from './ado/client';
 import { config } from './config';
 
@@ -155,6 +155,13 @@ export async function changedFiles(repoId: string, base: string, head: string) {
     git([...common, '--numstat', base, head]),
   ]);
   return parseRaw(raw, numstat);
+}
+
+export async function lineTotal(repoId: string, target: string, head: string): Promise<LineTotal> {
+  const range = `${target}...${head}`;
+  const said = await git(['-C', gitDir(repoId), 'diff', '--shortstat', '-M', '--no-ext-diff', range]);
+  const count = (what: RegExp) => Number(what.exec(said)?.[1] ?? 0);
+  return { additions: count(/(\d+) insertion/), deletions: count(/(\d+) deletion/) };
 }
 
 export async function parentOf(repoId: string, sha: string): Promise<string> {

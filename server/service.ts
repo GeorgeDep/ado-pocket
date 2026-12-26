@@ -10,6 +10,7 @@ import { createRuns } from './pipelines/service';
 import { startPolling } from './polling';
 import { createPush } from './push';
 import { openStore } from './store';
+import { createTotals } from './totals';
 import { createWatcher } from './watcher';
 
 type Options = { access: Access; distDir: string; signIn: Session['signIn'] };
@@ -22,9 +23,10 @@ export function startService({ access, distDir, signIn }: Options) {
     for (const alert of alerts) events.emit({ type: 'alert', ...alert });
     await push.send(alerts);
   };
-  const watcher = createWatcher(store, notify, events);
+  const totals = createTotals();
+  const watcher = createWatcher({ store, notify, events, totals });
   const runs = createRuns(store, notify, events);
-  const app = createApp({ access, store, push, events, watcher, runs, distDir, signIn });
+  const app = createApp({ access, store, push, events, watcher, runs, totals, distDir, signIn });
 
   onAzureState(() => events.emit({ type: 'azure' }));
   const stopPolling = config.watch
