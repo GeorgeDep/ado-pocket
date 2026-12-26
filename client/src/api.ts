@@ -201,7 +201,7 @@ export const useCodeFile = (repoId: string, commit: string, path: string) =>
 export const SHORTEST_SEARCH = 2;
 const useFound = <T>(what: 'files' | 'search', repoId: string, commit: string, q: string, enabled: boolean) =>
   useQuery({
-    queryKey: ['found', what, repoId, commit, q],
+    queryKey: ['code', what, repoId, commit, q],
     queryFn: ({ signal }) =>
       call<T>('GET', `/repos/${repoId}/${what}?${new URLSearchParams({ commit, q })}`, undefined, signal),
     enabled: enabled && commit !== '',
