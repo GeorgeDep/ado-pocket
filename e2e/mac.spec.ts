@@ -183,7 +183,7 @@ test('resolves and replies to a thread', async ({ app }) => {
   await thread.getByLabel('Reply').fill('Yes, it should');
   await thread.getByRole('button', { name: 'Reply and resolve' }).click();
   await expect(page.locator('.thread.folded')).toContainText('Resolved');
-  expect((await app.writes()).map((w) => w.method)).toEqual(['POST', 'PATCH']);
+  await expect.poll(async () => (await app.writes()).map((w) => w.method)).toEqual(['POST', 'PATCH']);
 });
 
 test('suggests a change to a line and applies it to the branch', async ({ app }) => {
