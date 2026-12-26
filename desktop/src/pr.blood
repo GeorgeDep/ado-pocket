@@ -245,8 +245,6 @@ pub fn section_head(look: Look, mut v: ui.View<Msg>, title: str, wide: f32, add:
     }
 }
 
-pub fn link_style(look: Look) -> ui.Style { ui.Style { bg: .Some(clear()), hover_bg: .Some(look.p.hover), pressed_bg: .Some(look.p.press), radius: 6.0 } }
-
 priv fn details(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrDetail, wide: f32) needs { Mac } {
     let q = look.p
     let open = d.status is .active
