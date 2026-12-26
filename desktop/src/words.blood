@@ -155,6 +155,36 @@ pub fn run_label(s: RunState) -> str {
 
 pub fn holds(text: str, part: str) -> bool { part.is_empty() || text.lower().contains(part.lower()) }
 
+const ACCENTED: [(str, str); 19] = [("a", "àáâãäåāăą"), ("c", "çćĉċč"), ("d", "ď"), ("e", "èéêëēĕėęě"), ("g", "ĝğġģ"), ("h", "ĥ"), ("i", "ìíîïĩīĭį"), ("j", "ĵ"), ("k", "ķ"), ("l", "ĺļľ"), ("n", "ñńņň"), ("o", "òóôõöōŏőơ"), ("r", "ŕŗř"), ("s", "śŝşšș"), ("t", "ţťț"), ("u", "ùúûüũūŭůűųư"), ("w", "ŵẁẃẅ"), ("y", "ýÿŷỳ"), ("z", "źżž")]
+
+priv fn push_unaccented(mut out: str, c: str) {
+    for a in ACCENTED { if a.1.contains(c) { out.push(a.0); return } }
+    out.push(c)
+}
+
+/// The text without capitals and accents, the way the server compares it.
+pub fn fold(text: str) -> str {
+    let low = text.lower()
+    let out = ""
+    let at: u64 = 0
+    while at < low.len() {
+        let to = next_char(low, at)
+        let mark = low.byte(at) == 0xCC || (low.byte(at) == 0xCD && to > at + 1 && low.byte(at + 1) < 0xB0)
+        if to == at + 1 { out.push(low[at..to]) } else if !mark { push_unaccented(mut out, low[at..to]) }
+        at = to
+    }
+    out
+}
+
+pub fn is_address(text: str) -> bool { let low = text.trim().lower(); low.starts_with("https://") || low.starts_with("http://") }
+
+/// The pull request a text names by its number, as `12`, `#12` or `!12`; 0 when it does not.
+pub fn number_in(text: str) -> u64 {
+    let t = text.trim()
+    if t.starts_with("#") || t.starts_with("!") { t = t[1..].clone() }
+    std.text.parse_u64(t) ?? 0
+}
+
 pub fn encode(text: str) -> str {
     let out = ""
     let hex = "0123456789ABCDEF"
@@ -190,6 +220,13 @@ test "times read as the web app writes them" {
 }
 
 test "long counts are shortened" { assert short_count(9_999) == "9999" && short_count(10_000) == "10k" && short_count(52_500) == "53k" }
+
+test "accents and capitals do not matter" {
+    assert fold("Página de BÚSQUEDA") == "pagina de busqueda"
+    assert fold("Jose\u{301} Núñez") == "jose nunez"
+    assert fold("日本 100%") == "日本 100%"
+    assert number_in("#12") == 12 && number_in(" !7 ") == 7 && number_in("12a") == 0
+}
 
 test "names, paths and escapes" {
     assert initials("Ana Torres") == "AT" && initials("sam") == "S" && initials("") == ""

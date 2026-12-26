@@ -86,11 +86,40 @@ pub fn row_style(look: Look, on: bool) -> ui.Style {
     if on { ui.Style { bg: .Some(p.accent), hover_bg: .Some(p.accent), pressed_bg: .Some(p.accent) } } else { ui.Style { bg: .Some(clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press) } }
 }
 
-priv fn pr_matches(pr: PrSummary, q: str) -> bool { q.is_empty() || holds("${pr.id} ${pr.title} ${pr.author.name} ${pr.source} ${pr.repo.short}", q) }
+priv fn pr_matches(pr: PrSummary, words: [str]) -> bool {
+    let text = fold("#${pr.id} !${pr.id} ${pr.title} ${pr.author.name} ${pr.source} ${pr.repo.short}")
+    for w in words { if !text.contains(w) { return false } }
+    true
+}
 
-pub fn State.group(s: State, page: PrPage, g: Group, q: str) -> Vec<PrSummary> {
+/// The loaded pull requests that fit what was typed, and what the server found besides them.
+pub fn State.shown_prs(s: State) -> Vec<PrSummary> {
+    let loaded: Vec<PrSummary> = match s.page().value { .Some(page) => page.prs.clone(), .None => [] }
+    if !s.is_searching() { return [pr.clone() for pr in loaded if s.in_repos(pr.repo.id)] }
+    if !(s.status is .active) { if s.active.value is .Some(page) { for pr in page.prs { loaded.retain({ x => x.id != pr.id }); loaded.push(pr.clone()) } } }
+    let q = s.text("prs").trim()
+    let words = fold(q).split_whitespace()
+    let address = is_address(q)
+    let out = [pr.clone() for pr in loaded if !address && s.in_repos(pr.repo.id) && pr_matches(pr, words)]
+    if s.found.value is .Some(f) {
+        let answered = s.is_answered()
+        for pr in f.prs {
+            if out.find_index({ x => x.id == pr.id }) is .Some(_) { continue }
+            if !answered && (address || !s.in_repos(pr.repo.id) || !pr_matches(pr, words)) { continue }
+            out.push(match loaded.find_index({ x => x.id == pr.id }) { .Some(at) => loaded[at].clone(), .None => pr.clone() })
+        }
+    }
+    let number = number_in(q)
+    out.sort_by({ a, b =>
+        let (x, y): (u64, u64) = (if a.id == number { 0 } else { 1 }, if b.id == number { 0 } else { 1 })
+        x.cmp(y).then(b.id.cmp(a.id))
+    })
+    out
+}
+
+pub fn State.group(s: State, shown: [PrSummary], g: Group) -> Vec<PrSummary> {
     let me = s.me().id
-    let out = [pr.clone() for pr in page.prs if pr.group == g && s.in_repos(pr.repo.id) && pr_matches(pr, q)]
+    let out = [pr.clone() for pr in shown if pr.group == g && pr.status == s.status]
     if g is .review && s.status is .active {
         out.sort_by({ a, b =>
             let (x, y): (u64, u64) = (if my_vote(a.reviewers, me) != 0 { 1 } else { 0 }, if my_vote(b.reviewers, me) != 0 { 1 } else { 0 })
@@ -102,23 +131,45 @@ pub fn State.group(s: State, page: PrPage, g: Group, q: str) -> Vec<PrSummary> {
 
 priv fn pr_rows(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { Mac } {
     let page = s.page()
-    let .Some(prs) = page.value else {
+    let searching = s.is_searching()
+    if page.value is .None {
         if page.why.is_empty() { bones(look, mut v, "bones", 12) } else { failure(look, mut v, "why", page.why) }
-        return
+        if !searching { return }
     }
-    let q = s.text("prs").trim()
-    let total: u64 = 0
+    let all = s.shown_prs()
     let shown = match s.pr { .Some(p) => p.id, .None => 0 }
     for g in [(Group.review, "To review"), (Group.mine, "Mine"), (Group.other, "Other")] {
-        let mine = s.group(prs, g.0, q)
+        let mine = s.group(all, g.0)
         if mine.is_empty() { continue }
-        total += mine.len()
-        let closed = s.prefs.collapsed.contains(g.1) && q.is_empty()
+        let closed = s.prefs.collapsed.contains(g.1) && !searching
         heading(look, mut v, g.1, g.1, mine.len(), .Some(closed))
         if !closed { for pr in mine { pr_row(mut look, mut v, s, pr, pr.id == shown, wide) } }
     }
-    if total == 0 { empty(look, mut v, "none", if q.is_empty() && s.prefs.repos.is_empty() { "No pull requests" } else { "No pull requests match" }) }
-    if prs.more { load_more(look, mut v, s.net.asking("/api/prs?status=${status_id(s.status)}&skip=${prs.prs.len()}")) }
+    for g in [(PrStatus.active, "Open"), (PrStatus.completed, "Completed"), (PrStatus.abandoned, "Abandoned")] {
+        let rest = [pr.clone() for pr in all if pr.status == g.0 && pr.status != s.status]
+        if rest.is_empty() { continue }
+        heading(look, mut v, g.1, g.1, rest.len(), .None)
+        for pr in rest { pr_row(mut look, mut v, s, pr, pr.id == shown, wide) }
+    }
+    if searching { search_end(look, mut v, s, all.is_empty()); return }
+    if all.is_empty() && page.value is .Some(_) { empty(look, mut v, "none", if s.prefs.repos.is_empty() { "No pull requests" } else { "No pull requests match" }) }
+    if page.value is .Some(prs) { if prs.more { load_more(look, mut v, s.net.asking("/api/prs?status=${status_id(s.status)}&skip=${prs.prs.len()}")) } }
+}
+
+priv fn search_end(look: Look, mut v: ui.View<Msg>, s: State, none: bool) {
+    let answered = s.is_answered()
+    let collecting = s.is_collecting()
+    if !s.found.why.is_empty() && (!answered || collecting) { failure(look, mut v, "search-why", s.found.why) }
+    else if collecting || (!answered && s.overdue) {
+        v.row("searching", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .Center, pad: ui.Insets.all(20.0) }) { mut v =>
+            spinner(mut v, "turning", 14.0, look.p.muted)
+            say(mut v, "text", "Searching", regular(BODY), look.p.muted)
+        }
+    }
+    else if answered && none { empty(look, mut v, "none", "No pull requests match") }
+    if !answered { return }
+    let .Some(f) = s.found.value else { return }
+    if f.more && !f.prs.is_empty() { load_more(look, mut v, s.net.asking("/api/prs/search?${s.search()}&before=${f.prs[f.prs.len() - 1].id}")) }
 }
 
 priv fn load_more(look: Look, mut v: ui.View<Msg>, busy: bool) {

@@ -5,6 +5,7 @@ import { createApp } from '../server/app';
 import { config } from '../server/config';
 import { createEvents } from '../server/events';
 import { createRuns } from '../server/pipelines/service';
+import { createPrSearch } from '../server/pr-search';
 import { createPush } from '../server/push';
 import { openStore } from '../server/store';
 import { createTotals } from '../server/totals';
@@ -23,7 +24,8 @@ export function harness(name: string, how: Session['signIn'] = 'passkey') {
   const notify = async (a: Alert[]) => void alerts.push(...a);
   const events = createEvents();
   const totals = createTotals();
-  const watcher = createWatcher({ store, notify, events, totals });
+  const search = createPrSearch(store, 0);
+  const watcher = createWatcher({ store, notify, events, totals, search });
   const runs = createRuns(store, notify, events);
   const app = createApp({
     access,
@@ -33,6 +35,7 @@ export function harness(name: string, how: Session['signIn'] = 'passkey') {
     watcher,
     runs,
     totals,
+    search,
     distDir: join(root, 'dist'),
     signIn: how,
   });
@@ -43,9 +46,11 @@ export function harness(name: string, how: Session['signIn'] = 'passkey') {
     events,
     watcher,
     runs,
+    search,
     cookie: signIn(access),
     request: (path: string, init?: RequestInit) => app.request(path, init, { origin }),
     close() {
+      search.stop();
       store.close();
       access.close();
     },

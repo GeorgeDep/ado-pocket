@@ -20,6 +20,17 @@ test('goes from the list to a file and back', async ({ app }) => {
   await expect(here(page).getByRole('heading', { name: /To review/ })).toBeVisible();
 });
 
+test('finds a pull request that was completed long ago and returns to the search', async ({ app }) => {
+  const page = await app.open('/');
+  await here(page).getByLabel('Filter pull requests').fill('torres one pass');
+  await expect(here(page).getByRole('heading', { name: 'Completed' })).toBeVisible();
+  await here(page).getByText('Load the orders in one pass').tap();
+  await expect(here(page).getByRole('heading', { level: 1 })).toHaveText(/Load the orders in one pass/);
+  await here(page).getByRole('button', { name: 'Back' }).tap();
+  await expect(here(page).getByLabel('Filter pull requests')).toHaveValue('torres one pass');
+  await expect(here(page).getByText('Load the orders in one pass')).toBeVisible();
+});
+
 test('swipes between files', async ({ app }) => {
   const page = await app.open('/pr/101/changes/src/added.sql');
   await expect(here(page).getByText('2 of 5')).toBeVisible();

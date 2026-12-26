@@ -22,22 +22,14 @@ export async function refreshLists() {
   try {
     await call('POST', '/refresh');
     await Promise.all(
-      ['prs', 'runs', 'environments'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+      ['prs', 'found', 'runs', 'environments'].map((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }),
+      ),
     );
   } catch (e) {
     toast.error((e as Error).message);
   }
 }
-
-export const inRepos = (repos: string[], id: string) => repos.length === 0 || repos.includes(id);
-
-export const matches = (text: string, ...fields: (string | number | undefined)[]) => {
-  const hay = fields.join(' ').toLowerCase();
-  return text
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => hay.includes(word));
-};
 
 export function useRepoFilter(): { items: MenuItem[]; label: string } {
   const { repos: chosen } = usePrefs();

@@ -28,6 +28,31 @@ pub fn State.load_prs(mut s: State, status: PrStatus, skip: u64 = 0) {
     s.net.ask(.Prs { status, skip }, "GET", "/api/prs?status=${status_id(status)}$more")
 }
 
+pub fn State.search(s: State) -> str {
+    let repos = ""
+    for r in s.prefs.repos { if !repos.is_empty() { repos.push(",") }; repos.push(r) }
+    "q=${encode(s.text("prs").trim())}&repos=${encode(repos)}"
+}
+
+pub fn State.is_searching(s: State) -> bool { !s.text("prs").trim().is_empty() }
+pub fn State.is_answered(s: State) -> bool { s.found.value is .Some(_) && s.found_by == s.search() }
+pub fn State.is_collecting(s: State) -> bool { s.is_searching() && s.is_answered() && (match s.found.value { .Some(f) => !f.complete, .None => false }) }
+
+/// The search is another one now; it is asked for once it has stayed the same for a moment.
+pub fn State.search_anew(mut s: State) {
+    if !s.is_searching() { s.found = unloaded<FoundPrs>(); s.found_by = "" }
+    s.found.why = ""
+    s.searches += 1
+    s.overdue = false
+}
+
+pub fn State.load_found(mut s: State, before: u64 = 0) {
+    if !s.is_searching() { return }
+    let query = s.search()
+    let older = if before > 0 { "&before=$before" } else { "" }
+    s.net.ask(.Find { query: query.clone(), more: before > 0 }, "GET", "/api/prs/search?$query$older")
+}
+
 pub fn State.load_runs(mut s: State, view: RunsView, before: str = "") {
     if view is .environments { s.net.ask(.Environments, "GET", "/api/environments"); return }
     let kind = if view is .all { "all" } else { "deployments" }
@@ -51,6 +76,7 @@ pub fn State.load_everything(mut s: State) {
     s.net.ask(.Pipelines, "GET", "/api/pipelines")
     s.load_prs(.active)
     if !(s.status is .active) { s.load_prs(s.status) }
+    s.load_found()
     s.load_runs(.deployments)
     if !(s.prefs.runsView is .deployments) { s.load_runs(s.prefs.runsView) }
     if s.pr is .Some(p) { s.load_pr(p.id) }

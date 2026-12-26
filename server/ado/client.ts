@@ -1,10 +1,13 @@
 import { accessToken, basic, SignInNeeded } from '../azure-cli';
 import { config } from '../config';
 
+const BUSY_REST_MS = 30_000;
+
 export class AdoError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly restMs = 0,
   ) {
     super(message);
   }
@@ -88,6 +91,14 @@ function readableMessage(text: string, status: number): string {
   return `Azure DevOps returned an error (${status})`;
 }
 
+/** How long Azure DevOps wants to be left alone after an answer; it says so before it starts to slow requests down. */
+export function restAfter(headers: Headers): number {
+  const number = (name: string) => Number(headers.get(name) ?? Number.NaN);
+  const asked = number('Retry-After');
+  if (asked > 0) return asked * 1000;
+  return number('X-RateLimit-Remaining') < number('X-RateLimit-Limit') / 2 ? BUSY_REST_MS : 0;
+}
+
 export async function adoFetch(path: string, options: Options = {}): Promise<Response> {
   const url = buildUrl(path, options);
   const send = async (authorization: string) =>
@@ -114,7 +125,9 @@ export async function adoFetch(path: string, options: Options = {}): Promise<Res
     throw new AzureSignInExpired();
   }
   setExpired(false);
-  if (!res.ok) throw new AdoError(readableMessage(await res.text(), res.status), res.status);
+  if (!res.ok) {
+    throw new AdoError(readableMessage(await res.text(), res.status), res.status, restAfter(res.headers));
+  }
   return res;
 }
 

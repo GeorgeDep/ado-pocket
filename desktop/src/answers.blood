@@ -30,6 +30,7 @@ pub fn answer(mut s: State, ask: Ask, status: i32, body: [u8]) {
         .Repos => if read<Vec<Repo>>(status, body) is .Some(x) { s.repos = x.clone() }
         .Pipelines => if read<Vec<Pipeline>>(status, body) is .Some(x) { s.pipelines = x.clone() }
         .Prs { status: which, skip } => prs_came(mut s, which, skip, status, body)
+        .Find { query, more } => found_came(mut s, query, more, status, body)
         .Pr { id } => pr_came(mut s, id, status, body)
         .PrRuns { id } => if read<Vec<RunSummary>>(status, body) is .Some(x) { with_pr(mut s, id, { mut p => p.runs = x.clone() }) }
         .Drafts { pr } => if read<Vec<Draft>>(status, body) is .Some(x) { with_pr(mut s, pr, { mut p => { p.drafts = x.clone(); p.marks += 1 } }) }
@@ -101,6 +102,25 @@ priv fn prs_came(mut s: State, which: PrStatus, skip: u64, status: i32, body: [u
     } }
     slot = Loaded<PrPage> { value: .Some(move next), rev: slot.rev + 1 }
     match which { .active => s.active = move slot, .completed => s.completed = move slot, .abandoned => s.abandoned = move slot }
+}
+
+priv fn found_came(mut s: State, query: str, more: bool, status: i32, body: [u8]) {
+    if !s.is_searching() || query != s.search() { return }
+    let come = unloaded<FoundPrs>()
+    if !settle(mut come, status, body) { s.found.why = come.why; return }
+    let .Some(page) = come.value else { return }
+    let next = page.clone()
+    if s.is_answered() { if s.found.value is .Some(had) {
+        if more { next.prs = had.prs.clone(); for pr in page.prs { if next.prs.find_index({ x => x.id == pr.id }) is .None { next.prs.push(pr.clone()) } } }
+        else if page.more {
+            let last = page.prs[page.prs.len() - 1].id
+            let older = false
+            for pr in had.prs { if pr.id < last && next.prs.find_index({ x => x.id == pr.id }) is .None { next.prs.push(pr.clone()); older = true } }
+            if older { next.more = had.more }
+        }
+    } }
+    s.found = Loaded<FoundPrs> { value: .Some(move next), rev: s.found.rev + 1 }
+    s.found_by = query.clone()
 }
 
 priv fn runs_came(mut s: State, view: RunsView, more: bool, status: i32, body: [u8]) {
@@ -203,7 +223,7 @@ pub fn push(mut s: State, body: [u8]) {
     let .Some(e) = read<ServerEvent>(200, body) else { return }
     if !(s.phase is .In) { return }
     match e.r#type.clone() {
-        "list" => { s.load_prs(.active); if !(s.status is .active) { s.load_prs(s.status) } }
+        "list" => { s.load_prs(.active); if !(s.status is .active) { s.load_prs(s.status) }; s.load_found() }
         "pr" => if s.shows_pr(e.id) { s.load_pr(e.id) }
         "runs" => {
             s.load_runs(.deployments)

@@ -1,13 +1,15 @@
 import { AlertIcon, ChevronDownIcon, CommentIcon, SyncIcon, XCircleFillIcon } from '@primer/octicons-react';
 import { useMemo, useState } from 'react';
+import { inRepos } from '../../shared/search';
 import type { Group, ListedPr, Person, PrStatus, PrSummary } from '../../shared/types';
-import { call, type PrPage, queryClient, usePrs } from './api';
+import { call, type PrPage, queryClient, useFoundPrs, usePrs } from './api';
+import { findIn } from './finding';
 import { ago, plural } from './format';
-import { inRepos, ListFrame, ListRow, matches } from './ListFrame';
+import { ListFrame, ListRow } from './ListFrame';
 import { setPrefs, usePrefs } from './prefs';
 import { paths } from './router';
 import { Avatar, Bones, Failure, LineCounts, PrIcon, Segmented, VoteIcon } from './ui/bits';
-import { useMinuteTick, usePhone } from './ui/hooks';
+import { useMinuteTick, usePhone, useSettled } from './ui/hooks';
 import { toast } from './ui/Toast';
 
 const groups: { id: Group; title: string }[] = [
@@ -20,6 +22,8 @@ const statuses: { value: PrStatus; label: string }[] = [
   { value: 'completed', label: 'Completed' },
   { value: 'abandoned', label: 'Abandoned' },
 ];
+
+const TYPING_MS = 150;
 
 export const myVote = (pr: Pick<PrSummary, 'reviewers'>, me: Person) =>
   pr.reviewers.find((r) => r.id === me.id)?.vote ?? 0;
@@ -40,23 +44,45 @@ export function PrList({ me, hidden, selected, onNew, onSettings }: Props) {
   const query = usePrs(status);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  const sections = useMemo(() => {
-    const shown = (query.data?.prs ?? []).filter(
-      (pr) =>
-        inRepos(repos, pr.repo.id) &&
-        matches(text, pr.id, pr.title, pr.author.name, pr.source, pr.repo.short),
-    );
-    return groups.map((g) => ({
-      ...g,
-      prs: shown
-        .filter((pr) => pr.group === g.id)
-        .sort((a, b) =>
-          g.id === 'review' && status === 'active'
-            ? Number(myVote(a, me) !== 0) - Number(myVote(b, me) !== 0) || b.id - a.id
-            : 0,
-        ),
-    }));
-  }, [query.data, repos, text, me, status]);
+  const typed = text.trim();
+  const searching = typed !== '';
+  const asked = useSettled(typed, TYPING_MS);
+  const found = useFoundPrs(asked, repos);
+  const open = usePrs('active');
+  const pages = found.data?.pages;
+  const answered = asked === typed && !found.isPlaceholderData && pages !== undefined;
+  const finished = answered && pages.every((p) => p.complete);
+  const failed = asked === typed && found.isError && !finished;
+
+  const shown = useMemo(() => {
+    if (!searching) return (query.data?.prs ?? []).filter((pr) => inRepos(repos, pr.repo.id));
+    const project = (pages?.[0] ?? query.data)?.project;
+    return findIn({
+      text: typed,
+      repos,
+      loaded: [query.data, open.data].flatMap((p) => (p?.project === project ? (p?.prs ?? []) : [])),
+      found: pages?.flatMap((p) => p.prs) ?? [],
+      answered,
+    });
+  }, [query.data, open.data, pages, answered, repos, searching, typed]);
+
+  const sections = useMemo(
+    () =>
+      groups.map((g) => ({
+        ...g,
+        prs: shown
+          .filter((pr) => pr.status === status && pr.group === g.id)
+          .sort((a, b) =>
+            g.id === 'review' && status === 'active'
+              ? Number(myVote(a, me) !== 0) - Number(myVote(b, me) !== 0) || b.id - a.id
+              : 0,
+          ),
+      })),
+    [shown, me, status],
+  );
+  const elsewhere = statuses
+    .filter((s) => s.value !== status)
+    .map((s) => ({ ...s, prs: shown.filter((pr) => pr.status === s.value) }));
 
   const toggle = (id: Group) =>
     setPrefs({ collapsed: collapsed.includes(id) ? collapsed.filter((c) => c !== id) : [...collapsed, id] });
@@ -75,7 +101,7 @@ export function PrList({ me, hidden, selected, onNew, onSettings }: Props) {
     setLoadingMore(false);
   };
 
-  const total = sections.reduce((n, s) => n + s.prs.length, 0);
+  const row = (pr: ListedPr) => <PrRow key={pr.id} pr={pr} me={me} selected={pr.id === selected} />;
 
   return (
     <ListFrame
@@ -90,12 +116,14 @@ export function PrList({ me, hidden, selected, onNew, onSettings }: Props) {
     >
       {query.isPending && <Bones rows={12} />}
       {query.isError && !query.data && <Failure error={query.error} onRetry={query.refetch} />}
-      {query.data && total === 0 && (
-        <p className="empty">{text || repos.length > 0 ? 'No pull requests match' : 'No pull requests'}</p>
+      {shown.length === 0 && (searching ? finished : query.data) && (
+        <p className="empty">
+          {searching || repos.length > 0 ? 'No pull requests match' : 'No pull requests'}
+        </p>
       )}
       {sections.map(({ id, title, prs }) => {
         if (prs.length === 0) return null;
-        const closed = collapsed.includes(id) && !text;
+        const closed = collapsed.includes(id) && !searching;
         return (
           <section key={id} className="group">
             <h2>
@@ -105,19 +133,38 @@ export function PrList({ me, hidden, selected, onNew, onSettings }: Props) {
                 <span className="count">{prs.length}</span>
               </button>
             </h2>
-            {!closed && (
-              <ul>
-                {prs.map((pr) => (
-                  <PrRow key={pr.id} pr={pr} me={me} selected={pr.id === selected} />
-                ))}
-              </ul>
-            )}
+            {!closed && <ul>{prs.map(row)}</ul>}
           </section>
         );
       })}
-      {query.data?.more && (
-        <button type="button" className="button wide" disabled={loadingMore} onClick={more}>
-          {loadingMore ? <SyncIcon className="spin" /> : 'Load more'}
+      {elsewhere.map(
+        ({ value, label, prs }) =>
+          prs.length > 0 && (
+            <section key={value} className="group">
+              <h2>
+                <span>
+                  {label}
+                  <span className="count">{prs.length}</span>
+                </span>
+              </h2>
+              <ul>{prs.map(row)}</ul>
+            </section>
+          ),
+      )}
+      {searching && failed && <Failure error={found.error as Error} onRetry={found.refetch} />}
+      {searching && !failed && !finished && (
+        <p className="searching">
+          <SyncIcon className="spin" /> Searching
+        </p>
+      )}
+      {(searching ? answered && found.hasNextPage : query.data?.more) && (
+        <button
+          type="button"
+          className="button wide"
+          disabled={loadingMore || found.isFetchingNextPage}
+          onClick={() => (searching ? found.fetchNextPage() : more())}
+        >
+          {loadingMore || found.isFetchingNextPage ? <SyncIcon className="spin" /> : 'Load more'}
         </button>
       )}
     </ListFrame>

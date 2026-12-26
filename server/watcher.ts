@@ -5,6 +5,7 @@ import type { RawPr } from './ado/raw';
 import { type Alert, alertsFor, type Tracked, track } from './alerts';
 import type { Events } from './events';
 import { mapLimited } from './limited';
+import type { PrSearch } from './pr-search';
 import type { Store } from './store';
 import type { Totals } from './totals';
 
@@ -18,9 +19,15 @@ const countOpen = ({ threads, checks }: { threads: Thread[]; checks: Check[] }):
   failedChecks: checks.filter((c) => c.state === 'failed').length,
 });
 
-type Deps = { store: Store; notify: (alerts: Alert[]) => Promise<void>; events: Events; totals: Totals };
+type Deps = {
+  store: Store;
+  notify: (alerts: Alert[]) => Promise<void>;
+  events: Events;
+  totals: Totals;
+  search: PrSearch;
+};
 
-export function createWatcher({ store, notify, events: { emit }, totals }: Deps) {
+export function createWatcher({ store, notify, events: { emit }, totals, search }: Deps) {
   const counts = new Map<number, Counts>();
   let active: RawPr[] = [];
   let refreshedAt = 0;
@@ -46,6 +53,7 @@ export function createWatcher({ store, notify, events: { emit }, totals }: Deps)
   async function run() {
     const me = await whoAmI();
     const latest = await listPrs('active');
+    search.save(latest);
     const known = store.get<Record<string, Tracked>>('snapshots');
     const snapshots = known ?? {};
     const includeOthers = cycle++ % OTHERS_EVERY === 0;
@@ -101,6 +109,7 @@ export function createWatcher({ store, notify, events: { emit }, totals }: Deps)
     async touch(ref: PrRef) {
       await running?.catch(() => {});
       const [me, pr] = await Promise.all([whoAmI(), rawPr(ref)]);
+      search.save([pr]);
       const others = active.filter((p) => p.pullRequestId !== ref.id);
       if (pr.status === 'active') {
         counts.set(ref.id, countOpen(await reviewState(ref, me)));

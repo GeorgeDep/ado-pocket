@@ -26,8 +26,12 @@ pub fn sheet_key(sheet: Sheet) -> str { match sheet { .People { .. } => "people"
 
 pub fn update(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) {
     if m is .FocusAt { id } { c.focus(id); return }
-    let toasts = s.toasts.len()
+    let (toasts, searches) = (s.toasts.len(), s.searches)
     handle(mut s, move m)
+    if s.searches > searches && s.is_searching() {
+        c.after(std.time.millis(150), .Settled { search: s.searches })
+        c.after(std.time.millis(400), .Overdue { search: s.searches })
+    }
     if s.toasts.len() > toasts { c.after(std.time.seconds(5), .Later) }
 }
 
@@ -69,6 +73,9 @@ pub fn handle(mut s: State, move m: Msg) {
         .UseProject { organization, tenant, project } => use_project(mut s, organization, tenant, project)
         .Phone { way } => set_phone(mut s, way)
         .PhoneLook => phone_look(mut s)
+        .Search => if s.is_collecting() { s.load_found() }
+        .Settled { search } => if search == s.searches { s.load_found() }
+        .Overdue { search } => if search == s.searches { s.overdue = true }
         .Disconnect { id } => s.net.ask(.Phone, "DELETE", "/api/desktop/phone/devices/${encode(id)}")
         .Refresh => if s.phase is .In { s.net.ask(.Silent, "POST", "/api/refresh", .Json { text: "{}" }); s.load_everything() }
 
@@ -137,6 +144,7 @@ pub fn handle(mut s: State, move m: Msg) {
 
         .Change { prefs } => {
             let before = std.mem.replace(mut s.prefs, prefs.clone())
+            if before.repos != s.prefs.repos { s.search_anew() }
             if before.runsView != s.prefs.runsView || before.repos != s.prefs.repos { s.load_runs(s.prefs.runsView) }
             if before.ignoreSpace != s.prefs.ignoreSpace { load_shown(mut s) }
         }
@@ -299,12 +307,14 @@ pub fn State.unsent(s: State) -> Vec<Unsent> {
 }
 
 priv fn refilter(mut s: State) {
+    s.search_anew()
     s.load_runs(s.prefs.runsView)
     if s.menu is .Some(menu) { if menu.stays is .Repos { let at = menu.at; s.menu = .Some(menu_of(s, at, .Repos)) } }
 }
 
 priv fn more(mut s: State) {
     if s.section is .prs {
+        if s.is_searching() { if s.found.value is .Some(f) { if !f.prs.is_empty() { s.load_found(f.prs[f.prs.len() - 1].id) } }; return }
         let page = s.page()
         if page.value is .Some(p) { s.load_prs(s.status, p.prs.len()) }
         return
@@ -476,7 +486,7 @@ priv fn copy_log(mut s: State) {
 priv fn escape(mut s: State) {
     if s.menu is .Some(_) { s.menu = .None; return }
     if !s.sheets.is_empty() { let _ = s.sheets.try_pop(); return }
-    if s.filtering { let name = if s.section is .prs { "prs" } else { "runs" }; s.texts.insert(name, ""); return }
+    if s.filtering { let name = if s.section is .prs { "prs" } else { "runs" }; s.texts.insert(name, ""); s.search_anew(); return }
     let area = s.typing()
     if !area.is_empty() && !area.starts_with("new:") {
         if s.writes(area) && s.area(area).trim().is_empty() { s.unwrite(area) }

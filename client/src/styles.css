@@ -418,6 +418,20 @@ svg {
   text-align: center;
   color: var(--muted);
 }
+.searching {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px;
+  color: var(--muted);
+  animation: appear 0s 400ms both;
+}
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
 .failure {
   flex: 1;
   display: grid;

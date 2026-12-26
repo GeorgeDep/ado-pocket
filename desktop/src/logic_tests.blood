@@ -542,3 +542,77 @@ test "what waits for an environment opens in the list and closes again" {
     handle(mut s, .Unfold { deployment: "3 1" })
     assert s.unfolded.is_empty()
 }
+
+priv fn a_pr(id: u64, title: str, status: str, rest: str = "") -> str { "{\"id\":$id,\"repo\":$APP,\"title\":\"$title\",\"author\":$ANA,\"status\":\"$status\",\"isDraft\":false,\"source\":\"feature\",\"target\":\"main\",\"createdAt\":\"2026-12-01T10:00:00Z\",\"reviewers\":[],\"group\":\"other\",\"conflicts\":false,\"autoComplete\":false,\"headSha\":\"abc\",\"activeThreads\":0,\"failedChecks\":0,\"unread\":false$rest}" }
+
+priv fn settle_search(mut s: State) { let search = s.searches; handle(mut s, .Settled { search }) }
+
+priv fn finding(text: str) -> State {
+    let s = signed_in()
+    comes(mut s, .Prs { status: .active, skip: 0 }, 200, "{\"prs\":[${a_pr(9, "Página de búsqueda", "active", ",\"lines\":{\"additions\":1,\"deletions\":2}")},${a_pr(8, "Orders", "active")}]}")
+    s.net.out = []
+    handle(mut s, .Type { name: "prs", text: text.clone() })
+    settle_search(mut s)
+    s
+}
+
+priv fn shown_ids(s: State) -> Vec<u64> { [pr.id for pr in s.shown_prs()] }
+
+test "loaded pull requests that match show at once, and those the server finds join them" {
+    let s = finding("busqueda pagina")
+    assert asked(s, "/api/prs/search?q=busqueda%20pagina&repos=")
+    assert shown_ids(s) == [9] && !s.is_answered()
+    comes(mut s, .Find { query: s.search(), more: false }, 200, "{\"prs\":[${a_pr(9, "Página de búsqueda", "active")},${a_pr(3, "Búsqueda en la página", "completed")}],\"more\":true,\"complete\":true}")
+    assert shown_ids(s) == [9, 3] && s.is_answered() && !s.is_collecting()
+    assert s.shown_prs()[0].lines is .Some(_)
+    s.net.out = []
+    handle(mut s, .More)
+    assert asked(s, "/api/prs/search?q=busqueda%20pagina&repos=&before=3")
+    comes(mut s, .Find { query: s.search(), more: true }, 200, "{\"prs\":[${a_pr(2, "Página, búsqueda", "abandoned")}],\"more\":false,\"complete\":true}")
+    assert shown_ids(s) == [9, 3, 2]
+    handle(mut s, .Type { name: "prs", text: "" })
+    assert shown_ids(s) == [9, 8] && s.found.value is .None
+}
+
+test "a late answer does not replace the one to what was typed since" {
+    let s = finding("ord")
+    let (first, before) = (s.search(), s.searches)
+    s.net.out = []
+    handle(mut s, .Type { name: "prs", text: "orders" })
+    handle(mut s, .Settled { search: before })
+    assert s.net.out.is_empty()
+    settle_search(mut s)
+    let second = s.search()
+    comes(mut s, .Find { query: second, more: false }, 200, "{\"prs\":[${a_pr(4, "Old orders", "completed")}],\"more\":false,\"complete\":true}")
+    comes(mut s, .Find { query: first, more: false }, 200, "{\"prs\":[${a_pr(5, "Ordinary", "completed")}],\"more\":false,\"complete\":true}")
+    assert shown_ids(s) == [8, 4]
+    handle(mut s, .Repo { id: "api" })
+    settle_search(mut s)
+    assert asked(s, "/api/prs/search?q=orders&repos=api") && shown_ids(s).is_empty()
+}
+
+test "an unfinished search is asked again, and a pasted address waits for the server" {
+    let s = finding("nothing")
+    comes(mut s, .Find { query: s.search(), more: false }, 200, "{\"prs\":[],\"more\":false,\"complete\":false}")
+    assert s.is_collecting()
+    s.net.out = []
+    handle(mut s, .Search)
+    assert asked(s, "/api/prs/search?q=nothing&repos=")
+    comes(mut s, .Find { query: s.search(), more: false }, 200, "{\"prs\":[],\"more\":false,\"complete\":true}")
+    assert !s.is_collecting()
+
+    let pasted = finding("https://dev.azure.com/acme/Shop/_git/app/pullrequest/8")
+    assert shown_ids(pasted).is_empty()
+    comes(mut pasted, .Find { query: pasted.search(), more: false }, 200, "{\"prs\":[${a_pr(8, "Orders", "active")}],\"more\":false,\"complete\":true}")
+    assert shown_ids(pasted) == [8]
+}
+
+test "a search in one project leaves nothing for the next" {
+    let s = finding("orders")
+    let query = s.search()
+    comes(mut s, .Find { query: query.clone(), more: false }, 200, "{\"prs\":[${a_pr(4, "Old orders", "completed")}],\"more\":false,\"complete\":true}")
+    s.prefs = Prefs { account: .microsoft, organization: "acme", projectId: "p1", project: "Shop" }
+    handle(mut s, .UseProject { organization: "acme", tenant: "t1", project: Project { id: "p2", name: "Archive" } })
+    comes(mut s, .Find { query, more: false }, 200, "{\"prs\":[${a_pr(4, "Old orders", "completed")}],\"more\":false,\"complete\":true}")
+    assert shown_ids(s).is_empty() && s.found.value is .None && !s.is_searching()
+}

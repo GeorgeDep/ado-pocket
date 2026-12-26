@@ -32,6 +32,8 @@ export type PrSummary = {
 };
 export type LineTotal = { additions: number; deletions: number };
 export type ListedPr = PrSummary & { lines: LineTotal | null };
+/** `complete` is false while pull requests that match may still be missing. */
+export type FoundPrs = { prs: ListedPr[]; more: boolean; complete: boolean; project: string };
 
 export type Check = {
   id: string;

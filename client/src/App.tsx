@@ -12,6 +12,7 @@ import {
   TagIcon,
 } from '@primer/octicons-react';
 import { type PointerEvent, useEffect, useRef, useState } from 'react';
+import { inRepos } from '../../shared/search';
 import type { Person, PrDetail, RunDetail, Session } from '../../shared/types';
 import { AzureBanner } from './AzureBanner';
 import {
@@ -30,7 +31,7 @@ import { EditPr, NewPr, type NewPrSeed } from './dialogs/PrForms';
 import { Settings } from './dialogs/Settings';
 import { ago, plural, since } from './format';
 import { Install } from './Install';
-import { inRepos, refreshLists, SectionTabs, useRepoFilter } from './ListFrame';
+import { refreshLists, SectionTabs, useRepoFilter } from './ListFrame';
 import { useLiveUpdates } from './live';
 import { clearNotifications, installed, useNotifications } from './notifications';
 import { myVote, PrList } from './PrList';
