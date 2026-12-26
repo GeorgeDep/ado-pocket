@@ -8,6 +8,7 @@ import { usePrefs } from '../prefs';
 import { goUp, navigate, paths, type Reading } from '../router';
 import { Bones, Failure } from '../ui/bits';
 import { usePhone, useSettled } from '../ui/hooks';
+import { NavBar } from '../ui/NavBar';
 import { FilePath } from './Changes';
 import { Lazy, LINE_HEIGHT } from './DiffView';
 import { SelectedText } from './SelectedText';
@@ -49,18 +50,11 @@ export function CodeScreen({ pr, path, reading, onSearch }: FileProps) {
   const [dir, name] = splitPath(path);
   return (
     <>
-      <header className="nav-bar">
-        <button type="button" className="icon-button" aria-label="Back" onClick={goUp}>
-          <ChevronLeftIcon size={24} />
-        </button>
-        <span className="nav-heading">
-          <strong className="ellipsis">{name}</strong>
-          {dir && <span className="ellipsis">{dir.slice(0, -1)}</span>}
-        </span>
+      <NavBar title={name} detail={dir.slice(0, -1)}>
         <button type="button" className="icon-button" aria-label="Search code" onClick={() => onSearch('')}>
           <SearchIcon size={20} />
         </button>
-      </header>
+      </NavBar>
       <div className="page">
         <FileBody pr={pr} path={path} reading={reading} onSearch={onSearch} />
       </div>
