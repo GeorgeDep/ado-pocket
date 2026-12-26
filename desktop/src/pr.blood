@@ -6,7 +6,7 @@ pub fn check_icon(mut v: ui.View<Msg>, key: str, state: CheckState, ink: Inks) {
     match state {
         .passed => symbol(mut v, key, "check-circle-fill", 14.0, ink.good),
         .failed => symbol(mut v, key, "x-circle-fill", 14.0, ink.bad),
-        .running => symbol(mut v, key, "dot-fill", 14.0, ink.warn),
+        .running => spinner(mut v, key, 14.0, ink.link),
         .waiting => symbol(mut v, key, "circle", 14.0, ink.faint),
     }
 }

@@ -309,9 +309,7 @@ priv fn more(mut s: State) {
     }
     let runs = if s.prefs.runsView is .all { s.all_runs.clone() } else { s.deployments.clone() }
     let .Some(page) = runs.value else { return }
-    let oldest = ""
-    for r in page.runs { if oldest.is_empty() || r.queuedAt < oldest { oldest = r.queuedAt.clone() } }
-    s.load_runs(s.prefs.runsView, oldest)
+    s.load_runs(s.prefs.runsView, page.reach())
 }
 
 priv const KEPT: u64 = 12

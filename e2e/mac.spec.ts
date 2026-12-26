@@ -198,6 +198,20 @@ test('filters by several repositories without closing the menu', async ({ app })
   await expect(list.getByText('Count the rows in orders')).toBeVisible();
 });
 
+test('turns a spinner on what is running and pages past a run that waits for others', async ({ app }) => {
+  const page = await app.open('/pipelines');
+  const list = page.getByRole('region', { name: 'Pipelines' });
+  await list.getByRole('tab', { name: 'All' }).click();
+  const today = list.locator('.group').filter({ has: page.getByRole('heading', { name: 'Today' }) });
+  await expect(today.getByRole('link').first().getByRole('img', { name: 'Running' }).first()).toBeVisible();
+  await expect(list.getByRole('heading', { name: 'In progress' })).toHaveCount(0);
+  await expect(list.locator('.group').last().getByRole('link')).toContainText(['Move the orders']);
+  const oldest = list.locator('a[href="/runs/8000"]');
+  await expect(oldest).toHaveCount(0);
+  await list.getByRole('button', { name: 'Load more' }).click();
+  await expect(oldest).toHaveCount(1);
+});
+
 test('shows what each environment runs', async ({ app }) => {
   const page = await app.open('/pipelines');
   const list = page.getByRole('region', { name: 'Pipelines' });

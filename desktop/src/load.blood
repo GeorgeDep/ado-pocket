@@ -161,6 +161,13 @@ pub fn State.step_of(s: State) -> Option<Step> {
 
 pub fn is_active(state: RunState) -> bool { state is .queued | .waiting | .running }
 
+/// When the oldest finished run of the list was queued. A run can wait for months, so unfinished ones say nothing about how far the list goes.
+pub fn RunPage.reach(p: RunPage) -> str {
+    let oldest = ""
+    for r in p.runs { if !is_active(r.state) && (oldest.is_empty() || r.queuedAt < oldest) { oldest = r.queuedAt.clone() } }
+    oldest
+}
+
 pub fn State.load_log(mut s: State) {
     let .Some(step) = s.step_of() else { return }
     let .Some(log) = step.log else { return }

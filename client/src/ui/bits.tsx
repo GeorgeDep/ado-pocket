@@ -68,17 +68,34 @@ export function VoteIcon({ vote }: { vote: Vote }) {
   return <DotFillIcon className="tone-faint" aria-label={voteLabel[vote]} />;
 }
 
+type SpinnerProps = { size?: number | string; className?: string; 'aria-label'?: string };
+
+export function Spinner({ size = 16, className = '', 'aria-label': label }: SpinnerProps) {
+  return (
+    <svg
+      className={`spin ${className}`}
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      role="img"
+      aria-label={label}
+    >
+      <path d="M8 2a6 6 0 1 1-6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function CheckIconFor({ state }: { state: CheckState }) {
   if (state === 'passed') return <CheckCircleFillIcon className="tone-good" aria-label={checkLabel[state]} />;
   if (state === 'failed') return <XCircleFillIcon className="tone-bad" aria-label={checkLabel[state]} />;
-  if (state === 'running') return <DotFillIcon className="tone-warn pulse" aria-label={checkLabel[state]} />;
+  if (state === 'running') return <Spinner className="tone-link" aria-label={checkLabel[state]} />;
   return <CircleSlashIcon className="tone-muted" aria-label={checkLabel[state]} />;
 }
 
-const runIcons: Record<RunState, [icon: Icon, tone: string]> = {
+const runIcons: Record<RunState, [icon: Icon | typeof Spinner, tone: string]> = {
   queued: [CircleIcon, 'tone-faint'],
   waiting: [ClockIcon, 'tone-warn'],
-  running: [DotFillIcon, 'tone-warn pulse'],
+  running: [Spinner, 'tone-link'],
   passed: [CheckCircleFillIcon, 'tone-good'],
   warning: [AlertFillIcon, 'tone-warn'],
   failed: [XCircleFillIcon, 'tone-bad'],

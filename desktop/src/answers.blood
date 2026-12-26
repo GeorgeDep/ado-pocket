@@ -110,10 +110,9 @@ priv fn runs_came(mut s: State, view: RunsView, more: bool, status: i32, body: [
         if slot.value is .Some(had) {
             if more { next.runs = had.runs.clone(); for r in page.runs { if next.runs.find_index({ x => x.id == r.id }) is .None { next.runs.push(r.clone()) } } }
             else {
-                let last = page.runs.len()
-                let oldest = if last > 0 { page.runs[last - 1].queuedAt.clone() } else { "" }
+                let oldest = page.reach()
                 let older = false
-                for r in had.runs { if next.runs.find_index({ x => x.id == r.id }) is .None && r.queuedAt < oldest { next.runs.push(r.clone()); older = true } }
+                for r in had.runs { if next.runs.find_index({ x => x.id == r.id }) is .None && !is_active(r.state) && r.queuedAt < oldest { next.runs.push(r.clone()); older = true } }
                 if older { next.more = had.more }
             }
         }

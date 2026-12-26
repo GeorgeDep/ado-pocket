@@ -393,6 +393,17 @@ export function createFakePipelines(o: {
     ['Merged PR 90: Finished earlier'],
   );
   askApproval('approval-prod', 9006, true);
+  addBuild(
+    {
+      id: 7990,
+      pipeline: API_PIPELINE,
+      minutesAgo: 60 * 24 * 40,
+      status: 'inProgress',
+      subject: 'Move the orders to a bigger disk',
+    },
+    [passed('Deploy to dev'), { name: 'Deploy to prod', approval: 'approval-disk' }],
+  );
+  askApproval('approval-disk', 7990, false);
 
   const api = new Hono().basePath(`/${o.project}/_apis`);
   const gone = { message: 'The requested build was not found.' };

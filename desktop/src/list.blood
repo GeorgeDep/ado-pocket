@@ -148,7 +148,7 @@ pub fn run_icon(mut v: ui.View<Msg>, key: str, state: RunState, size: f32, ink: 
         .passed => symbol(mut v, key, "check-circle-fill", size, ink.good),
         .failed => symbol(mut v, key, "x-circle-fill", size, ink.bad),
         .warning => symbol(mut v, key, "alert-fill", size, ink.warn),
-        .running => symbol(mut v, key, "dot-fill", size, ink.warn),
+        .running => spinner(mut v, key, size, ink.link),
         .waiting => symbol(mut v, key, "clock", size, ink.warn),
         .queued => symbol(mut v, key, "circle", size, ink.faint),
         .canceled | .skipped => symbol(mut v, key, "circle-slash", size, ink.faint)
@@ -203,7 +203,7 @@ priv fn pr_row(mut look: Look, mut v: ui.View<Msg>, s: State, pr: PrSummary, on:
     rule(look, mut v, "line${pr.id}")
 }
 
-priv fn urgency(r: RunSummary) -> u64 { if r.needsMe { 0 } else if is_active(r.state) { 1 } else { 2 } }
+priv fn urgency(r: RunSummary) -> u64 { if r.needsMe { 0 } else if r.state is .queued | .running { 1 } else { 2 } }
 
 priv fn run_rows(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
     let page = if s.prefs.runsView is .all { s.all_runs.clone() } else { s.deployments.clone() }
@@ -218,10 +218,10 @@ priv fn run_rows(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
     let shown = match s.run { .Some(r) => r.id, .None => 0 }
     let last = ""
     for r in runs {
-        let group = match urgency(r) { 0 => "Needs your approval", 1 => "In progress", _ => s.clock.day_label(r.queuedAt) }
+        let group = match urgency(r) { 0 => "Needs your approval", 1 => "Today", _ => s.clock.day_label(r.queuedAt) }
         if group != last {
             let n: u64 = 0
-            if urgency(r) < 2 { for x in runs { if urgency(x) == urgency(r) { n += 1 } } }
+            if r.needsMe { for x in runs { if x.needsMe { n += 1 } } }
             heading(look, mut v, group, group, n, .None)
             last = group
         }

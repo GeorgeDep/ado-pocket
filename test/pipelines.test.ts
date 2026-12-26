@@ -68,11 +68,10 @@ test('lists the runs of pipelines that deploy, newest first', async () => {
 test('narrows runs to the chosen repositories and pages back', async () => {
   const first = await list(`kind=all&repos=${API_REPO}`);
   expect(new Set(first.runs.map((r) => r.pipeline.id))).toEqual(new Set([API_PIPELINE]));
-  const last = first.runs.at(-1);
+  const last = first.runs.findLast((r) => r.finishedAt);
   const next = await list(`kind=all&repos=${API_REPO}&before=${encodeURIComponent(last?.queuedAt ?? '')}`);
   expect(next.more).toBe(false);
-  expect(first.runs.length + next.runs.length).toBe(46);
-  expect(next.runs.some((r) => first.runs.some((f) => f.id === r.id))).toBe(false);
+  expect(new Set([...first.runs, ...next.runs].map((r) => r.id)).size).toBe(47);
   const both = await list(`kind=all&repos=${API_REPO},${REPO}`);
   expect(new Set(both.runs.map((r) => r.pipeline.name))).toEqual(new Set(['app', 'api', 'app-lint']));
   const nightly = (await list('kind=all')).runs.find((r) => r.id === 9003);

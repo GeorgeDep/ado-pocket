@@ -336,6 +336,22 @@ test "the token page belongs to the organization, however it was typed" {
     assert token_page("acme") == "https://dev.azure.com/acme/_usersSettings/tokens"
 }
 
+priv fn a_run(id: u64, state: str, queued: str) -> str { "{\"id\":$id,\"number\":\"$id\",\"pipeline\":{\"id\":1,\"name\":\"app\",\"repoId\":\"app\"},\"title\":\"Run $id\",\"sha\":\"abc\",\"queuedAt\":\"2026-12-${queued}T10:00:00Z\",\"stages\":[],\"needsMe\":false,\"state\":\"$state\"}" }
+
+test "older runs go on from the last finished one, and a refresh keeps them" {
+    let s = signed_in()
+    handle(mut s, .Section { to: .pipelines })
+    comes(mut s, .Runs { view: .deployments, more: false }, 200, "{\"runs\":[${a_run(30, "running", "24")},${a_run(29, "passed", "23")},${a_run(4, "waiting", "02")}],\"more\":true}")
+    s.net.out = []
+    handle(mut s, .More)
+    assert asked(s, "/api/runs?kind=deployments&repos=&before=${encode("2026-12-23T10:00:00Z")}")
+    comes(mut s, .Runs { view: .deployments, more: true }, 200, "{\"runs\":[${a_run(20, "passed", "20")},${a_run(4, "waiting", "02")}],\"more\":false}")
+    comes(mut s, .Runs { view: .deployments, more: false }, 200, "{\"runs\":[${a_run(30, "passed", "24")},${a_run(29, "passed", "23")}],\"more\":true}")
+    let .Some(page) = s.deployments.value else { assert false; return }
+    assert [r.id for r in page.runs] == [30, 29, 20]
+    assert !page.more
+}
+
 priv fn listed(lines: str) -> Option<PrSummary> { read<PrSummary>(200, std.bytes.of_str("{\"id\":5,\"repo\":$APP,\"title\":\"Values\",\"author\":$ANA,\"status\":\"active\",\"isDraft\":false,\"source\":\"feature\",\"target\":\"main\",\"createdAt\":\"2026-12-01T10:00:00Z\",\"reviewers\":[],\"group\":\"mine\",\"conflicts\":false,\"autoComplete\":false,\"headSha\":\"abc\",\"activeThreads\":0,\"failedChecks\":0,\"unread\":false$lines}")) }
 
 test "a pull request says how many lines it changes, unless they are not counted yet" {

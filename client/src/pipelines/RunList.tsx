@@ -56,11 +56,12 @@ export function RunList({ hidden, selected, onRun, onSettings }: Props) {
   );
 }
 
+const urgency = ({ needsMe, state }: RunSummary) =>
+  needsMe ? 0 : state === 'running' || state === 'queued' ? 1 : 2;
 const groupOf = (run: RunSummary) => {
   if (run.needsMe) return 'Needs your approval';
-  return isActive(run.state) ? 'In progress' : dayLabel(run.queuedAt);
+  return urgency(run) === 1 ? 'Today' : dayLabel(run.queuedAt);
 };
-const urgency = (run: RunSummary) => (run.needsMe ? 0 : isActive(run.state) ? 1 : 2);
 
 type ListProps = { repos: string[]; text: string; selected: number | null };
 
@@ -74,11 +75,12 @@ function Runs({ kind, repos, text, selected }: ListProps & { kind: RunKind }) {
   const known = new Map([...(older?.runs ?? []), ...query.data.runs].map((r) => [r.id, r]));
   const loaded = [...known.values()].sort((a, b) => urgency(a) - urgency(b) || b.id - a.id);
   const more = async () => {
-    const oldest = loaded.map((r) => r.queuedAt).sort()[0];
+    const finished = loaded.filter((r) => !isActive(r.state));
+    const oldest = finished.map((r) => r.queuedAt).sort()[0];
     setLoading(true);
     try {
       const page = await fetchRuns(kind, repos, oldest);
-      setOlder({ runs: [...loaded, ...page.runs], more: page.more });
+      setOlder({ runs: [...finished, ...page.runs], more: page.more });
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -95,7 +97,7 @@ function Runs({ kind, repos, text, selected }: ListProps & { kind: RunKind }) {
           <h2>
             <span>
               {title}
-              {urgency(runs[0] as RunSummary) < 2 && <span className="count">{runs.length}</span>}
+              {runs[0]?.needsMe && <span className="count">{runs.length}</span>}
             </span>
           </h2>
           <ul>

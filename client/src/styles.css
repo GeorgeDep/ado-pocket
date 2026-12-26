@@ -146,6 +146,9 @@ svg {
 .tone-warn {
   color: var(--warn);
 }
+.tone-link {
+  color: var(--link);
+}
 .tone-merged {
   color: var(--merged);
 }
@@ -158,9 +161,6 @@ svg {
 
 .spin {
   animation: spin 0.9s linear infinite;
-}
-.pulse {
-  animation: pulse 1.4s ease-in-out infinite;
 }
 @keyframes spin {
   to {
@@ -3120,6 +3120,7 @@ select:focus-visible {
   *::after,
   ::backdrop {
     animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
   }
 }
