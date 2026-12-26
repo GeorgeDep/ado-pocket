@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { RawIdentity } from '../server/ado/raw';
 import type { RawApproval, RawBuild, RawDefinition, RawDeployment, RawRecord } from '../server/pipelines/ado';
+import type { RawTestResult, RawTestRun } from '../server/pipelines/tests';
 
 type Result = NonNullable<RawRecord['result']>;
 type StepSpec = { name: string; result?: Result; running?: boolean; log?: string; errors?: string[] };
@@ -12,6 +13,13 @@ type StageSpec = {
   approval?: string;
 };
 type Held = { build: RawBuild; records: RawRecord[]; changes: string[] };
+type TestSpec = Partial<RawTestResult> & { name: string; suite?: string; files?: Record<string, string> };
+type HeldTests = {
+  build: number;
+  run: RawTestRun;
+  results: RawTestResult[];
+  files: Map<number, [name: string, body: string][]>;
+};
 
 export const APP_PIPELINE = 11;
 export const API_PIPELINE = 12;
@@ -78,6 +86,47 @@ export const longLog = [
   .map((line) => `${stamp}${line}\r\n`)
   .join('');
 
+const ordersTrace = `Traceback (most recent call last):
+  File "/agent/_work/1/s/tests/test_orders.py", line 87, in test_total
+    assert len(load_orders(day)) == 12
+  File "/agent/_work/1/s/shop/orders.py", line 214, in load_orders
+    return [Order.from_row(row, currency=currency, customers=customers) for row in rows if row.day == day and not row.deleted]
+`;
+const picture = (label: string, color: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><rect width="1280" height="800" fill="${color}"/><text x="80" y="180" font-size="120" fill="#fff" font-family="sans-serif">${label}</text></svg>`;
+
+export const orderTests: TestSpec[] = [
+  {
+    name: 'test_total',
+    suite: 'tests.test_orders',
+    errorMessage: 'AssertionError: Expected 12 rows but found 11 <b>in orders</b>\nassert 11 == 12',
+    stackTrace: ordersTrace,
+  },
+  {
+    name: 'shows the total of an order',
+    suite: 'checkout.spec.ts',
+    errorMessage:
+      'Error: expect(locator).toHaveText(expected)\n\nLocator: getByTestId(\'total\')\nExpected: "€ 42.00"\nReceived: "€ 0.00"',
+    stackTrace: '    at checkout.spec.ts:48:41',
+    files: {
+      'expected.svg': picture('€ 42.00', '#198038'),
+      'actual.svg': picture('€ 0.00', '#a2191f'),
+      'trace.zip': 'not a picture',
+    },
+  },
+  {
+    name: 'test_refund_is_sent_once',
+    suite: 'tests.test_refunds',
+    outcome: 'Timeout',
+    resultGroupType: 'rerun',
+    subResults: [
+      { id: 1, outcome: 'Failed', errorMessage: 'ConnectionError: the payment service hung up' },
+      { id: 2, outcome: 'Timeout', errorMessage: 'Timed out after 30 seconds', stackTrace: ordersTrace },
+    ],
+  },
+  ...Array.from({ length: 1500 }, (_, i) => ({ name: `test_value_${i + 1}`, outcome: 'Passed' })),
+];
+
 export function createFakePipelines(o: {
   project: string;
   repos: { app: string; api: string; infrastructure: string };
@@ -113,9 +162,11 @@ export function createFakePipelines(o: {
     [PROD, []],
   ]);
   const approvals: RawApproval[] = [];
+  const tests = new Map<number, HeldTests>();
   let nextLog = 1;
   let nextDeployment = 1;
   let nextBuild = 9100;
+  let nextTestRun = 31;
 
   const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
 
@@ -205,6 +256,45 @@ export function createFakePipelines(o: {
     };
     const held = { build, records: timelineOf(stages, minutesAgo), changes };
     builds.set(b.id, held);
+    return held;
+  }
+
+  function addTests(
+    build: number,
+    specs: TestSpec[],
+    at: { stage?: string; job?: string; attempt?: number; state?: string } = {},
+  ) {
+    const { stage = 'Build', job = 'Test', attempt = 1, state = 'Completed' } = at;
+    const id = nextTestRun++;
+    const files: HeldTests['files'] = new Map();
+    const results = specs.map(({ name, suite, files: attached, ...rest }, i): RawTestResult => {
+      const result = 100_000 + i;
+      if (attached) files.set(result, Object.entries(attached));
+      return {
+        id: result,
+        outcome: 'Failed',
+        testCaseTitle: name,
+        testCase: { name },
+        automatedTestName: suite ? `${suite}.${name}` : name,
+        resultGroupType: 'none',
+        ...rest,
+      };
+    });
+    const run: RawTestRun = {
+      id,
+      name: `${job} tests`,
+      state,
+      totalTests: results.length,
+      passedTests: results.filter((r) => r.outcome === 'Passed').length,
+      lastUpdatedDate: new Date().toISOString(),
+      pipelineReference: {
+        stageReference: { stageName: stage, attempt },
+        phaseReference: { phaseName: job, attempt },
+        jobReference: { jobName: '__default', attempt },
+      },
+    };
+    const held = { build, run, results, files };
+    tests.set(id, held);
     return held;
   }
 
@@ -319,6 +409,7 @@ export function createFakePipelines(o: {
     ],
     ['Count the rows in orders'],
   );
+  addTests(9002, orderTests);
   addBuild(
     {
       id: 9003,
@@ -335,6 +426,16 @@ export function createFakePipelines(o: {
         jobs: [{ name: 'Job', steps: [{ name: 'Sync', result: 'failed', errors: ['No such group'] }] }],
       },
     ],
+  );
+  addTests(
+    9003,
+    Array.from({ length: 312 }, (_, i) => ({
+      name: `test_group_${i + 1}_has_the_same_members_in_the_directory_and_in_the_shop`,
+      suite: 'sync.tests.test_groups',
+      errorMessage: `AssertionError: No such group\n${'members differ in the directory and in the shop\n'.repeat(400)}`,
+      stackTrace: ordersTrace,
+    })),
+    { stage: '__default' },
   );
   addBuild(
     {
@@ -469,6 +570,42 @@ export function createFakePipelines(o: {
     const text = logs.get(Number(c.req.param('log')));
     return text === undefined ? c.json(gone, 404) : c.text(text);
   });
+  const noTests = { message: 'Test run not found.' };
+  const page = <T>(all: T[], query: Record<string, string | undefined>, most: number) => {
+    const skip = Number(query.$skip ?? 0);
+    return all.slice(skip, skip + Math.min(Number(query.$top ?? most), most));
+  };
+  api.get('/test/runs', (c) => {
+    const q = c.req.query();
+    const found = [...tests.values()].filter((t) => q.buildUri === `vstfs:///Build/Build/${t.build}`);
+    const shallow = ({ id, name, state }: RawTestRun): RawTestRun => ({ id, name, state });
+    const runs = found.map((t) => (q.includeRunDetails === 'true' ? t.run : shallow(t.run)));
+    return c.json({ value: page(runs, q, 1000) });
+  });
+  api.get('/test/Runs/:run/results', (c) => {
+    const found = tests.get(Number(c.req.param('run')));
+    if (!found) return c.json(noTests, 404);
+    const q = c.req.query();
+    const wanted = q.outcomes?.split(',');
+    const results = found.results.filter((r) => !wanted || wanted.includes(r.outcome ?? ''));
+    return c.json({ value: page(results, q, 1000).map(({ subResults, ...r }) => r) });
+  });
+  api.get('/test/Runs/:run/results/:result', (c) => {
+    const found = tests.get(Number(c.req.param('run')));
+    const result = found?.results.find((r) => r.id === Number(c.req.param('result')));
+    if (!result) return c.json(noTests, 404);
+    const { subResults, ...rest } = result;
+    return c.json(c.req.query('detailsToInclude') === 'subResults' ? result : rest);
+  });
+  api.get('/test/Runs/:run/Results/:result/attachments', (c) => {
+    const files = tests.get(Number(c.req.param('run')))?.files.get(Number(c.req.param('result'))) ?? [];
+    return c.json({ count: files.length, value: files.map(([fileName], i) => ({ id: i + 1, fileName })) });
+  });
+  api.get('/test/Runs/:run/Results/:result/attachments/:file', (c) => {
+    const files = tests.get(Number(c.req.param('run')))?.files.get(Number(c.req.param('result')));
+    const file = files?.[Number(c.req.param('file')) - 1];
+    return file ? c.body(file[1], 200, { 'Content-Type': 'application/octet-stream' }) : c.json(noTests, 404);
+  });
   api.patch('/build/builds/:id', async (c) => {
     const h = held(c.req.param('id'));
     if (!h) return c.json(gone, 404);
@@ -552,5 +689,18 @@ export function createFakePipelines(o: {
     });
   });
 
-  return { api, builds, parents, approvals, addBuild, askApproval, deploy, finish, passed, YAML };
+  return {
+    api,
+    builds,
+    parents,
+    approvals,
+    tests,
+    addTests,
+    addBuild,
+    askApproval,
+    deploy,
+    finish,
+    passed,
+    YAML,
+  };
 }

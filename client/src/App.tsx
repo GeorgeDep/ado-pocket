@@ -26,6 +26,7 @@ import {
   useRuns,
   useSession,
   useSetViewed,
+  useTestFailure,
 } from './api';
 import { EditPr, NewPr, type NewPrSeed } from './dialogs/PrForms';
 import { Settings } from './dialogs/Settings';
@@ -35,6 +36,7 @@ import { refreshLists, SectionTabs, useRepoFilter } from './ListFrame';
 import { useLiveUpdates } from './live';
 import { clearNotifications, installed, useNotifications } from './notifications';
 import { myVote, PrList } from './PrList';
+import { FailedTests, TestLog, TestTitle } from './pipelines/FailedTests';
 import { findStep, StepLog, StepTitle } from './pipelines/LogView';
 import { NewRun, type RunSeed } from './pipelines/NewRun';
 import { RunDialogs } from './pipelines/RunDialogs';
@@ -63,6 +65,7 @@ import {
   type Route,
   type Section,
   type Tab,
+  type TestId,
   useNavigation,
 } from './router';
 import { Connect, Connected, Join, SignIn } from './SignIn';
@@ -266,6 +269,10 @@ function Screen({ route, here, ...shell }: ShellProps & { here: boolean }) {
     );
   }
   if (route.run === null) return null;
+  if (route.test) {
+    const { run, id } = route.test;
+    return <TestScreen key={`${run}/${id}`} test={route.test} />;
+  }
   if (route.step === null) {
     return <RunScreen key={route.run} id={route.run} here={here} onRun={shell.onRun} />;
   }
@@ -296,6 +303,7 @@ function RunScreen({ id, here, onRun }: { id: number; here: boolean; onRun: Shel
             <div className="run-summary">
               <RunHead run={run} />
               <RunErrors run={run} />
+              <FailedTests run={run} watching={here} />
             </div>
             <StageTree run={run} selected={null} />
             <div className="run-summary">
@@ -329,6 +337,25 @@ function LogScreen({ id, step, here }: { id: number; step: string; here: boolean
       {query.isError && !run && <Failure error={query.error} onRetry={query.refetch} />}
       {!run && !query.isError && <Bones rows={18} />}
       {run && <StepLog run={run} step={step} />}
+    </>
+  );
+}
+
+function TestScreen({ test }: { test: TestId }) {
+  const found = useTestFailure(test).data;
+  return (
+    <>
+      <header className="nav-bar">
+        <button type="button" className="icon-button" aria-label="Back" onClick={goUp}>
+          <ChevronLeftIcon size={24} />
+        </button>
+        <span className="nav-heading">
+          <strong className="ellipsis">{found?.name}</strong>
+          <span className="ellipsis">{found?.suite}</span>
+        </span>
+        <span className="nav-gap" />
+      </header>
+      <TestLog test={test} />
     </>
   );
 }
@@ -653,6 +680,7 @@ function Desktop(shell: ShellProps) {
             key={run.id}
             run={run}
             step={route.step}
+            test={route.test}
             onRun={onRun}
             width={side.width}
             handle={side.handle}
@@ -668,13 +696,14 @@ function Desktop(shell: ShellProps) {
 type RunColumnsProps = {
   run: RunDetail;
   step: string | null;
+  test: TestId | null;
   onRun: ShellProps['onRun'];
   width: number;
   handle: React.ReactNode;
   onTouchMain: () => void;
 };
 
-function RunColumns({ run, step, onRun, width, handle, onTouchMain }: RunColumnsProps) {
+function RunColumns({ run, step, test, onRun, width, handle, onTouchMain }: RunColumnsProps) {
   const [dialog, setDialog] = useState<RunDialog | null>(null);
   return (
     <>
@@ -683,7 +712,7 @@ function RunColumns({ run, step, onRun, width, handle, onTouchMain }: RunColumns
           <button
             type="button"
             className="conversation-row"
-            aria-current={step === null || undefined}
+            aria-current={(step === null && test === null) || undefined}
             onClick={() => navigate(paths.run(run.id))}
           >
             <RunIcon state={run.state} />
@@ -698,7 +727,14 @@ function RunColumns({ run, step, onRun, width, handle, onTouchMain }: RunColumns
         {handle}
       </div>
       <main className="main" onPointerDown={onTouchMain}>
-        {step ? (
+        {test ? (
+          <>
+            <header className="diff-head">
+              <TestTitle test={test} />
+            </header>
+            <TestLog key={`${test.run}/${test.id}`} test={test} />
+          </>
+        ) : step ? (
           <>
             <header className="diff-head">
               <StepTitle run={run} step={step} />
@@ -713,6 +749,7 @@ function RunColumns({ run, step, onRun, width, handle, onTouchMain }: RunColumns
             <div className="run-summary">
               <RunHead run={run} />
               <RunErrors run={run} />
+              <FailedTests run={run} />
               <RunFacts run={run} />
             </div>
           </div>

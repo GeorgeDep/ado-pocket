@@ -99,8 +99,10 @@ pub fn handle(mut s: State, move m: Msg) {
             open_file(mut s, path, match side { .Some(x) => .Line { side: x, at }, .None => .Top })
         }
         .OpenRun { id } => open_run(mut s, id)
-        .OpenStep { step } => { edit(mut s.run, { mut r => r.step = .Some(step.clone()) }); s.leap(.Top); s.load_log() }
-        .Summary => edit(mut s.run, { mut r => r.step = .None })
+        .OpenStep { step } => { edit(mut s.run, { mut r => r.step = .Some(step.clone()); r.failed = .None }); s.leap(.Top); s.load_log() }
+        .OpenTest { of } => { edit(mut s.run, { mut r => r.failed = .Some(of); r.step = .None }); s.leap(.Top); s.load_test() }
+        .AllTests => edit(mut s.run, { mut r => r.all_tests = true })
+        .Summary => edit(mut s.run, { mut r => r.step = .None; r.failed = .None })
         .Step { down } => step(mut s, down)
         .ToggleViewed => {
             let .Some(p) = s.pr else { return }
@@ -396,7 +398,8 @@ pub fn open_path(mut s: State, path: str) {
     if id == 0 { return }
     if parts[0] == "runs" {
         open_run(mut s, id)
-        if parts.len() > 3 { handle(mut s, .OpenStep { step: parts[3].clone() }) } else { handle(mut s, .Summary) }
+        if parts.len() > 4 && parts[2] == "test" { handle(mut s, .OpenTest { of: TestId { run: std.text.parse_u64(parts[3]) ?? 0, id: std.text.parse_u64(parts[4]) ?? 0 } }) }
+        else if parts.len() > 3 { handle(mut s, .OpenStep { step: parts[3].clone() }) } else { handle(mut s, .Summary) }
         return
     }
     if parts[0] != "pr" { return }
@@ -472,6 +475,10 @@ pub fn State.picked_text(s: State) -> str {
 priv fn copy_lines(mut s: State) { let text = s.picked_text(); if !text.is_empty() { s.orders.push(.Copy { text }); s.say("Copied") } }
 
 priv fn copy_log(mut s: State) {
+    if s.test_of() is .Some(open) {
+        if open.1.value is .Some(x) { s.orders.push(.Copy { text: "${x.message}\n\n${x.stack}".trim() }); s.say("Copied") }
+        return
+    }
     let .Some(step) = s.step_of() else { return }
     let .Some(id) = step.log else { return }
     let .Some(r) = s.run else { return }

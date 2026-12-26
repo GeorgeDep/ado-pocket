@@ -49,10 +49,19 @@ pub fn versions_of(d: PrDetail, f: ChangedFile) -> Vec<Shown> {
 
 priv fn blob_path(d: PrDetail, sha: str, path: str) -> str { "/api/repos/${d.repo.id}/blob/$sha?name=${encode(path)}" }
 
+pub fn TestId.picture(t: TestId, p: TestPicture) -> str { "${t.path()}/pictures/${p.id}?name=${encode(p.name)}" }
+
+priv fn State.test_pictures(s: State) -> Vec<Shown> {
+    let .Some(open) = s.test_of() else { return [] }
+    let .Some(x) = open.1.value else { return [] }
+    [Shown { url: open.0.picture(p), name: p.name.clone() } for p in x.pictures]
+}
+
 pub fn open_gallery(mut s: State, url: str) {
     let all: Vec<Shown> = []
     let file = false
-    if s.pr is .Some(p) { if p.detail.value is .Some(d) {
+    if s.section is .pipelines { all = s.test_pictures() }
+    else if s.pr is .Some(p) { if p.detail.value is .Some(d) {
         if p.file is .Some(path) {
             if p.files.value is .Some(set) { for f in set.files { if f.path == path { all = versions_of(d, f); file = true } } }
         } else {

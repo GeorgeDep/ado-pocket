@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 export type Tab = 'conversation' | 'changes' | 'commits';
 export type Compare = { commit: string | null; since: number | null };
 export type Section = 'prs' | 'pipelines';
+export type TestId = { run: number; id: number };
 export type Route = Compare & {
   section: Section;
   pr: number | null;
@@ -11,6 +12,7 @@ export type Route = Compare & {
   thread: number | null;
   run: number | null;
   step: string | null;
+  test: TestId | null;
   setup: boolean;
   connect: 'ask' | 'done' | null;
   join: boolean;
@@ -31,6 +33,7 @@ export const paths = {
   pipelines: '/pipelines',
   run: (id: number) => `/runs/${id}`,
   log: (id: number, step: string) => `/runs/${id}/log/${step}`,
+  test: (id: number, test: TestId) => `/runs/${id}/test/${test.run}/${test.id}`,
 };
 
 function search({ commit, since }: Compare): string {
@@ -54,6 +57,10 @@ export function parseRoute(url: { pathname: string; search: string }): Route {
     thread: number('thread'),
     run,
     step: run && tab === 'log' ? (rest[0] ?? null) : null,
+    test:
+      run && tab === 'test' && Number(rest[0]) > 0 && Number(rest[1]) > 0
+        ? { run: Number(rest[0]), id: Number(rest[1]) }
+        : null,
     setup: root === 'setup',
     connect: root === 'connect' ? 'ask' : root === 'connected' ? 'done' : null,
     join: query.has('join'),
@@ -67,16 +74,16 @@ type Snapshot = { route: Route; trail: string[]; animate: boolean };
 const here = () => window.location.pathname + window.location.search;
 export const parsePath = (path: string) => parseRoute(new URL(path, window.location.origin));
 
-function screenOf({ pr, file, run, step }: Route): string {
+function screenOf({ pr, file, run, step, test }: Route): string {
   if (pr) return file ? `pr/${pr}/file` : `pr/${pr}`;
-  if (run) return step ? `run/${run}/log` : `run/${run}`;
+  if (run) return step ? `run/${run}/log` : test ? `run/${run}/test` : `run/${run}`;
   return 'lists';
 }
 const sameScreen = (a: string, b: string) => screenOf(parsePath(a)) === screenOf(parsePath(b));
 
-function parents({ pr, file, run, step, commit, since }: Route): string[] {
+function parents({ pr, file, run, step, test, commit, since }: Route): string[] {
   if (pr) return file ? [paths.list, paths.changes(pr, { commit, since })] : [paths.list];
-  if (run) return step ? [paths.pipelines, paths.run(run)] : [paths.pipelines];
+  if (run) return step || test ? [paths.pipelines, paths.run(run)] : [paths.pipelines];
   return [];
 }
 

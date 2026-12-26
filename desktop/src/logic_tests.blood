@@ -616,3 +616,34 @@ test "a search in one project leaves nothing for the next" {
     comes(mut s, .Find { query, more: false }, 200, "{\"prs\":[${a_pr(4, "Old orders", "completed")}],\"more\":false,\"complete\":true}")
     assert shown_ids(s).is_empty() && s.found.value is .None && !s.is_searching()
 }
+
+priv fn run_detail(id: u64, state: str) -> str {
+    let whole = a_run(id, state, "24")
+    "${whole[0..whole.len() - 1]},\"parameters\":{},\"changes\":[],\"url\":\"\"}"
+}
+
+test "failed tests stay when a later request is refused, and one opens with its pictures" {
+    let s = signed_in()
+    handle(mut s, .OpenRun { id: 30 })
+    assert asked(s, "/api/runs/30/tests")
+    comes(mut s, .Run { id: 30 }, 200, run_detail(30, "failed"))
+    comes(mut s, .Tests { run: 30 }, 200, "{\"tests\":[{\"run\":31,\"id\":7,\"name\":\"adds up\",\"suite\":\"orders\",\"message\":\"No\"}],\"total\":1}")
+    comes(mut s, .Tests { run: 30 }, 403, "{\"error\":\"No\"}")
+    assert s.run is .Some(r) && r.tests is .Some(t) && t.total == 1 && r.detail.value is .Some(_)
+    handle(mut s, .OpenPath { path: "/runs/30/test/31/7" })
+    assert asked(s, "/api/tests/31/7")
+    comes(mut s, .Test { run: 30, of: TestId { run: 31, id: 7 } }, 200, "{\"name\":\"adds up\",\"suite\":\"orders\",\"message\":\"No\",\"stack\":\"at 1\",\"pictures\":[{\"id\":1,\"name\":\"a.png\"},{\"id\":2,\"name\":\"b c.png\"}]}")
+    open_gallery(mut s, "/api/tests/31/7/pictures/2?name=${encode("b c.png")}")
+    assert [x.name.clone() for x in s.gallery.all] == ["a.png", "b c.png"] && s.gallery.on == [1]
+    handle(mut s, .Summary)
+    assert s.test_of() is .None
+}
+
+test "a run that ends asks for its failed tests once more" {
+    let s = signed_in()
+    handle(mut s, .OpenRun { id: 30 })
+    comes(mut s, .Run { id: 30 }, 200, run_detail(30, "running"))
+    s.net.forget()
+    comes(mut s, .Run { id: 30 }, 200, run_detail(30, "failed"))
+    assert asked(s, "/api/runs/30/tests")
+}

@@ -53,6 +53,7 @@ type State = {
   /** What was asked of the list of pull requests, and the headers it answers with. */
   lists: Record<string, string | undefined>[];
   listHeaders: Record<string, string>;
+  refused: RegExp | null;
   failNext: { path: RegExp; status: number; message: string } | null;
 };
 
@@ -114,6 +115,7 @@ export function createFakeAdo(root: string, port = 0) {
     signedOut: false,
     lists: [],
     listHeaders: {},
+    refused: null,
     failNext: null,
   };
   const app = new Hono();
@@ -317,6 +319,7 @@ export function createFakeAdo(root: string, port = 0) {
     if (state.signedOut) return c.text('<html>sign in</html>', 203 as 200);
     if (c.req.header('authorization') !== 'Bearer fake') return c.text('', 401);
     const path = new URL(c.req.url).pathname;
+    if (state.refused?.test(path)) return c.text('', 401);
     if (c.req.method !== 'GET') {
       const type = c.req.header('content-type') ?? '';
       const body = type.includes('json')

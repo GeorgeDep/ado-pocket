@@ -322,6 +322,17 @@ impl std.Json for LogLine {
 @derive(std.Json)
 pub struct StepLog { pub lines: Vec<LogLine>, pub skipped: u64 = 0 }
 
+@derive(Copy, Eq)
+pub struct TestId { pub run: u64, pub id: u64 }
+@derive(std.Json)
+pub struct FailedTest { pub run: u64, pub id: u64, pub name: str, pub suite: str, pub message: str }
+@derive(std.Json)
+pub struct FailedTests { pub tests: Vec<FailedTest>, pub total: u64 }
+@derive(std.Json)
+pub struct TestPicture { pub id: u64, pub name: str }
+@derive(std.Json)
+pub struct TestFailure { pub name: str, pub suite: str, pub message: str, pub stack: str, pub pictures: Vec<TestPicture> }
+
 @derive(std.Json)
 pub struct LatestRun { pub run: u64, pub number: str, pub state: RunState }
 @derive(std.Json)

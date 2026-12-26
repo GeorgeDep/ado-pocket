@@ -72,6 +72,8 @@ type Options = {
   accept?: string;
   query?: Record<string, string | number | boolean | undefined>;
   version?: string;
+  /** A refusal, which can look like being signed out, fails this request alone and not the sign-in. */
+  refusable?: boolean;
 };
 
 function buildUrl(path: string, { query, version = '7.1' }: Options): string {
@@ -121,6 +123,7 @@ export async function adoFetch(path: string, options: Options = {}): Promise<Res
   let res = await send(await adoAuthorization());
   if (signedOut(res)) res = await send(await adoAuthorization(true));
   if (signedOut(res)) {
+    if (options.refusable) throw new AdoError('Azure DevOps refused this request', 403);
     setExpired(true);
     throw new AzureSignInExpired();
   }
