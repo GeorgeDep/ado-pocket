@@ -167,6 +167,7 @@ pub fn thread_height(mut look: Look, s: State, p: PrView, d: PrDetail, t: Thread
     let h: f32 = 2.0
     if place { h += place_height(s, p, t) }
     for c in t.comments { h += comment_height(mut look, s, p, d, t, c, wide) }
+    h += (t.comments.len() - 1).to_f32()
     let area = "reply:${d.id}:${t.id}"
     if s.writes(area) { h += composer_height(mut look, s, area, wide - 2.0) + 1.0 } else if d.canEdit { h += FOOT }
     h
@@ -186,7 +187,7 @@ pub fn draw_thread(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: 
             let first = t.comments[0]
             let label = thread_label(t.status)
             let line = "${first.author.name}: ${with_names(first.content, d.mentions).replace("\n", " ")}"
-            say(mut v, "text", look.widths.cut(line, regular(BODY), wide - 64.0 - look.widths.of(label, medium(10.5)) - 24.0), regular(BODY), q.muted)
+            say(mut v, "text", look.widths.cut(line, regular(BODY), wide - 64.0 - look.widths.of(label, medium(SMALL)) - 24.0), regular(BODY), q.muted)
             v.spacer("mid", .Fill, .Fixed(1.0))
             tag(look, mut v, "status", label)
         }
@@ -194,7 +195,10 @@ pub fn draw_thread(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: 
     }
     v.col(key, ui.Box { w: .Fixed(wide), h: .Fixed(tall), pad: ui.Insets.all(1.0), style: v.style(card_style(look)) }) { mut v =>
         if place { draw_place(mut look, mut v, s, p, d, t, wide - 2.0) }
-        for c in t.comments { draw_comment(mut look, mut v, s, p, d, t, c, wide) }
+        for i in 0..t.comments.len() {
+            if i > 0 { rule(look, mut v, "line$i") }
+            draw_comment(mut look, mut v, s, p, d, t, t.comments[i], wide)
+        }
         let area = "reply:${d.id}:${t.id}"
         let open = t.status is .active | .pending
         if s.writes(area) {
@@ -223,8 +227,8 @@ priv fn draw_place(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: 
     v.col("place", ui.Box { w: .Fill, h: .Fixed(tall - 1.0), style: v.style(ui.Style { bg: .Some(q.alt), hover_bg: .Some(q.hover), pressed_bg: .Some(q.press) }) }) { mut v =>
         v.on_click(.GoTo { path: a.path.clone(), side: a.side, at: a.end })
         v.row("name", ui.Box { w: .Fill, h: .Fixed(30.0), gap: 7.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
-            symbol(mut v, "icon", "file", 14.0, q.muted)
-            fit(mut v, "path", "${split_path(a.path).1}$range", medium(12.0), q.text)
+            symbol(mut v, "icon", "file", 14.0, q.link)
+            fit(mut v, "path", "${split_path(a.path).1}$range", regular(BODY), q.link)
         }
         if snippet_of(p, t) is .Some(want) { if s.snippets.get_view_str(want.0) is .Some(lines) {
             let from = a.end + 1 - std.num.min(lines.len(), a.end)
@@ -241,7 +245,7 @@ priv fn draw_place(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: 
 }
 
 pub fn line_number(look: Look, mut v: ui.View<Msg>, key: str, text: str, wide: f32) {
-    v.text_box(key, text, .Fixed(wide), .Fixed(16.0), v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_MONO, .Right), color: .Some(look.p.faint), pad: inset(0.0, 0.0, 10.0, 0.0), skip_text_measure: true }))
+    v.text_box(key, text, .Fixed(wide), .Fixed(16.0), v.style(ui.Style { font: ui.Font.aligned(CODE, ui.FACE_MONO, .Right), color: .Some(look.p.muted), pad: inset(0.0, 0.0, 10.0, 0.0), skip_text_measure: true }))
 }
 
 priv fn draw_comment(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrDetail, t: Thread, c: Comment, wide: f32) needs { Mac } {
@@ -253,14 +257,14 @@ priv fn draw_comment(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d
         v.col("main", ui.Box { w: .Fixed(w), h: .Fill, gap: 2.0 }) { mut v =>
             v.row("head", ui.Box { w: .Fill, h: .Fixed(HEAD), gap: 7.0, align: .Center }) { mut v =>
                 say(mut v, "name", c.author.name, semibold(BODY), q.text)
-                say(mut v, "age", "${s.clock.age(c.createdAt)}${if c.edited { ", edited" } else { "" }}", regular(12.0), q.muted)
+                say(mut v, "age", "${s.clock.age(c.createdAt)}${if c.edited { ", edited" } else { "" }}", regular(SMALL), q.muted)
                 v.spacer("mid", .Fill, .Fixed(1.0))
                 let liked = c.likes.find_index({ x => x.id == me }) is .Some(_)
                 let ink = if liked { q.link } else { q.muted }
                 v.row("like", ui.Box { w: .Hug, h: .Fixed(24.0), gap: 4.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(q.hover), pressed_bg: .Some(q.press), radius: 6.0 }) }) { mut v =>
                     v.on_click(.Call { call: Call { method: "PUT", path: "/api/prs/${d.id}/threads/${t.id}/comments/${c.id}/like", body: "{\"liked\":${!liked}}" } })
                     symbol(mut v, "thumb", "thumbsup", 13.0, ink)
-                    if !c.likes.is_empty() { say(mut v, "n", "${c.likes.len()}", regular(12.0), ink) }
+                    if !c.likes.is_empty() { say(mut v, "n", "${c.likes.len()}", regular(SMALL), ink) }
                 }
                 v.describe(if liked { ui.CHECKED } else { 0u8 }, "Like")
                 if c.mine { menu_button(look, mut v, "more", "kebab-horizontal", "Comment", .Comment { thread: t.id, comment: c.id }, 24.0) }

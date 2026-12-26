@@ -205,14 +205,16 @@ fn broken(mut look: Look, l: DiffLine, room: f32) -> Vec<Scrap> needs { Mac } {
 pub fn draw_diff(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrDetail, set: FileSet, at: u64, wide: f32) needs { Mac } {
     let f = set.files[at]
     let q = look.p
-    v.row("diff-head", ui.Box { w: .Fill, h: .Fixed(34.0), gap: 9.0, align: .Center, pad: inset(14.0, 0.0, 6.0, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v =>
-        path_line(mut look, mut v, f.path, wide - 285.0)
-        line_counts(mut v, Lines { additions: f.additions, deletions: f.deletions }, look.inks())
+    v.row("diff-head", ui.Box { w: .Fill, h: .Fixed(34.0), gap: 9.0, align: .Center, pad: inset(EDGE, 0.0, 6.0, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v =>
+        let lines = Lines { additions: f.additions, deletions: f.deletions }
+        let named = wide >= 560.0
+        path_line(mut look, mut v, f.path, wide - look.lines_wide(lines, 9.0) - (if named { 202.0 } else { 150.0 }))
+        line_counts(mut v, lines, look.inks())
         file_icon(mut v, "status", f.status, look.inks())
         v.row("viewed", ui.Box { w: .Hug, h: .Fixed(26.0), gap: 6.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(q.hover), pressed_bg: .Some(q.press), radius: 6.0 }) }) { mut v =>
             v.on_click(.Viewed { paths: [f.path.clone()], on: !f.viewed })
             tick(look, mut v, "box", if f.viewed { .On } else { .Off }, false)
-            say(mut v, "label", "Viewed", regular(BODY), q.text)
+            if named { say(mut v, "label", "Viewed", regular(BODY), q.text) }
         }
         v.describe(if f.viewed { ui.CHECKED } else { 0u8 }, "Viewed")
         if !f.binary { icon_button(look, mut v, "whole", "file", "View file", .Read { to: look.diff.whole(set, f, p.pick) }, 26.0) }
@@ -568,7 +570,7 @@ priv fn draw_images(mut look: Look, mut v: ui.View<Msg>, d: PrDetail, f: Changed
 fn picture(mut look: Look, mut v: ui.View<Msg>, i: u64, name: str, url: str, room: f32) {
     let q = look.p
     v.col_ix(i, ui.Box { w: .Fixed(room), h: .Hug, gap: 8.0 }) { mut v =>
-        if !name.is_empty() { say(mut v, "name", name, medium(12.0), if name == "Before" || name == "Deleted" { q.bad } else { q.good }) }
+        if !name.is_empty() { say(mut v, "name", name, medium(SMALL), if name == "Before" || name == "Deleted" { q.bad } else { q.good }) }
         let frame = v.style(ui.Style { bg: .Some(q.alt), border: .Some(q.field_line), border_w: 1.0, radius: 6.0 })
         match look.shot(url) {
             .Some(x) => {

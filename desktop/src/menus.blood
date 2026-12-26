@@ -53,9 +53,9 @@ pub fn menu_of(s: State, at: ui.Rect, kind: MenuKind) -> Menu {
             }
         }
         .DiffOptions => {
-            items.push(mark("Side by side", s.prefs.split, .Change { prefs: Prefs { split: !s.prefs.split, ..s.prefs.clone() } }))
             items.push(mark("Wrap lines", s.prefs.wrap, .Change { prefs: Prefs { wrap: !s.prefs.wrap, ..s.prefs.clone() } }))
             items.push(mark("Hide whitespace", s.prefs.ignoreSpace, .Change { prefs: Prefs { ignoreSpace: !s.prefs.ignoreSpace, ..s.prefs.clone() } }))
+            items.push(mark("Side by side", s.prefs.split, .Change { prefs: Prefs { split: !s.prefs.split, ..s.prefs.clone() } }))
         }
         .Reviewer { person } => if s.pr is .Some(p) {
             items.push(item(if person.required { "Make optional" } else { "Make required" }, change(p.id, "PATCH", "/reviewers/${person.id}", "{\"required\":${!person.required}}")))

@@ -172,7 +172,7 @@ priv fn gallery_bar(mut v: ui.View<Msg>, g: Gallery) {
             let (rest, over, down) = if g.compare { (white(1.0), white(0.9), white(0.8)) } else { (white(0.16), white(0.26), white(0.32)) }
             v.row("compare", ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, pad: ui.Insets.xy(13.0, 0.0), style: v.style(ui.Style { bg: .Some(rest), hover_bg: .Some(over), pressed_bg: .Some(down), corners: .Capsule }) }) { mut v =>
                 v.on_click(.Together)
-                say(mut v, "word", "Compare", semibold(12.5), if g.compare { black(1.0) } else { white(1.0) })
+                say(mut v, "word", "Compare", semibold(BODY), if g.compare { black(1.0) } else { white(1.0) })
             }
             v.describe(if g.compare { ui.CHECKED } else { 0u8 }, "Compare")
         }
@@ -213,7 +213,7 @@ priv fn gallery_cell(look: Look, mut v: ui.View<Msg>, g: Gallery, x: Shown, size
             }
         }
         if !x.name.is_empty() { v.col("label", ui.Box { w: .Fill, h: .Hug, pad: inset(0.0, if z.scale > 1.0 { 0.0 } else { std.num.max(above, 0.0) }, 0.0, 0.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
-            v.text_box("name", x.name, .Fill, .Fixed(LABEL), v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Center), color: .Some(white(1.0)), blocks_input: false }))
+            v.text_box("name", x.name, .Fill, .Fixed(LABEL), v.style(ui.Style { font: ui.Font.aligned(BODY, ui.FACE_SEMIBOLD, .Center), color: .Some(white(1.0)), blocks_input: false }))
         } }
     }
 }

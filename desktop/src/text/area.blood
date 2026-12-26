@@ -199,7 +199,7 @@ pub fn draw_area(mut look: Look, mut v: ui.View<Msg>, key: str, name: str, hint:
         }
         v.col("caret-place", ui.Box { w: .Fill, h: .Hug, pad: inset(AREA_PAD_X, AREA_PAD_Y + at.to_f32() * AREA_LINE, 2.0, 0.0) }) { mut v =>
             let field = ui.TextField { value: a.text[from..to].clone(), rev: a.rev, selection: shown }
-            v.text_field("caret", if a.text.is_empty() { hint } else { "" }, field, ui.FieldSpec { h: .Fixed(AREA_LINE), style: v.style(if a.text.is_empty() { ui.Style { color: .Some(look.p.faint), ..plain } } else { plain }) }) { move change => .Area { name: name.clone(), edit: .Field { from, shown, change } } }
+            v.text_field("caret", if a.text.is_empty() { hint } else { "" }, field, ui.FieldSpec { h: .Fixed(AREA_LINE), style: v.style(if a.text.is_empty() { ui.Style { color: .Some(look.p.muted), ..plain } } else { plain }) }) { move change => .Area { name: name.clone(), edit: .Field { from, shown, change } } }
             v.on_input { move e => match e.kind {
                 .Key { key, .. } => match area_key(a, rows, key, e.mods) { .Some(edit) => .Send(.Area { name: name.clone(), edit }), .None => .Pass }
                 .Focus => .Send(.Area { name: name.clone(), edit: .Focus(true) })
