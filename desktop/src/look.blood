@@ -1,8 +1,15 @@
 namespace pocket
 
-pub const SMALL: f32 = 11.5
+pub const SMALL: f32 = 12.0
 pub const BODY: f32 = 13.0
 pub const CODE: f32 = 12.0
+pub const HEADING: f32 = 15.0
+pub const TITLE: f32 = 20.0
+
+pub const EDGE: f32 = 12.0
+pub const INSET: f32 = 24.0
+pub const INDENT: f32 = 24.0
+pub const PAGE_WIDE: f32 = 1112.0
 
 /// A picture with its half and quarter, because the window only smooths a picture drawn near its own size.
 @derive(Copy)

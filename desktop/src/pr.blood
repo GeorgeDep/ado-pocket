@@ -38,7 +38,7 @@ pub fn draw_files(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) need
 priv fn conversation_row(look: Look, mut v: ui.View<Msg>, p: PrView, d: PrDetail) {
     let on = p.file is .None
     let ink = look.inks(on)
-    v.row("conversation", ui.Box { w: .Fill, h: .Fixed(34.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(row_style(look, on)) }) { mut v =>
+    v.row("conversation", ui.Box { w: .Fill, h: .Fixed(34.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(EDGE, 0.0), style: v.style(row_style(look, on)) }) { mut v =>
         v.on_click(.Conversation)
         symbol(mut v, "icon", "comment-discussion", 15.0, ink.muted)
         fit(mut v, "label", "Conversation", regular(BODY), ink.text)
@@ -89,7 +89,7 @@ priv fn file_row(mut look: Look, mut v: ui.View<Msg>, p: PrView, d: PrDetail, f:
     let ink = look.inks(on)
     let notes: u64 = 0
     for t in d.threads { if t.anchor is .Some(a) { if a.path == f.path || a.path == (f.oldPath ?? "") { notes += 1 } } }
-    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(29.0), gap: 5.0, align: .Center, pad: inset(7.0, 0.0, 10.0, 0.0), style: v.style(row_style(look, on)) }) { mut v =>
+    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(29.0), gap: 5.0, align: .Center, pad: inset(7.0, 0.0, 11.0, 0.0), style: v.style(row_style(look, on)) }) { mut v =>
         v.on_click(.OpenFile { path: f.path.clone() })
         let (dir, name) = split_path(f.path)
         checkbox(look, mut v, "seen", "$name viewed", if f.viewed { .On } else { .Off }, on, .Viewed { paths: [f.path.clone()], on: !f.viewed })
@@ -108,10 +108,10 @@ priv fn file_row(mut look: Look, mut v: ui.View<Msg>, p: PrView, d: PrDetail, f:
 priv fn commit_row(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, c: Commit, wide: f32) needs { Mac } {
     let on = p.compare.commit == c.sha
     let ink = look.inks(on)
-    v.col("commit${c.sha}", ui.Box { w: .Fill, h: .Hug, gap: 3.0, pad: ui.Insets.xy(12.0, 8.0), style: v.style(row_style(look, on)) }) { mut v =>
+    v.col("commit${c.sha}", ui.Box { w: .Fill, h: .Hug, gap: 3.0, pad: ui.Insets.xy(EDGE, 8.0), style: v.style(row_style(look, on)) }) { mut v =>
         v.on_click(.Compare { to: if on { Compare {} } else { Compare { commit: c.sha.clone() } } })
-        v.text_box("subject", c.subject, .Fixed(wide - 24.0), .Hug, v.style(ui.Style { font: regular(BODY), color: .Some(ink.text) }))
-        v.row("meta", ui.Box { w: .Fill, h: .Fixed(16.0), gap: 7.0, align: .Center }) { mut v => words(mut v, [c.author.clone(), s.clock.age(c.at)], ink.muted); say(mut v, "sha", c.sha[0..std.num.min(c.sha.len(), 7)], mono(11.0), ink.muted) }
+        v.text_box("subject", c.subject, .Fixed(wide - 2.0 * EDGE), .Hug, v.style(ui.Style { font: regular(BODY), color: .Some(ink.text) }))
+        v.row("meta", ui.Box { w: .Fill, h: .Fixed(16.0), gap: 7.0, align: .Center }) { mut v => words(mut v, [c.author.clone(), s.clock.age(c.at)], ink.muted); say(mut v, "sha", c.sha[0..std.num.min(c.sha.len(), 7)], mono(CODE), ink.muted) }
     }
     v.describe(if on { ui.SELECTED } else { 0u8 }, c.subject)
     rule(look, mut v, "line${c.sha}")
@@ -131,11 +131,11 @@ priv fn footer(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrDe
     let merges = open && !d.isDraft && d.canMerge
     if !reviews && !publishes && !merges { return }
     rule(look, mut v, "footer-line")
-    v.col("footer", ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.all(10.0), style: v.style(ui.Style { bg: .Some(look.p.toolbar) }) }) { mut v =>
-        if reviews { review_box(mut look, mut v, s, p, d, wide - 20.0) }
+    v.col("footer", ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.xy(EDGE, 10.0), style: v.style(ui.Style { bg: .Some(look.p.toolbar) }) }) { mut v =>
+        if reviews { review_box(mut look, mut v, s, p, d, wide - 2.0 * EDGE) }
         let sending = s.sending("/api/prs/${d.id}")
         if publishes { button(look, mut v, "publish", "Publish", .Primary, .Call { call: Call { method: "PATCH", path: "/api/prs/${d.id}", body: "{\"isDraft\":false}", toast: "Published" } }, .Fill, sending) }
-        if merges { button(look, mut v, "merge", if d.autoComplete { "Auto-complete on" } else { look.widths.cut("Merge into ${d.target}", medium(BODY), wide - 50.0) }, if mine && p.drafts.is_empty() { .Primary } else { .Plain }, open_merge(d), .Fill) }
+        if merges { button(look, mut v, "merge", if d.autoComplete { "Auto-complete on" } else { look.widths.cut("Merge into ${d.target}", medium(BODY), wide - 54.0) }, if mine && p.drafts.is_empty() { .Primary } else { .Plain }, open_merge(d), .Fill) }
     }
 }
 
@@ -175,9 +175,10 @@ pub fn draw_pr(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs {
     if p.reading is .Some(r) { draw_code(mut look, mut v, s, p, d, r, wide); return }
     if p.file_at() is .Some(at) { if p.files.value is .Some(set) { draw_diff(mut look, mut v, s, p, d, set, at, wide); return } }
     let two = wide >= 900.0
-    let main = if two { std.num.min(wide - 56.0 - SIDE - 36.0, 860.0) } else { std.num.min(wide - 48.0, 760.0) }
+    let room = std.num.min(wide - 2.0 * INSET, PAGE_WIDE)
+    let main = if two { room - SIDE - 36.0 } else { room }
     v.scroll("conversation${p.id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.row("page", ui.Box { w: .Fill, h: .Hug, gap: 36.0, pad: inset(if two { 28.0 } else { 24.0 }, 20.0, 20.0, 48.0) }) { mut v =>
+        v.row("page", ui.Box { w: .Fill, h: .Hug, gap: 36.0, pad: inset(INSET, 20.0, 20.0, 48.0) }) { mut v =>
             v.col("main", ui.Box { w: .Fixed(main), h: .Hug }) { mut v =>
                 head(mut look, mut v, s, p, d, main)
                 if !two { v.spacer("details-gap", .Fill, .Fixed(8.0)); details(mut look, mut v, s, p, d, main) }
@@ -189,7 +190,7 @@ pub fn draw_pr(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs {
     }
 }
 
-pub fn chip(look: Look, mut v: ui.View<Msg>, key: str, text: str) { v.row(key, ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center, pad: ui.Insets.xy(7.0, 0.0), style: v.style(ui.Style { bg: .Some(look.p.button), radius: 5.0 }) }) { mut v => say(mut v, "text", text, mono(11.5), look.p.text) } }
+pub fn chip(look: Look, mut v: ui.View<Msg>, key: str, text: str) { v.row(key, ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center, pad: ui.Insets.xy(7.0, 0.0), style: v.style(ui.Style { bg: .Some(look.p.button), radius: 5.0 }) }) { mut v => say(mut v, "text", text, mono(CODE), look.p.text) } }
 
 pub fn notice(look: Look, mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> (), icon: str = "alert") {
     v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.xy(12.0, 10.0), style: v.style(ui.Style { border: .Some(look.p.warn.with_alpha(0.6)), border_w: 1.0, radius: 8.0 }) }) { mut v =>
@@ -201,21 +202,23 @@ pub fn notice(look: Look, mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>
 priv fn head(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrDetail, wide: f32) needs { Mac } {
     let q = look.p
     v.row("title", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-        v.text_box("text", d.title, .Fixed(wide - 76.0), .Hug, v.style(ui.Style { font: semibold(20.0), color: .Some(q.text) }))
+        v.text_box("text", d.title, .Fixed(wide - 76.0), .Hug, v.style(ui.Style { font: semibold(TITLE), color: .Some(q.text) }))
         v.spacer("mid", .Fill, .Fixed(1.0))
         if p.following.canFollow || p.following.following { follow_button(look, mut v, s, "/api/prs/${d.id}", p.following.following, "Follow to production", "Following to production") }
         menu_button(look, mut v, "more", "kebab-horizontal", "Pull request", .Pr)
     }
     v.row("byline", ui.Box { w: .Fill, h: .Fixed(28.0), gap: 8.0, align: .Center, pad: inset(0.0, 6.0, 0.0, 0.0) }) { mut v =>
         pr_icon(mut v, "icon", d.status, d.isDraft, 15.0, look.inks())
-        say(mut v, "state", match d.status { .active => if d.isDraft { "Draft" } else { "Open" }, .completed => "Completed", .abandoned => "Abandoned" }, medium(BODY), q.text)
+        let state = match d.status { .active => if d.isDraft { "Draft" } else { "Open" }, .completed => "Completed", .abandoned => "Abandoned" }
+        let age = s.clock.age(d.createdAt)
+        say(mut v, "state", state, medium(BODY), q.text)
         avatar(mut look, mut v, "who", d.author, 18.0)
-        say(mut v, "name", d.author.name, regular(BODY), q.text)
-        say(mut v, "age", s.clock.age(d.createdAt), regular(BODY), q.muted)
+        say(mut v, "name", look.widths.cut(d.author.name, regular(BODY), wide - look.widths.of(state, medium(BODY)) - look.widths.of(age, regular(BODY)) - 68.0), regular(BODY), q.muted)
+        say(mut v, "age", age, regular(BODY), q.muted)
     }
     v.row("branches", ui.Box { w: .Fill, h: .Fixed(28.0), gap: 6.0, align: .Center }) { mut v =>
-        let into = look.widths.cut(d.target, mono(11.5), wide * 0.35)
-        chip(look, mut v, "source", look.widths.cut(d.source, mono(11.5), wide - look.widths.of(into, mono(11.5)) - 60.0))
+        let into = look.widths.cut(d.target, mono(CODE), wide * 0.35)
+        chip(look, mut v, "source", look.widths.cut(d.source, mono(CODE), wide - look.widths.of(into, mono(CODE)) - 60.0))
         symbol(mut v, "to", "arrow-right", 13.0, q.muted)
         chip(look, mut v, "target", into)
     }
@@ -223,7 +226,7 @@ priv fn head(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrDeta
     if d.conflicts {
         notice(look, mut v, "conflicts", { mut v =>
             wrap(mut v, "what", "Conflicts in ${plural(d.conflictFiles.len(), "file")}", semibold(BODY), q.text)
-            for i in 0..d.conflictFiles.len() { v.text_box("file$i", d.conflictFiles[i], .Fill, .Hug, v.style(ui.Style { font: mono(11.5), color: .Some(q.muted) })) }
+            for i in 0..d.conflictFiles.len() { v.text_box("file$i", d.conflictFiles[i], .Fill, .Hug, v.style(ui.Style { font: mono(CODE), color: .Some(q.muted) })) }
         })
         v.spacer("conflicts-gap", .Fill, .Fixed(14.0))
     } else if d.mergeError is .Some(why) {
@@ -237,7 +240,7 @@ pub fn section_head(look: Look, mut v: ui.View<Msg>, title: str, wide: f32, add:
     v.spacer("$title-gap", .Fill, .Fixed(14.0))
     rule(look, mut v, "$title-line")
     v.row("$title-head", ui.Box { w: .Fixed(wide), h: .Fixed(36.0), align: .Center }) { mut v =>
-        fit(mut v, "title", title, semibold(12.0), look.p.muted)
+        fit(mut v, "title", title, semibold(SMALL), look.p.muted)
         if add is .Some(msg) { icon_button(look, mut v, "add", "plus", "Add to $title", msg.clone(), 24.0) }
     }
 }
@@ -253,7 +256,7 @@ priv fn details(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrD
         v.col("Checks-rows", ui.Box { w: .Fixed(wide), h: .Hug }) { mut v => for c in d.checks {
             v.row("check${c.id}", row) { mut v =>
                 check_icon(mut v, "icon", c.state, look.inks())
-                v.row("name", ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(4.0, 0.0), style: v.style(link_style(look)) }) { mut v =>
+                v.row("name", ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center }) { mut v =>
                     if c.run is .Some(run) { v.on_click(.OpenRun { id: run }) } else if c.url is .Some(url) { v.on_click(.Do { order: .Browse { url: url.clone() } }) }
                     fit(mut v, "text", c.name, regular(BODY), if c.run is .None && c.url is .None { q.text } else { q.link })
                 }
@@ -266,7 +269,7 @@ priv fn details(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrD
         v.col("Pipelines-rows", ui.Box { w: .Fixed(wide), h: .Hug }) { mut v => for r in p.runs {
             v.row("run${r.id}", row) { mut v =>
                 run_icon(mut v, "icon", r.state, 14.0, look.inks())
-                v.row("name", ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(4.0, 0.0), style: v.style(link_style(look)) }) { mut v =>
+                v.row("name", ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center }) { mut v =>
                     v.on_click(.OpenRun { id: r.id })
                     fit(mut v, "text", r.pipeline.name, regular(BODY), q.link)
                 }
@@ -287,7 +290,7 @@ priv fn details(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrD
     section_head(look, mut v, "Work items", wide, if d.canEdit { .Some(.Open { sheet: .LinkItem { pr: d.id } }) } else { .None })
     v.col("Work items-rows", ui.Box { w: .Fixed(wide), h: .Hug }) { mut v => for w in d.workItems {
         v.row("item${w.id}", row) { mut v =>
-            v.row("name", ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(4.0, 0.0), style: v.style(link_style(look)) }) { mut v =>
+            v.row("name", ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center }) { mut v =>
                 v.on_click(.Do { order: .Browse { url: w.url.clone() } })
                 fit(mut v, "text", "#${w.id} ${w.title}", regular(BODY), q.link)
             }
@@ -297,7 +300,7 @@ priv fn details(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrD
     let lines: Vec<Vec<str>> = []
     let x = wide
     for name in d.labels {
-        let w = look.widths.of(name, medium(11.5)) + 42.0
+        let w = look.widths.of(name, medium(SMALL)) + 42.0
         if lines.is_empty() || x + w > wide { lines.push([]); x = 0.0 }
         let last = lines.len() - 1
         lines[last].push(name.clone())
@@ -314,7 +317,7 @@ priv fn label_rows(look: Look, mut v: ui.View<Msg>, d: PrDetail, lines: [Vec<str
 priv fn label_chip(look: Look, mut v: ui.View<Msg>, d: PrDetail, name: str) {
     let q = look.p
     v.row("label-$name", ui.Box { w: .Hug, h: .Fixed(22.0), gap: 2.0, align: .Center, pad: inset(9.0, 0.0, if d.canEdit { 3.0 } else { 9.0 }, 0.0), style: v.style(ui.Style { bg: .Some(q.button), corners: .Capsule }) }) { mut v =>
-        say(mut v, "text", name, medium(11.5), q.text)
+        say(mut v, "text", name, medium(SMALL), q.text)
         if d.canEdit { icon_button(look, mut v, "drop", "x", "Remove $name", .Call { call: Call { method: "DELETE", path: "/api/prs/${d.id}/labels/${encode(name)}" } }, 18.0) }
     }
 }
@@ -340,9 +343,9 @@ priv fn timeline(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: Pr
                 symbol(mut v, "icon", event_icon(e.kind), 14.0, look.p.muted)
                 let who = match e.actor { .Some(a) => a.name.clone(), .None => "" }
                 let age = s.clock.age(e.at)
-                if !who.is_empty() { say(mut v, "who", who, semibold(12.5), look.p.text) }
-                say(mut v, "text", look.widths.cut(e.text, regular(12.5), wide - 60.0 - look.widths.of(who, semibold(12.5)) - look.widths.of(age, regular(12.0))), regular(12.5), look.p.muted)
-                say(mut v, "age", age, regular(12.0), look.p.faint)
+                if !who.is_empty() { say(mut v, "who", who, semibold(BODY), look.p.text) }
+                say(mut v, "text", look.widths.cut(e.text, regular(BODY), wide - 60.0 - look.widths.of(who, semibold(BODY)) - look.widths.of(age, regular(SMALL))), regular(BODY), look.p.muted)
+                say(mut v, "age", age, regular(SMALL), look.p.muted)
             }
         }
         for x in p.drafts { if x.anchor is .None { draw_draft(mut look, mut v, s, d, x, wide) } }

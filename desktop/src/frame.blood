@@ -64,7 +64,7 @@ priv fn bar_button(look: Look, mut v: ui.View<Msg>, key: str, icon: str, name: s
     let style = v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(if off { clear() } else { p.bar_hover }), pressed_bg: .Some(if off { clear() } else { p.bar_hover }), radius: 7.0 })
     v.row(key, ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style }) { mut v =>
         if !off { v.on_click(move msg) }
-        symbol(mut v, "icon", icon, 14.5, if off { p.bar_line } else { p.bar_muted })
+        symbol(mut v, "icon", icon, 14.5, if off { p.bar_muted.with_alpha(0.45) } else { p.bar_muted })
     }
     v.describe(0u8, name)
 }
@@ -77,7 +77,7 @@ priv fn draw_bar(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
     let wide = v.width()
     let ago = match s.page().value { .Some(x) => if s.clock.now - x.refreshedAt > 60_000 { s.clock.ago(x.refreshedAt) } else { "" }, .None => "" }
     let phone = inside && s.is_local()
-    let right = if inside { 30.0 + 4.0 + 30.0 + 10.0 + (if phone { 34.0 } else { 0.0 }) + (if ago.is_empty() { 0.0 } else { look.widths.of(ago, regular(12.0)) + 8.0 }) } else { 0.0 }
+    let right = if inside { 30.0 + 4.0 + 30.0 + 10.0 + (if phone { 34.0 } else { 0.0 }) + (if ago.is_empty() { 0.0 } else { look.widths.of(ago, regular(SMALL)) + 8.0 }) } else { 0.0 }
     let left = if inside { LIGHTS + 30.0 + 4.0 + picker } else { LIGHTS }
     let open = s.menu is .Some(_)
     look.bar = if open { BarRoom {} } else { BarRoom { left: 0.0, left_w: LIGHTS, right: left, right_w: std.num.max(wide - left - right, 0.0) } }
@@ -94,7 +94,7 @@ priv fn draw_bar(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
                 }
                 opens(mut v, "Repositories", .Repos)
                 v.spacer("mid", .Fill, .Fixed(1.0))
-                if !ago.is_empty() { say(mut v, "ago", ago, regular(12.0), p.bar_muted) }
+                if !ago.is_empty() { say(mut v, "ago", ago, regular(SMALL), p.bar_muted) }
                 bar_button(look, mut v, "again", "sync", "Refresh", .Refresh)
                 if phone { bar_button(look, mut v, "phone", "device-mobile", "Phone", .Open { sheet: .Phone }) }
                 bar_button(look, mut v, "settings", "gear", "Settings", .Open { sheet: .Settings })

@@ -120,25 +120,25 @@ pub fn select(look: Look, mut v: ui.View<Msg>, key: str, label: str, value: str,
 
 pub fn line_counts(mut v: ui.View<Msg>, l: Lines, ink: Inks) {
     if l.additions > 0 { say(mut v, "plus", "+${short_count(l.additions)}", medium(SMALL), ink.good) }
-    if l.deletions > 0 { say(mut v, "minus", "-${short_count(l.deletions)}", medium(SMALL), ink.bad) }
+    if l.deletions > 0 { say(mut v, "minus", "−${short_count(l.deletions)}", medium(SMALL), ink.bad) }
 }
 
 pub fn Look.lines_wide(mut look: Look, l: Lines, gap: f32) -> f32 needs { Mac } {
     let w: f32 = 0.0
     if l.additions > 0 { w += look.widths.of("+${short_count(l.additions)}", medium(SMALL)) + gap }
-    if l.deletions > 0 { w += look.widths.of("-${short_count(l.deletions)}", medium(SMALL)) + gap }
+    if l.deletions > 0 { w += look.widths.of("−${short_count(l.deletions)}", medium(SMALL)) + gap }
     w
 }
 
 pub fn tag(look: Look, mut v: ui.View<Msg>, key: str, text: str, ink: Option<ui.Color> = .None) {
     let ink = ink ?? look.p.muted
-    v.row(key, ui.Box { w: .Hug, h: .Fixed(17.0), align: .Center, pad: ui.Insets.xy(7.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), border: .Some(ink.with_alpha(0.55)), border_w: 1.0, corners: .Capsule }) }) { mut v => say(mut v, "text", text, medium(10.5), ink) }
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(18.0), align: .Center, pad: ui.Insets.xy(7.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), border: .Some(ink.with_alpha(0.55)), border_w: 1.0, corners: .Capsule }) }) { mut v => say(mut v, "text", text, medium(SMALL), ink) }
 }
 
 pub fn count(look: Look, mut v: ui.View<Msg>, key: str, n: u64, on: bool = false) { badge(look, mut v, key, "$n", on) }
 
 pub fn badge(look: Look, mut v: ui.View<Msg>, key: str, text: str, on: bool = false) {
-    v.row(key, ui.Box { w: .Hug, min_w: 18.0, h: .Fixed(17.0), align: .Center, justify: .Center, pad: ui.Insets.xy(5.5, 0.0), style: v.style(ui.Style { bg: .Some((if on { look.p.on_accent } else { look.p.text }).with_alpha(if on { 0.25 } else { 0.14 })), corners: .Capsule }) }) { mut v => say(mut v, "n", text, semibold(10.5), if on { look.p.on_accent } else { look.p.text }) }
+    v.row(key, ui.Box { w: .Hug, min_w: 18.0, h: .Fixed(18.0), align: .Center, justify: .Center, pad: ui.Insets.xy(5.5, 0.0), style: v.style(ui.Style { bg: .Some((if on { look.p.on_accent } else { look.p.text }).with_alpha(if on { 0.25 } else { 0.14 })), corners: .Capsule }) }) { mut v => say(mut v, "n", text, semibold(SMALL), if on { look.p.on_accent } else { look.p.text }) }
 }
 
 pub fn avatar(mut look: Look, mut v: ui.View<Msg>, key: str, person: Person, size: f32) {
@@ -157,7 +157,7 @@ pub fn switch_row(look: Look, mut v: ui.View<Msg>, key: str, label: str, on: boo
         v.on_click(move msg)
         fit(mut v, "label", label, regular(BODY), p.text)
         let slide = v.spring("knob", if on { 1.0 } else { 0.0 }, ui.motion.SETTLE)
-        v.row("track", ui.Box { w: .Fixed(34.0), h: .Fixed(20.0), align: .Center, pad: inset(2.0 + slide * 14.0, 0.0, 0.0, 0.0), style: v.style(ui.Style { bg: .Some(if on { p.accent } else { p.field_line }), corners: .Capsule }) }) { mut v => v.rect("knob", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: v.style(ui.Style { bg: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 1.0)), radius: 8.0 }) }) }
+        v.row("track", ui.Box { w: .Fixed(34.0), h: .Fixed(20.0), align: .Center, pad: inset(2.0 + slide * 14.0, 0.0, 0.0, 0.0), style: v.style(ui.Style { bg: .Some(if on { p.accent } else { p.faint }), corners: .Capsule }) }) { mut v => v.rect("knob", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: v.style(ui.Style { bg: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 1.0)), radius: 8.0 }) }) }
     }
     v.describe(if on { ui.CHECKED } else { 0u8 }, label)
 }
@@ -169,7 +169,7 @@ pub fn segments(look: Look, mut v: ui.View<Msg>, key: str, labels: [str], picked
             let on = i == picked
             v.row_ix(i, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(if on { p.bg } else { clear() }), hover_bg: .Some(if on { p.bg } else { p.hover }), pressed_bg: .Some(p.bg), radius: 5.0 }) }) { mut v =>
                 v.on_click(choose(i))
-                say(mut v, "label", labels[i], if on { medium(12.0) } else { regular(12.0) }, if on { p.text } else { p.muted })
+                say(mut v, "label", labels[i], if on { medium(SMALL) } else { regular(SMALL) }, if on { p.text } else { p.muted })
             }
             v.describe(if on { ui.SELECTED } else { 0u8 }, labels[i])
         }
@@ -195,21 +195,21 @@ pub fn search(look: Look, mut v: ui.View<Msg>, s: State, name: str) {
     }
 }
 
-pub fn label(look: Look, mut v: ui.View<Msg>, key: str, text: str) { say(mut v, key, text, medium(12.0), look.p.muted) }
+pub fn label(look: Look, mut v: ui.View<Msg>, key: str, text: str) { say(mut v, key, text, semibold(BODY), look.p.text) }
 
 pub fn empty(look: Look, mut v: ui.View<Msg>, key: str, text: str) {
     v.row(key, ui.Box { w: .Fill, h: .Hug, justify: .Center, pad: ui.Insets.xy(20.0, 40.0) }) { mut v => say(mut v, "text", text, regular(BODY), look.p.muted) }
 }
 
 pub fn bones(look: Look, mut v: ui.View<Msg>, key: str, rows: u64) {
-    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 14.0, pad: ui.Insets.all(14.0) }) { mut v =>
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 14.0, pad: ui.Insets.xy(EDGE, 14.0) }) { mut v =>
         for i in 0..rows { v.rect("bone$i", ui.Box { w: .Fixed(120.0 + ((i * 47) % 90).to_f32()), h: .Fixed(10.0), style: v.style(ui.Style { bg: .Some(look.p.press), radius: 5.0 }) }) }
     }
 }
 
 pub fn failure(look: Look, mut v: ui.View<Msg>, key: str, why: str) {
-    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, pad: ui.Insets.xy(20.0, 32.0) }) { mut v =>
-        v.text_box("why", why, .Fill, .Hug, v.style(ui.Style { font: ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center), color: .Some(look.p.muted) }))
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, pad: ui.Insets.xy(20.0, 40.0) }) { mut v =>
+        v.text_box("why", why, .Fill, .Hug, v.style(ui.Style { font: ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center), color: .Some(look.p.text) }))
         button(look, mut v, "again", "Try again", .Plain, .Refresh)
     }
 }

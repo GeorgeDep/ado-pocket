@@ -137,7 +137,7 @@ priv fn lay_code(mut look: Look, open: OpenCode, total: u64, across: Across) nee
 pub fn draw_code(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrDetail, r: Reading, wide: f32) needs { Mac } {
     let q = look.p
     look.diff.rest(s.wheel)
-    v.row("code-head", ui.Box { w: .Fill, h: .Fixed(34.0), gap: 4.0, align: .Center, pad: inset(5.0, 0.0, 14.0, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v =>
+    v.row("code-head", ui.Box { w: .Fill, h: .Fixed(34.0), gap: 4.0, align: .Center, pad: inset(5.0, 0.0, EDGE, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v =>
         icon_button(look, mut v, "back", "chevron-left", "Back", .StopReading, 26.0)
         path_line(mut look, mut v, r.path, wide - 60.0)
     }
@@ -210,7 +210,7 @@ priv fn aim(mut reel: Reel, r: Reading, tall: f32) {
 
 pub fn draw_search(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrDetail, wide: f32) needs { Mac } {
     let q = look.p
-    v.row("find-head", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 4.0, align: .Center, pad: inset(10.0, 0.0, 6.0, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v =>
+    v.row("find-head", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 4.0, align: .Center, pad: inset(EDGE, 0.0, 6.0, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v =>
         v.stack("find", ui.Box { w: .Fill, h: .Fixed(28.0) }) { mut v =>
             look.spots.insert("field:find", v.scope_id().child("field"))
             v.field("field", "Files and code", s.text("find"), ui.FieldSpec { h: .Fixed(28.0), style: v.style(field_style(look, true)) }) { move text => .Type { name: "find", text: move text } }
@@ -233,7 +233,7 @@ pub fn draw_search(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: 
     v.scroll("found${p.id}:${f.text}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         for i in 0..shown { found_file(mut look, mut v, p, d, files.paths[i], i, wide) }
         if shown < files.paths.len() {
-            v.row("all", ui.Box { w: .Fill, h: .Fixed(29.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(row_style(look, false)) }) { mut v =>
+            v.row("all", ui.Box { w: .Fill, h: .Fixed(29.0), align: .Center, pad: ui.Insets.xy(EDGE, 0.0), style: v.style(row_style(look, false)) }) { mut v =>
                 v.on_click(.AllFound)
                 say(mut v, "label", "All ${files.paths.len()}${if files.more { "+" } else { "" }} files", regular(BODY), q.link)
             }
@@ -242,7 +242,7 @@ pub fn draw_search(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: 
         if shown > 0 { rule(look, mut v, "files-line") }
         for g in 0..groups.len() {
             v.col("group$g", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                v.row("head", ui.Box { w: .Fill, h: .Fixed(29.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v =>
+                v.row("head", ui.Box { w: .Fill, h: .Fixed(29.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(EDGE, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v =>
                     path_line(mut look, mut v, groups[g].path, wide - 74.0, false)
                     badge(look, mut v, "n", "${groups[g].lines.len()}${if groups[g].more { "+" } else { "" }}")
                 }
@@ -260,7 +260,7 @@ priv fn PrView.reads(p: PrView, commit: str, path: str, line: Option<u64>) -> bo
 priv fn found_file(mut look: Look, mut v: ui.View<Msg>, p: PrView, d: PrDetail, path: str, i: u64, wide: f32) needs { Mac } {
     let on = p.reads(d.headSha, path, .None)
     let ink = look.inks(on)
-    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(29.0), gap: 7.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(row_style(look, on)) }) { mut v =>
+    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(29.0), gap: 7.0, align: .Center, pad: ui.Insets.xy(EDGE, 0.0), style: v.style(row_style(look, on)) }) { mut v =>
         v.on_click(.Read { to: Reading { path: path.clone(), commit: d.headSha.clone() } })
         symbol(mut v, "icon", "file", 14.0, ink.muted)
         path_line(mut look, mut v, path, wide - 50.0, false, on)
@@ -276,7 +276,7 @@ priv fn found_line(mut look: Look, mut v: ui.View<Msg>, p: PrView, d: PrDetail, 
     for t in l.s { said.push(t.text) }
     v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center, style: v.style(row_style(look, on)) }) { mut v =>
         v.on_click(.Read { to: Reading { path: path.clone(), commit: d.headSha.clone(), line: .Some(l.n) } })
-        v.text_box("n", "${l.n}", .Fixed(FOUND_NUMBER), .Fixed(16.0), v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_MONO, .Right), color: .Some(ink.muted), pad: inset(0.0, 0.0, 10.0, 0.0), skip_text_measure: true }))
+        v.text_box("n", "${l.n}", .Fixed(FOUND_NUMBER), .Fixed(16.0), v.style(ui.Style { font: ui.Font.aligned(CODE, ui.FACE_MONO, .Right), color: .Some(ink.muted), pad: inset(0.0, 0.0, 10.0, 0.0), skip_text_measure: true }))
         let room = wide - FOUND_NUMBER - 12.0
         for k in 0..l.s.len() {
             if room < 8.0 { break }

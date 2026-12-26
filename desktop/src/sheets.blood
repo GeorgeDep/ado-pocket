@@ -3,7 +3,7 @@ namespace pocket
 priv const FORM: f32 = 480.0
 priv const SMALL_FORM: f32 = 400.0
 priv const LARGE_FORM: f32 = 620.0
-priv const EDGE: f32 = 18.0
+priv const SHEET_EDGE: f32 = 18.0
 
 pub fn draw_sheets(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
     if s.sheets.is_empty() { return }
@@ -21,17 +21,17 @@ pub fn draw_sheets(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } 
         let most = v.height() - 60.0
         v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
             v.col("sheet", ui.Box { w: .Fixed(wide), h: .Hug, max_h: most, style: v.style(ui.Style { bg: .Some(q.bg), border: .Some(q.field_line), border_w: 1.0, radius: 12.0, clip_children: true, shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.45 }) }) { mut v =>
-                v.row("head", ui.Box { w: .Fill, h: .Fixed(46.0), align: .Center, pad: inset(EDGE, 0.0, 10.0, 0.0) }) { mut v =>
-                    fit(mut v, "title", title, semibold(14.0), q.text)
+                v.row("head", ui.Box { w: .Fill, h: .Fixed(46.0), align: .Center, pad: inset(SHEET_EDGE, 0.0, 10.0, 0.0) }) { mut v =>
+                    fit(mut v, "title", title, semibold(HEADING), q.text)
                     icon_button(look, mut v, "close", "x", "Close", .Close)
                 }
                 if !(sheet is .TurnOnNotifications) {
                     rule(look, mut v, "head-line")
-                    v.scroll("body", ui.Box { w: .Fill, h: .Hug, max_h: most - (if foot { 99.0 } else { 46.0 }) }) { mut v => v.col("in", ui.Box { w: .Fill, h: .Hug, gap: 14.0, pad: ui.Insets.all(EDGE) }) { mut v => sheet_body(mut look, mut v, s, sheet, wide - 2.0 - 2.0 * EDGE) } }
+                    v.scroll("body", ui.Box { w: .Fill, h: .Hug, max_h: most - (if foot { 99.0 } else { 46.0 }) }) { mut v => v.col("in", ui.Box { w: .Fill, h: .Hug, gap: 14.0, pad: ui.Insets.all(SHEET_EDGE) }) { mut v => sheet_body(mut look, mut v, s, sheet, wide - 2.0 - 2.0 * SHEET_EDGE) } }
                 }
                 if foot {
                     rule(look, mut v, "foot-line")
-                    v.row("foot", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 8.0, align: .Center, justify: .End, pad: ui.Insets.xy(EDGE, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v => sheet_foot(look, mut v, s, sheet) }
+                    v.row("foot", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 8.0, align: .Center, justify: .End, pad: ui.Insets.xy(SHEET_EDGE, 0.0), style: v.style(ui.Style { bg: .Some(q.alt) }) }) { mut v => sheet_foot(look, mut v, s, sheet) }
                 }
             }
         }
@@ -213,7 +213,7 @@ priv fn merge_form(mut look: Look, mut v: ui.View<Msg>, s: State, strategy: Stra
     if d.conflicts {
         notice(look, mut v, "conflicts", { mut v =>
             wrap(mut v, "what", "Conflicts with ${d.target}", semibold(BODY), p.text)
-            for i in 0..d.conflictFiles.len() { v.text_box("file$i", d.conflictFiles[i], .Fill, .Hug, v.style(ui.Style { font: mono(11.5), color: .Some(p.muted) })) }
+            for i in 0..d.conflictFiles.len() { v.text_box("file$i", d.conflictFiles[i], .Fill, .Hug, v.style(ui.Style { font: mono(CODE), color: .Some(p.muted) })) }
         })
     }
     if !blocked.is_empty() { v.col("blocked", boxed(look, mut v)) { mut v => for i in 0..blocked.len() {
@@ -317,7 +317,7 @@ priv fn theme_card(look: Look, mut v: ui.View<Msg>, s: State, t: Theme, wide: f3
                 bars(mut v, "main", wide - 8.0 - side, c.bg, [(c.t_k, 0.45), (c.add_word, 1.0), (c.del_word, 0.75)])
             }
         }
-        say(mut v, "name", t.name, if on { semibold(12.0) } else { regular(12.0) }, if on { look.p.text } else { look.p.muted })
+        say(mut v, "name", t.name, if on { semibold(SMALL) } else { regular(SMALL) }, if on { look.p.text } else { look.p.muted })
     }
     v.describe(if on { ui.CHECKED } else { 0u8 }, t.name)
 }

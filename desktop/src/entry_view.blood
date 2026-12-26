@@ -12,7 +12,7 @@ pub fn draw_entry(mut look: Look, mut v: ui.View<Msg>, s: State) {
                     v.row("tile", ui.Box { w: .Fixed(64.0), h: .Fixed(64.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(look.p.accent), radius: 15.0 }) }) { mut v => symbol(mut v, "icon", "git-pull-request", 30.0, look.p.on_accent) }
                 }
             }
-            middle(mut v, "name", if choosing { "Choose a project" } else { "ADO Pocket" }, ui.Font.aligned(22.0, ui.FACE_SEMIBOLD, .Center), look.p.text)
+            middle(mut v, "name", if choosing { "Choose a project" } else { "ADO Pocket" }, ui.Font.aligned(TITLE, ui.FACE_SEMIBOLD, .Center), look.p.text)
             v.spacer("gap", .Fill, .Fixed(6.0))
             match s.phase {
                 .Waiting => waits(look, mut v, "Finish signing in in your browser")
@@ -20,7 +20,7 @@ pub fn draw_entry(mut look: Look, mut v: ui.View<Msg>, s: State) {
                 .Choosing => picker(mut look, mut v, s)
                 _ => door(mut look, mut v, s)
             }
-            if !s.why.is_empty() { middle(mut v, "why", s.why, ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center), look.p.bad) }
+            if !s.why.is_empty() { middle(mut v, "why", s.why, ui.Font.aligned(SMALL, ui.FACE_REGULAR, .Center), look.p.bad) }
         }
     }
 }
@@ -137,7 +137,7 @@ pub fn phone_sheet(mut look: Look, mut v: ui.View<Msg>, s: State) {
             v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(44.0), gap: 9.0, align: .Center }) { mut v =>
                 symbol(mut v, "icon", "device-mobile", 15.0, p.muted)
                 fit(mut v, "name", d.name, regular(BODY), p.text)
-                say(mut v, "seen", s.clock.ago(d.seenAt), regular(12.0), p.muted)
+                say(mut v, "seen", s.clock.ago(d.seenAt), regular(SMALL), p.muted)
                 button(look, mut v, "drop", "Disconnect", .Plain, .Disconnect { id: d.id.clone() })
             }
         }
@@ -165,7 +165,7 @@ priv fn code_card(mut look: Look, mut v: ui.View<Msg>, s: State, wifi: bool) {
             if shot is .Some(x) { let side = std.num.min(x.w, 204.0); v.image_styled("qr", ui.Size { w: side, h: side }, x.id, v.style(ui.Style {})) }
         }
         v.describe(0u8, "Code to scan with the phone's camera")
-        if s.invitation is .Some(x) { v.text_box("typed", spaced(x.code), .Hug, .Hug, v.style(ui.Style { font: ui.Font.sized(20.0, ui.FACE_MONO), color: .Some(p.text) })) }
-        middle(mut v, "note", if wifi { "Scan with the phone's camera. Works on this Wi-Fi while the Mac is awake, unencrypted and without notifications." } else { "Scan with the phone's camera. Works anywhere while the Mac is awake, with Tailscale on the phone too." }, ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center), p.muted)
+        if s.invitation is .Some(x) { v.text_box("typed", spaced(x.code), .Hug, .Hug, v.style(ui.Style { font: ui.Font.sized(TITLE, ui.FACE_MONO), color: .Some(p.text) })) }
+        middle(mut v, "note", if wifi { "Scan with the phone's camera. Works on this Wi-Fi while the Mac is awake, unencrypted and without notifications." } else { "Scan with the phone's camera. Works anywhere while the Mac is awake, with Tailscale on the phone too." }, ui.Font.aligned(SMALL, ui.FACE_REGULAR, .Center), p.muted)
     }
 }
