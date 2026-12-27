@@ -795,6 +795,38 @@ test "another team's board is asked for and remembered, and a late answer does n
     assert s.board_name() == "Payments · Stories" && s.prefs.boardTeam == "t2"
 }
 
+priv const SPRINTS: str = "[{\"id\":\"s24\",\"name\":\"Sprint 24\",\"when\":\"current\"},{\"id\":\"s25\",\"name\":\"Sprint 25\",\"when\":\"future\"},{\"id\":\"s23\",\"name\":\"Sprint 23\",\"when\":\"past\"}]"
+priv fn in_sprints(team: str, sprints: str) -> str { a_board(team, "").replace("\"columns\"", "\"sprints\":$sprints,\"columns\"") }
+priv fn sprint_menu(s: State) -> Vec<(str, bool)> {
+    let out: Vec<(str, bool)> = []
+    for x in menu_of(s, ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, .Sprint).items { match x { .Do { label, checked, .. } => out.push((label.clone(), checked == .Some(true))), .Line => out.push(("", false)) } }
+    out
+}
+
+test "a team keeps its own sprint, by name or as the current one" {
+    let s = with_board()
+    comes(mut s, .Board { path: "/api/board" }, 200, in_sprints("t1", SPRINTS))
+    assert sprint_menu(s) == [("All sprints", true), ("Current · Sprint 24", false), ("", false), ("Sprint 25", false), ("", false), ("Sprint 23", false)]
+    handle(mut s, s.pick_sprint("current"))
+    assert asked(s, "/api/board?sprint=current") && s.board.value is .None
+    assert s.sprint() is .Some(now) && now.name == "Sprint 24"
+    handle(mut s, .Change { prefs: Prefs { boardTeam: "t2", ..s.prefs.clone() } })
+    assert asked(s, "/api/board?team=t2") && s.sprints.is_empty()
+    handle(mut s, .Change { prefs: Prefs { boardTeam: "t1", ..s.prefs.clone() } })
+    assert asked(s, "/api/board?team=t1&sprint=current")
+    comes(mut s, .Board { path: "/api/board?team=t1&sprint=current" }, 200, in_sprints("t1", SPRINTS))
+    handle(mut s, s.pick_sprint("s24"))
+    assert asked(s, "/api/board?team=t1&sprint=s24")
+    assert sprint_menu(s) == [("All sprints", false), ("Current · Sprint 24", false), ("", false), ("Sprint 24", true), ("Sprint 25", false), ("", false), ("Sprint 23", false)]
+}
+
+test "a sprint the team no longer has is not shown as chosen" {
+    let s = with_board()
+    s.prefs.boardSprints = [TeamSprint { team: "t1", sprint: "gone" }]
+    comes(mut s, .Board { path: "/api/board?sprint=gone" }, 200, in_sprints("t1", SPRINTS))
+    assert s.sprint() is .None && sprint_menu(s)[0] == ("All sprints", true)
+}
+
 test "the board narrows to someone's own tickets and to what was typed" {
     let s = with_board()
     let .Some(b) = s.board.value.clone() else { assert false; return }

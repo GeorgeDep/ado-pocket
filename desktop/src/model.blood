@@ -365,8 +365,12 @@ pub struct Card { pub id: u64, pub title: str, pub r#type: TicketType, pub assig
 pub struct CardGroup { pub name: str, pub cards: Vec<Card> }
 @derive(std.Json)
 pub struct BoardColumn { pub id: str, pub name: str, pub groups: Vec<CardGroup>, pub more: bool = false }
+@derive(Copy, Eq, std.Json)
+pub enum SprintTime { current, future, past }
 @derive(std.Json)
-pub struct Board { pub team: str, pub level: str, pub levels: Vec<str>, pub columns: Vec<BoardColumn> }
+pub struct Sprint { pub id: str, pub name: str, pub when: SprintTime }
+@derive(std.Json)
+pub struct Board { pub team: str, pub level: str, pub levels: Vec<str>, pub sprints: Vec<Sprint> = [], pub columns: Vec<BoardColumn> }
 @derive(std.Json)
 pub struct TicketState { pub name: str, pub color: str }
 @derive(std.Json)

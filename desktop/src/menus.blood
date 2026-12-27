@@ -89,6 +89,16 @@ pub fn menu_of(s: State, at: ui.Rect, kind: MenuKind) -> Menu {
                 for l in levels { items.push(mark(l, l == level, .Change { prefs: Prefs { boardLevel: l.clone(), ..s.prefs.clone() } })) }
             }
         }
+        .Sprint => {
+            let choice = if s.sprint() is .Some(_) { s.sprint_choice() } else { "" }
+            items.push(mark("All sprints", choice.is_empty(), s.pick_sprint("")))
+            for x in s.sprints { if x.when is .current { items.push(mark("Current · ${x.name}", choice == "current", s.pick_sprint("current"))) } }
+            for past in [false, true] {
+                let named = [x.clone() for x in s.sprints if (x.when is .past) == past && (!(x.when is .current) || x.id == choice)]
+                if !named.is_empty() { items.push(.Line) }
+                for x in named { items.push(mark(x.name, x.id == choice, s.pick_sprint(x.id))) }
+            }
+        }
         .Ticket => if s.ticket is .Some(t) { if t.detail.value is .Some(d) {
             items.push(item("Copy link", copied(d.url)))
             items.push(item("Open in Azure DevOps", .Do { order: .Browse { url: d.url.clone() } }))

@@ -10,14 +10,43 @@ priv const INSIDE: f32 = 10.0
 priv const TITLE_LINE: f32 = 18.0
 priv const BESIDE: f32 = 1100.0
 priv const REST: i64 = 55_000
+priv const LEAST_FIND: f32 = 92.0
+/// The icon, the arrow and the space around them.
+priv const SPRINT_SIDES: f32 = 55.0
 
 pub fn State.has_board(s: State) -> bool { !s.teams.is_empty() }
 
 pub fn State.board_path(s: State) -> str {
     let path = "/api/board"
-    if !s.prefs.boardTeam.is_empty() { path.push("?team=${encode(s.prefs.boardTeam)}") }
-    if !s.prefs.boardLevel.is_empty() { path.push("${if s.prefs.boardTeam.is_empty() { "?" } else { "&" }}level=${encode(s.prefs.boardLevel)}") }
+    for x in [("team", s.prefs.boardTeam.clone()), ("level", s.prefs.boardLevel.clone()), ("sprint", s.sprint_choice())] {
+        if !x.1.is_empty() { path.push("${if path.contains("?") { "&" } else { "?" }}${x.0}=${encode(x.1)}") }
+    }
     path
+}
+
+priv fn State.board_team(s: State) -> str {
+    let id = s.prefs.boardTeam
+    if s.teams.is_empty() { "" } else { s.teams[s.teams.find_index({ t => t.id == id }) ?? 0].id.clone() }
+}
+
+pub fn State.sprint_choice(s: State) -> str {
+    let team = s.board_team()
+    for x in s.prefs.boardSprints { if x.team == team { return x.sprint.clone() } }
+    ""
+}
+
+/// The sprint the board is narrowed to: none when the team no longer has the one that was chosen.
+pub fn State.sprint(s: State) -> Option<Sprint> {
+    let choice = s.sprint_choice()
+    for x in s.sprints { if x.id == choice || (choice == "current" && x.when is .current) { return .Some(x.clone()) } }
+    .None
+}
+
+pub fn State.pick_sprint(s: State, sprint: str) -> Msg {
+    let team = s.board_team()
+    let all = [x.clone() for x in s.prefs.boardSprints if x.team != team]
+    if !sprint.is_empty() { all.push(TeamSprint { team, sprint: sprint.clone() }) }
+    .Change { prefs: Prefs { boardSprints: all, ..s.prefs.clone() } }
 }
 
 pub fn State.load_board(mut s: State) {
@@ -62,7 +91,10 @@ pub fn teams_came(mut s: State, teams: Vec<Team>) {
     if first && s.section is .board { s.load_board() }
 }
 
-pub fn board_came(mut s: State, path: str, status: i32, body: [u8]) { if path == s.board_path() { let _ = settle(mut s.board, status, body) } }
+pub fn board_came(mut s: State, path: str, status: i32, body: [u8]) {
+    if path != s.board_path() || !settle(mut s.board, status, body) { return }
+    if s.board.value is .Some(b) { s.sprints = b.sprints.clone() }
+}
 
 pub fn ticket_came(mut s: State, path: str, status: i32, body: [u8]) {
     let .Some(t) = s.ticket else { return }
@@ -160,7 +192,7 @@ priv fn title_lines(mut look: Look, title: str, room: f32) -> Setting needs { Ma
 
 priv fn relay_board(mut look: Look, s: State, b: Board, wide: f32, tall: f32) needs { Mac } {
     let typed = s.text("board").trim()
-    let of = "${b.team} ${b.level} ${s.prefs.boardMine} $typed"
+    let of = "${b.team} ${b.level} ${s.sprint_choice()} ${s.prefs.boardMine} $typed"
     let key = "${s.board.rev} ${look.worn} $wide $of"
     if look.board.key == key { return }
     let same = look.board.of == of
@@ -218,7 +250,9 @@ priv fn lanes(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { 
         v.col("tabs", ui.Box { w: .Fixed(list), h: .Fill }) { mut v => section_tabs(mut look, mut v, s, list) }
         v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(p.line) }) })
         v.row("tools", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .End, pad: ui.Insets.xy(EDGE, 0.0) }) { mut v =>
-            v.col("find", ui.Box { w: .Fixed(std.num.clamp(wide - list - 157.0, 60.0, 260.0)), h: .Hug }) { mut v => search(look, mut v, s, "board") }
+            let room = wide - list - 157.0
+            if !s.sprints.is_empty() { room -= sprint_button(mut look, mut v, s, room - LEAST_FIND - 16.0) + 16.0; v.spacer("mid", .Fill, .Fixed(1.0)) }
+            v.col("find", ui.Box { w: .Fixed(std.num.clamp(room, 60.0, 260.0)), h: .Hug }) { mut v => search(look, mut v, s, "board") }
             v.col("whose", ui.Box { w: .Fixed(116.0), h: .Hug }) { mut v => segments(look, mut v, "whose", ["All", "Mine"], if s.prefs.boardMine { 1 } else { 0 }, { i => .Change { prefs: Prefs { boardMine: i == 1, ..s.prefs.clone() } } }) }
         }
     }
@@ -250,6 +284,21 @@ priv fn lanes(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { 
     }
     look.board = move mine
     v.on_input { move e => match e.kind { .Wheel { dx, .. } => .Send(.Slide { column: "", by: dx }), _ => .Pass } }
+}
+
+priv fn sprint_button(mut look: Look, mut v: ui.View<Msg>, s: State, room: f32) -> f32 needs { Mac } {
+    let p = look.p
+    let sprint = s.sprint()
+    let (font, ink) = if sprint is .Some(_) { (semibold(BODY), p.link) } else { (regular(BODY), p.muted) }
+    let name = look.widths.cut(match sprint { .Some(x) => x.name.clone(), .None => "All sprints" }, font, std.num.max(room - SPRINT_SIDES, 0.0))
+    let wide = look.widths.of(name, font) + SPRINT_SIDES
+    v.row("sprint", ui.Box { w: .Fixed(wide), h: .Fixed(28.0), align: .Center, gap: 6.0, pad: ui.Insets.xy(8.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press), radius: 6.0 }) }) { mut v =>
+        symbol(mut v, "icon", "iterations", 13.0, ink)
+        say(mut v, "name", name, font, ink)
+        symbol(mut v, "down", "chevron-down", 9.0, ink)
+    }
+    opens(mut v, "Sprint", .Sprint)
+    wide
 }
 
 priv fn draw_lane(mut look: Look, mut v: ui.View<Msg>, s: State, lane: Lane, wide: f32, edge: bool) needs { Mac } {

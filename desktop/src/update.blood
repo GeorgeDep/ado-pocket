@@ -157,7 +157,10 @@ pub fn handle(mut s: State, move m: Msg) {
             if before.repos != s.prefs.repos { s.search_anew() }
             if before.runsView != s.prefs.runsView || before.repos != s.prefs.repos { s.load_runs(s.prefs.runsView) }
             if before.ignoreSpace != s.prefs.ignoreSpace { load_shown(mut s) }
-            if before.boardTeam != s.prefs.boardTeam || before.boardLevel != s.prefs.boardLevel { s.board = unloaded<Board>(); s.load_board(); s.load_ticket() }
+            let moved = before.boardTeam != s.prefs.boardTeam || before.boardLevel != s.prefs.boardLevel
+            if before.boardTeam != s.prefs.boardTeam { s.sprints = [] }
+            if moved || before.boardSprints != s.prefs.boardSprints { s.board = unloaded<Board>(); s.load_board() }
+            if moved { s.load_ticket() }
         }
         .Repo { id } => {
             if s.prefs.repos.find_index({ r => r == id }) is .Some(at) { let _ = s.prefs.repos.try_remove(at) } else { s.prefs.repos.push(id.clone()) }
@@ -246,7 +249,7 @@ pub fn State.leave(mut s: State, why: str) {
     s.token = ""
     s.why = why.clone()
     if s.prefs.account is .server { s.door = .Server; s.texts.insert("server", s.prefs.server.clone()); return }
-    s.prefs = Prefs { account: .none, organization: "", tenant: "", projectId: "", project: "", phone: "", repos: [], collapsed: [], boardTeam: "", boardLevel: "", ..s.prefs.clone() }
+    s.prefs = Prefs { account: .none, organization: "", tenant: "", projectId: "", project: "", phone: "", repos: [], collapsed: [], boardTeam: "", boardLevel: "", boardSprints: [], ..s.prefs.clone() }
     s.secret = ""
     s.start_engine()
 }
