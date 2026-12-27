@@ -7,7 +7,7 @@ import { refreshLists, Search } from '../ListFrame';
 import { setPrefs, usePrefs } from '../prefs';
 import { paths } from '../router';
 import { Avatar, Bones, Failure, Segmented } from '../ui/bits';
-import { usePhone } from '../ui/hooks';
+import { usePhone, useTabInView } from '../ui/hooks';
 import { Link } from '../ui/Link';
 import { Menu, type MenuItem } from '../ui/Menu';
 import { PullRefresh } from '../ui/PullRefresh';
@@ -292,15 +292,8 @@ function Columns({ sprints, board, columns: current, filter, filtered, selected 
   const id = columns[at]?.id;
   useEffect(() => {
     if (id && phone) sessionStorage.setItem(PLACE, id);
-    if (overNames.current) return;
-    const strip = names.current;
-    const name = strip?.children[at] as HTMLElement | undefined;
-    if (!strip || !name) return;
-    strip.scrollTo({
-      left: name.offsetLeft - (strip.clientWidth - name.offsetWidth) / 2,
-      behavior: 'smooth',
-    });
-  }, [id, at, phone]);
+  }, [id, phone]);
+  useTabInView(names, id, overNames);
 
   // Follows the filter alone: a refresh must never move someone to another column
   useEffect(() => {
