@@ -85,7 +85,8 @@ pub fn handle(mut s: State, move m: Msg) {
         .Section { to } => { s.carry = .None; if to is .board { show_board(mut s) } else { s.section = to }; s.filtering = false; s.finding = false; s.swipe = .None }
         .OpenTicket { id } => open_ticket(mut s, id)
         .CloseTicket => s.ticket = .None
-        .Slide { column, by } => { let at = s.slide(column); s.slides.insert(column.clone(), Wheel { y: at.y + by }) }
+        .Slide { column, by, over } => { let at = s.slide(column); s.slides.insert(column.clone(), Wheel { y: at.y + by }); s.over_board = over }
+        .OverBoard { at } => s.over_board = at
         .Drag { column, by } => { let at = s.slide(column); s.slides.insert(column.clone(), Wheel { y: at.y, drag: by }) }
         .Grab { carry } => if s.carry is .None { s.carry = .Some(carry.clone()) }
         .Carry { x, y } => s.carry_to(x, y)

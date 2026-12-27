@@ -327,6 +327,7 @@ pub struct State {
     pub made: u64 = 0
     pub undo: Option<Undo> = .None
     pub carry: Option<Carry> = .None
+    pub over_board: Option<(f32, f32)> = .None
     pub still: bool = false
 
     pub texts: Map<str, str> = std.Map.new<str, str>()
@@ -489,8 +490,9 @@ pub enum Msg {
     ToggleStage { id: str }
     OpenTicket { id: u64 }
     CloseTicket
-    Slide { column: str, by: f32 }
+    Slide { column: str, by: f32, over: Option<(f32, f32)> = .None }
     Drag { column: str, by: Option<f32> }
+    OverBoard { at: Option<(f32, f32)> }
     Grab { carry: Carry }
     Carry { x: f32, y: f32 }
     LetGo { to: Option<Place> }
