@@ -34,6 +34,7 @@ Download it for the Mac, sign in with Microsoft, and scan a code to have it on y
 - Azure DevOps links open in the Mac app instead of the browser, with [Finicky](#open-links-in-the-mac-app).
 - On your phone from the Mac app, or from a server of your own.
 - Six themes, each light and dark.
+- Text in five sizes, to fit more on the screen or to read it more easily.
 
 ## Install it
 

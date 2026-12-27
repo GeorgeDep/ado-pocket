@@ -3,6 +3,7 @@ import { type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { createRoot } from 'react-dom/client';
 import { arrange, type Size } from './arrange';
 import type { Picture } from './images';
+import { scaled } from './size';
 
 const CLOSEST = 8;
 const DOUBLE_TAP_ZOOM = 2.5;
@@ -61,7 +62,7 @@ function Compare({ pictures, sizes, first, onSingle, onClose }: Props) {
 
   const layout = useMemo(() => {
     const chosen = shown.flatMap((i) => sizes[i] ?? []);
-    return box && arrange(chosen, box, GAP, labelled ? LABEL : 0);
+    return box && arrange(chosen, box, scaled(GAP), labelled ? scaled(LABEL) : 0);
   }, [box, shown, sizes, labelled]);
   const tallest = Math.max(...(layout?.places.map((p) => p.height) ?? [0]));
   const above = layout ? (layout.cell.height - tallest) / 2 : 0;
@@ -117,7 +118,9 @@ function Compare({ pictures, sizes, first, onSingle, onClose }: Props) {
         {layout &&
           shown.map((i, at) => (
             <figure key={i} style={{ width: layout.cell.width }}>
-              {labelled && <figcaption style={{ height: LABEL, top: above }}>{pictures[i]?.alt}</figcaption>}
+              {labelled && (
+                <figcaption style={{ height: scaled(LABEL), top: above }}>{pictures[i]?.alt}</figcaption>
+              )}
               <div className="compare-cell" style={{ height: layout.cell.height }}>
                 <div className="compare-layer" style={{ paddingTop: above }}>
                   <img

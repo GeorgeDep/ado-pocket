@@ -78,6 +78,7 @@ import {
   useNavigation,
 } from './router';
 import { Connect, Connected, Join, SignIn } from './SignIn';
+import { rem, scaled } from './size';
 import { Bones, Failure, RunIcon, Segmented } from './ui/bits';
 import { useMinuteTick, usePhone, useRoomy } from './ui/hooks';
 import { Menu, RowMenu } from './ui/Menu';
@@ -535,8 +536,9 @@ function useResize(name: 'listWidth' | 'filesWidth') {
     e.preventDefault();
     const from = e.clientX;
     const initial = latest.current;
+    const share = scaled(1);
     const move = (ev: globalThis.PointerEvent) => {
-      latest.current = Math.min(560, Math.max(270, initial + ev.clientX - from));
+      latest.current = Math.min(560, Math.max(270, initial + (ev.clientX - from) / share));
       setWidth(latest.current);
     };
     window.addEventListener('pointermove', move);
@@ -549,7 +551,7 @@ function useResize(name: 'listWidth' | 'filesWidth') {
       { once: true },
     );
   };
-  return { width, handle: <div className="resizer" onPointerDown={start} aria-hidden="true" /> };
+  return { width: rem(width), handle: <div className="resizer" onPointerDown={start} aria-hidden="true" /> };
 }
 
 function useFileKeys(pr: PrDetail | undefined, route: Route) {
@@ -819,7 +821,7 @@ type RunColumnsProps = {
   step: string | null;
   test: TestId | null;
   onRun: ShellProps['onRun'];
-  width: number;
+  width: string;
   handle: React.ReactNode;
   onTouchMain: () => void;
 };

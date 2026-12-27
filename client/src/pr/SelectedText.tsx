@@ -1,5 +1,6 @@
 import { SearchIcon } from '@primer/octicons-react';
 import { type RefObject, useEffect, useState } from 'react';
+import { scaled } from '../size';
 import { useTouch } from '../ui/hooks';
 
 const LONGEST = 400;
@@ -21,7 +22,8 @@ function read(scroller: HTMLElement): Found | null {
   const box = range.getClientRects()[0] ?? range.getBoundingClientRect();
   if (box.bottom < edge.top || box.top > edge.bottom) return null;
   const below = box.bottom + AWAY;
-  const top = below + HEIGHT > edge.bottom ? box.top - HEIGHT - AWAY : below;
+  const height = scaled(HEIGHT);
+  const top = below + height > edge.bottom ? box.top - height - AWAY : below;
   return { text, left: Math.max(box.left, edge.left + AWAY), top };
 }
 

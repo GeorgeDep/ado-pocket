@@ -502,6 +502,40 @@ test('recolours the app with a theme and keeps it', async ({ app }) => {
   expect(await background()).toBe('rgb(26, 27, 38)');
 });
 
+test('keeps the line at the top in place while the text size changes', async ({ app }) => {
+  const page = await app.open('/pr/101/code/lib/table.ts?line=1500');
+  const code = page.locator('.code');
+  await expect(code.locator('.ln[data-at="1500"]')).toBeInViewport();
+  await code.evaluate((el) => {
+    el.scrollTop += 5000;
+  });
+  const topLine = () =>
+    code.evaluate((el) => {
+      const edge = el.getBoundingClientRect().top;
+      const line = [...el.querySelectorAll<HTMLElement>('.ln')].find(
+        (l) => l.getBoundingClientRect().bottom > edge + 1,
+      );
+      return Number(line?.dataset.at);
+    });
+  await expect.poll(topLine).toBeGreaterThan(1500);
+  const line = await topLine();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  for (const [name, size] of [
+    ['Smaller', '85%'],
+    ['Smaller', '75%'],
+    ['Larger', '85%'],
+    ['Larger', '100%'],
+    ['Larger', '115%'],
+    ['Larger', '130%'],
+  ] as const) {
+    await sheet.getByRole('button', { name }).click();
+    await expect(sheet.getByText(size)).toBeVisible();
+    await page.waitForTimeout(600);
+    expect(await topLine()).toBe(line);
+  }
+});
+
 test('hands a desktop app its session through the browser', async ({ app }) => {
   const received = Promise.withResolvers<URLSearchParams>();
   const desktop = createServer((req, res) => {

@@ -118,7 +118,7 @@ export function FileList({ pr, compare, selected, onSearch }: Props) {
         <span className="spacer" />
         {(pr.updates.length > 1 || compare.commit) && (
           <Menu title="Compare" items={compareItems(pr, compare)} className="text-button" align="end">
-            {compareLabel(pr, compare)} <ChevronDownIcon />
+            <span className="ellipsis">{compareLabel(pr, compare)}</span> <ChevronDownIcon />
           </Menu>
         )}
         <button

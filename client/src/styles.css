@@ -12,6 +12,8 @@
   --page: 1160px;
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
   --keyboard: 0px;
+  --fixed-tap: 0px;
+  --fixed-field: 16px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -28,6 +30,12 @@
   color-scheme: dark;
   --shade-ink: #000;
   --shade-share: 60%;
+}
+
+@media (hover: none) {
+  :root {
+    --fixed-tap: 40px;
+  }
 }
 
 *,
@@ -130,6 +138,26 @@ pre {
 svg {
   flex: none;
   vertical-align: text-bottom;
+}
+:where(svg[width="12"]) {
+  width: 12px;
+  height: 12px;
+}
+:where(svg[width="16"]) {
+  width: 16px;
+  height: 16px;
+}
+:where(svg[width="20"]) {
+  width: 20px;
+  height: 20px;
+}
+:where(svg[width="24"]) {
+  width: 24px;
+  height: 24px;
+}
+:where(svg[width="40"]) {
+  width: 40px;
+  height: 40px;
 }
 
 [hidden] {
@@ -340,6 +368,8 @@ svg {
 }
 .avatar img {
   display: block;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
 }
 
@@ -374,7 +404,7 @@ svg {
 
 .theme-picks {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(max(68px, (100% - 20px) / 3), 1fr));
   gap: 10px;
   padding: 12px var(--edge) 14px;
 }
@@ -437,6 +467,33 @@ svg {
   box-shadow: 0 1px 2px rgb(27 31 35 / 0.18);
 }
 
+.stepper {
+  --fixed-step: 28px;
+  --fixed-height: 28px;
+  --fixed-share: 44px;
+  --fixed-text: 13px;
+  display: flex;
+  flex: none;
+  align-items: center;
+  border-radius: 7px;
+  background: var(--selected);
+}
+.stepper button {
+  display: grid;
+  place-items: center;
+  width: var(--fixed-step);
+  height: var(--fixed-height);
+}
+.stepper button:disabled {
+  opacity: 0.35;
+}
+.stepper output {
+  width: var(--fixed-share);
+  font-size: var(--fixed-text);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .empty,
 .searching {
   padding: 40px 20px;
@@ -496,8 +553,9 @@ svg {
   position: fixed;
   z-index: 100;
   inset: 0 0 auto;
+  --fixed-strip: 16px;
   width: 100%;
-  height: 16px;
+  height: var(--fixed-strip);
   margin: 0;
   padding: 0;
   border: 0;
@@ -1236,7 +1294,7 @@ button.failed-tests-more:hover {
   height: 26px;
 }
 .board-tools .segmented {
-  flex: 0 0 116px;
+  flex: 0 0 min(116px, 42%);
 }
 .board-head .segmented button {
   min-height: 22px;
@@ -1543,6 +1601,9 @@ button.failed-tests-more:hover {
   border-bottom: 1px solid var(--line);
   background: var(--alt);
   white-space: nowrap;
+}
+.files-head .text-button {
+  min-height: 36px;
 }
 .files-head .checkbox {
   margin-right: -2px;
@@ -1952,6 +2013,7 @@ button.failed-tests-more:hover {
   place-items: center;
   width: 22px;
   height: 20px;
+  margin-left: -12px;
   border-radius: 5px;
   background: var(--accent);
   color: var(--on-accent);
@@ -2593,6 +2655,12 @@ dialog {
   opacity: 0;
   pointer-events: none;
 }
+.scrim:has(+ .sheet[data-sizing]) {
+  opacity: 0;
+}
+.sheet[data-sizing] {
+  box-shadow: 0 0 28px rgb(0 0 0 / 0.28);
+}
 .sheet.closing {
   pointer-events: none;
 }
@@ -2687,8 +2755,12 @@ dialog {
 }
 .row.switch-row,
 .row:has(> select),
-.row:has(> .segmented) {
+.row:has(> .segmented),
+.row:has(> .stepper) {
   justify-content: space-between;
+}
+.row:has(> .segmented) {
+  flex-wrap: wrap;
 }
 .row.link {
   color: var(--link);
@@ -2708,7 +2780,7 @@ input[role="switch"] {
   appearance: none;
   flex: none;
   width: 38px;
-  height: 23px;
+  aspect-ratio: 38 / 23;
   padding: 2px;
   border-radius: 12px;
   background: var(--faint);
@@ -3315,6 +3387,7 @@ select:focus-visible {
   flex: 1;
 }
 .action-bar .icon-button {
+  flex-shrink: 1;
   width: 44px;
   height: 44px;
   color: var(--link);
@@ -3413,7 +3486,7 @@ select:focus-visible {
   input:not([role="switch"]),
   textarea,
   select {
-    font-size: 16px !important;
+    font-size: max(var(--fixed-field), 16px) !important;
   }
 }
 
@@ -3423,6 +3496,9 @@ select:focus-visible {
   }
   .status-bar-strip[data-cover="sheet"] {
     background: color-mix(in srgb, var(--shade-ink) var(--shade-share), var(--alt));
+  }
+  .sheet[data-sizing] > .status-bar-strip {
+    background: var(--alt);
   }
   .status-bar-strip[data-cover="pictures"] {
     background: #000;
@@ -3462,7 +3538,7 @@ select:focus-visible {
   input,
   textarea,
   select {
-    font-size: var(--text-large) !important;
+    font-size: max(var(--fixed-field), var(--text-large)) !important;
   }
 
   .list-pane {
@@ -3484,7 +3560,7 @@ select:focus-visible {
     background: var(--press);
   }
   .list-pane .group h2 {
-    top: 41px;
+    top: calc(42px - 1px);
   }
   .group h2 {
     font-size: var(--text-body);
@@ -3897,9 +3973,14 @@ select:focus-visible {
     min-height: 48px;
     font-size: var(--text-large);
   }
+  .stepper {
+    --fixed-step: 44px;
+    --fixed-height: 36px;
+    --fixed-text: 15px;
+  }
   input[role="switch"] {
     width: 51px;
-    height: 31px;
+    aspect-ratio: 51 / 31;
     border-radius: 16px;
   }
   input[role="switch"]:checked {
