@@ -146,6 +146,7 @@ pub fn draw_run(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs 
                         if c.pr is .Some(pr) { v.on_click(.OpenPr { id: pr }) }
                         fit(mut v, "text", if c.pr is .Some(pr) { "#$pr ${c.subject}" } else { c.subject.clone() }, regular(BODY), if c.pr is .None { q.text } else { q.link })
                     }
+                    offers_link(mut v, c.subject, c.link ?? "")
                     say(mut v, "by", c.author, regular(BODY), q.muted)
                 }
             }

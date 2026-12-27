@@ -11,6 +11,7 @@ import { isActive } from '../api';
 import { fullDate, runLabel, since, took } from '../format';
 import { copyText } from '../plain';
 import { Section } from '../pr/Details';
+import { prRowMenu } from '../pr/PrMenu';
 import { paths } from '../router';
 import { Avatar, RunIcon } from '../ui/bits';
 import { usePhone, useTick } from '../ui/hooks';
@@ -172,7 +173,12 @@ export function RunFacts({ run }: { run: RunDetail }) {
             {run.changes.map((c) => (
               <li key={c.sha}>
                 {c.pr ? (
-                  <Link className="clamp" to={paths.pr(c.pr)} over>
+                  <Link
+                    {...(c.link && prRowMenu(c.subject, c.link))}
+                    className="clamp"
+                    to={paths.pr(c.pr)}
+                    over
+                  >
                     #{c.pr} {c.subject}
                   </Link>
                 ) : (

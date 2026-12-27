@@ -215,6 +215,8 @@ pub struct Menu {
     pub at: ui.Rect
     pub items: Vec<Item>
     pub stays: MenuOf = .Once
+    /// The address of the pull request whose row was right-clicked.
+    pub row: str = ""
 }
 @derive(Copy, Eq)
 pub enum MenuOf { Once, Repos }
@@ -360,6 +362,7 @@ pub enum Order {
     /// For a browser setup that hands the address back: opens it past the default browser.
     BrowseElsewhere { url: str }
     Copy { text: str }
+    Share { title: str, url: str, at: ui.Rect }
     PasteInto { area: str }
     PickImage { area: str }
     Listen
@@ -507,6 +510,7 @@ pub enum How { Now, Review, Resolve }
 pub enum MenuKind {
     Repos
     Pr
+    PrRow { title: str, url: str }
     Vote
     Compare
     DiffOptions

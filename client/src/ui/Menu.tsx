@@ -1,7 +1,17 @@
 import { CheckIcon } from '@primer/octicons-react';
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { flushSync } from 'react-dom';
 import { usePhone } from './hooks';
 import { dismissSheet, Sheet } from './Sheet';
+import { type Point, stillPress } from './stillPress';
 
 export type MenuItem =
   | {
@@ -28,7 +38,7 @@ export function Menu({ title, items, className, children, align = 'start', disab
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const phone = usePhone();
-  const close = () => setOpen(false);
+  const close = () => flushSync(() => setOpen(false));
   const rows = <MenuRows items={items} onDone={phone ? dismissSheet : close} />;
   return (
     <>
@@ -58,10 +68,75 @@ export function Menu({ title, items, className, children, align = 'start', disab
   );
 }
 
+type Asked = { title: string; items: MenuItem[]; row: HTMLElement; at?: Point };
+
+let asked: Asked | null = null;
+const listeners = new Set<() => void>();
+const subscribe = (fn: () => void) => {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+};
+function ask(next: Asked | null) {
+  asked = next;
+  for (const fn of listeners) fn();
+}
+
+/** The menu of whichever row was last pressed, right-clicked or asked for one with the keyboard. */
+export function RowMenu() {
+  const menu = useSyncExternalStore(subscribe, () => asked);
+  const phone = usePhone();
+  const row = menu?.row;
+  useLayoutEffect(() => {
+    row?.setAttribute('data-menu-open', '');
+    return () => row?.removeAttribute('data-menu-open');
+  }, [row]);
+  if (!menu) return null;
+  if (phone) {
+    return (
+      <Sheet title={menu.title} onClose={() => ask(null)}>
+        <MenuRows items={menu.items} onDone={dismissSheet} />
+      </Sheet>
+    );
+  }
+  const close = () => {
+    flushSync(() => ask(null));
+    menu.row.focus({ preventScroll: true });
+  };
+  return (
+    <Popover anchor={menu.row} at={menu.at} onClose={close}>
+      <MenuRows items={menu.items} onDone={close} />
+    </Popover>
+  );
+}
+
+const isSelected = (el: Node) => {
+  const selection = window.getSelection();
+  return Boolean(selection && !selection.isCollapsed && selection.containsNode(el, true));
+};
+
+/** Gives a row a menu. `items` is only called once someone asks for it. */
+export function rowMenu(title: string, items: () => MenuItem[]) {
+  const open = (row: HTMLElement, at?: Point) => ask({ title, items: items(), row, at });
+  return {
+    ...stillPress(open),
+    'aria-haspopup': 'menu' as const,
+    onContextMenu: (e: MouseEvent<HTMLElement>) => {
+      if (isSelected(e.target as Node)) return;
+      e.preventDefault();
+      open(e.currentTarget, { x: e.clientX, y: e.clientY });
+    },
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+      if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+      e.preventDefault();
+      open(e.currentTarget);
+    },
+  };
+}
+
 function MenuRows({ items, onDone }: { items: MenuItem[]; onDone: () => void }) {
   const checkable = items.some((i) => i !== 'divider' && i.checked !== undefined);
   return (
-    <div className="menu-rows" role="menu">
+    <div className="menu-rows" role="menu" onContextMenu={(e) => e.preventDefault()}>
       {items.map((item, i) =>
         item === 'divider' ? (
           <hr key={i} />
@@ -90,25 +165,27 @@ function MenuRows({ items, onDone }: { items: MenuItem[]; onDone: () => void }) 
 
 type PopoverProps = {
   anchor: HTMLElement | null;
+  at?: Point;
   align?: 'start' | 'end';
   onClose: () => void;
   children: ReactNode;
 };
 
-export function Popover({ anchor, align = 'start', onClose, children }: PopoverProps) {
+export function Popover({ anchor, at, align = 'start', onClose, children }: PopoverProps) {
   const box = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el || !anchor) return;
     el.showModal();
-    const from = anchor.getBoundingClientRect();
+    const from = at ? new DOMRect(at.x, at.y) : anchor.getBoundingClientRect();
+    const gap = at ? 0 : 4;
     const { offsetWidth: w, offsetHeight: h } = el;
     const left = align === 'end' ? from.right - w : from.left;
-    const below = from.bottom + 4;
-    const top = below + h > window.innerHeight - 8 ? Math.max(8, from.top - h - 4) : below;
+    const below = from.bottom + gap;
+    const top = below + h > window.innerHeight - 8 ? Math.max(8, from.top - h - gap) : below;
     el.style.left = `${Math.min(Math.max(8, left), window.innerWidth - w - 8)}px`;
     el.style.top = `${top}px`;
-  }, [anchor, align]);
+  }, [anchor, at, align]);
   const step = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();

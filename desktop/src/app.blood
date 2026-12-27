@@ -82,7 +82,15 @@ priv fn arrived(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look: 
         .Engine { round, port } => if round == g.round { post(mut r, mut s, .Engine { port }) }
         .Updated { ok, why } => post(mut r, mut s, .Updated { ok, why: why.clone() })
         .Link { url } => post(mut r, mut s, .Link { url: url.clone() })
+        .RightClick { x, y } => right_click(r.window_handle(ui.app.MAIN), x, y)
     }
+}
+
+/// `x` and `y` count sixteenths of a point.
+pub fn right_click(window: u64, x: i64, y: i64) needs { ui.WindowHost } {
+    if window == 0 { return }
+    let right = (1u32 << ui.engine.BUTTON_SHIFT).to_u64()
+    for (kind, button) in [(ui.engine.EV_MOVE, 0u64), (ui.engine.EV_DOWN, right), (ui.engine.EV_UP, right)] { let _ = ui.WindowHost.post_event(window, kind.to_u64(), button, x, y) }
 }
 
 priv fn keep_picture(mut r: ui.app.Runner<ui.app.Main, Msg>, mut look: Look, mut g: Rig, url: str, status: i32, body: [u8]) needs { ui.WindowHost, Mac } {
@@ -160,6 +168,7 @@ priv fn obey(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look: Loo
         .Browse { url } => if g.live { let _ = try ui.desktop.open_url(url) } else { g.opened.push(url.clone()) }
         .BrowseElsewhere { url } => if g.live { Mac.browse(url) } else { g.opened.push(url.clone()) }
         .Copy { text } => { let _ = r.with_window(ui.app.MAIN, { mut w => let _ = w.clipboard_write(text) }) }
+        .Share { title, url, at } => if g.live { Mac.share(title, url, at.x, at.y + at.h) } else { g.opened.push("share $url") }
         .PasteInto { area } => paste(mut r, mut s, area)
         .PickImage { area } => {
             let picked = try { ui.desktop.open_files(ui.desktop.OpenFileOptions { prompt: .Some("Add"), allowed_extensions: IMAGES })? } catch { _ => .None }

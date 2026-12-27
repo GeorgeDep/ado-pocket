@@ -105,6 +105,7 @@ priv fn ticket_pr(look: Look, mut v: ui.View<Msg>, x: TicketPr, wide: f32) {
             v.on_click(match x.url { .Some(url) => .Do { order: .Browse { url: url.clone() } }, .None => .OpenPr { id: x.id } })
             fit(mut v, "text", "!${x.id} ${x.title}", regular(BODY), look.p.link)
         }
+        offers_link(mut v, x.title, x.link)
     }
 }
 

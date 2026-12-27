@@ -129,7 +129,7 @@ const waits = (environments: Environment[]) =>
     ),
   );
 const all = new Set([1, 2]);
-const named = (subject: string): RunChange[] => [{ sha: 's', subject, author: '', pr: null }];
+const named = (subject: string): RunChange[] => [{ sha: 's', subject, author: '', pr: null, link: null }];
 
 test('compares each pipeline with the nearest environment it deploys to before', async () => {
   const find = async (p: { from: string; to: string }) => named(`${p.from}..${p.to}`);

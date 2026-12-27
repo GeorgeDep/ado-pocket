@@ -2,7 +2,8 @@
 # On a Mac nobody is using: installs the app from its disk image, opens it, has it update itself, closes and
 # reopens its window, and checks that it starts and stops what it carries. The feed is not there yet when the app
 # first asks for it. Then opens links to a stand-in Azure DevOps while the app is signed out, running, without its
-# window and not running, and links the browser has to get. Last, narrows the board to the current sprint.
+# window and not running, and links the browser has to get. Copies and shares the link of a pull request in between.
+# Last, narrows the board to the current sprint.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 seen=$PWD/out/try
@@ -43,13 +44,19 @@ has_windows() { [ "$(windows)" = "$1" ]; }
 press() {
   osascript -l JavaScript - "$@" <<'JS'
 ObjC.import('CoreGraphics');
-function run([side, right, down]) {
+function run([side, right, down, how]) {
   const shown = Application('System Events').processes.byName('ADO Pocket').windows[0];
   const [x, y] = shown.position();
   const start = side === 'middle' ? shown.size()[0] / 2 : 0;
   const at = $.CGPointMake(x + start + Number(right), y + Number(down));
-  for (const kind of [$.kCGEventMouseMoved, $.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
-    $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, kind, at, 0));
+  const second = how === 'right';
+  const kinds = second
+    ? [$.kCGEventMouseMoved, $.kCGEventRightMouseDown, $.kCGEventRightMouseUp]
+    : [$.kCGEventMouseMoved, $.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp];
+  for (const kind of kinds) {
+    const event = $.CGEventCreateMouseEvent(null, kind, at, second ? 1 : 0);
+    if (how === 'control') $.CGEventSetFlags(event, $.kCGEventFlagMaskControl);
+    $.CGEventPost($.kCGHIDEventTap, event);
     delay(0.2);
   }
 }
@@ -117,6 +124,25 @@ press middle 0 369
 within 20 asked pullRequests/101/commits
 sleep 3
 picture link-thread
+
+copied() { [[ "$(pbpaste)" == */pullrequest/"$1" ]]; }
+press left 120 385 right
+sleep 1
+picture row-menu
+press left 150 409
+within 5 copied 102
+press left 120 330 control
+sleep 1
+picture row-menu-control
+press left 150 354
+within 5 copied 104
+press left 120 385 right
+press left 150 437
+sleep 3
+picture row-share
+osascript -e 'tell application "System Events" to key code 53'
+sleep 1
+picture row-shared
 
 open "ado-pocket://dev.azure.com/ACME/web%20shop/_build/results?view=logs&buildId=9002&t=$step"
 within 10 asked builds/9002/logs/

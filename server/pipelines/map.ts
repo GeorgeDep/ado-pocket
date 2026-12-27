@@ -4,6 +4,7 @@ import type {
   Job,
   LogLine,
   Parameter,
+  Repo,
   RunChange,
   RunState,
   RunSummary,
@@ -12,7 +13,7 @@ import type {
   Step,
   StepLog,
 } from '../../shared/types';
-import { person, shortName } from '../ado/map';
+import { person, prAddress, shortName } from '../ado/map';
 import type { RawApproval, RawBuild, RawDeployment, RawRecord } from './ado';
 
 const SERVICE_ACCOUNT = /-0000-8888-8000-/;
@@ -138,18 +139,19 @@ export function runSummary(
 
 type RawChange = { id: string; message: string; author?: { displayName: string } };
 
-export function runChange(c: RawChange): RunChange {
+export function runChange(c: RawChange, repo?: Pick<Repo, 'name'>): RunChange {
   const pr = MERGED.exec(c.message);
   return {
     sha: c.id,
     subject: c.message.replace(MERGED, ''),
     author: person({ id: '', displayName: c.author?.displayName ?? '' }).name,
     pr: pr ? Number(pr[1]) : null,
+    link: pr && repo ? prAddress(repo.name, Number(pr[1])) : null,
   };
 }
 
-export function runChanges(raw: RawChange[]): RunChange[] {
-  const all = raw.map(runChange);
+export function runChanges(raw: RawChange[], repo?: Pick<Repo, 'name'>): RunChange[] {
+  const all = raw.map((c) => runChange(c, repo));
   const merges = all.filter((c) => c.pr !== null);
   return merges.length > 0 ? merges : all;
 }

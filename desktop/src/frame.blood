@@ -230,6 +230,7 @@ priv fn draw_menu(mut look: Look, mut v: ui.View<Msg>, menu: Menu) needs { Mac }
     let x = if menu.at.x + wide <= v.width() - 8.0 { menu.at.x } else { std.num.max(menu.at.x + menu.at.w - wide, 8.0) }
     v.rect("menu-away", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(clear()), pressed_bg: .Some(clear()) }) })
     v.on_click(.CloseMenu)
+    v.on_input { move e => match e.kind { .Down { button: .Right, .. } => .Send(.CloseMenu), _ => .Pass } }
     v.describe(0u8, "Close menu")
     v.col("menu-place", ui.Box { w: .Fill, h: .Fill, pad: inset(x, y, 0.0, 0.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
         v.scroll("menu", ui.Box { w: .Fixed(wide), h: .Fixed(high), pad: ui.Insets.all(6.0), style: v.style(ui.Style { bg: .Some(p.toolbar), border: .Some(p.field_line), border_w: 1.0, radius: 9.0, clip_children: true, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.35 }) }) { mut v =>

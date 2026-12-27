@@ -6,6 +6,7 @@ import { call, type PrPage, queryClient, useFoundPrs, usePrs } from './api';
 import { findIn } from './finding';
 import { ago, plural } from './format';
 import { ListFrame, ListRow } from './ListFrame';
+import { prRowMenu } from './pr/PrMenu';
 import { setPrefs, usePrefs } from './prefs';
 import { paths } from './router';
 import { Avatar, Bones, Failure, LineCounts, PrIcon, Segmented, VoteIcon } from './ui/bits';
@@ -176,7 +177,7 @@ function PrRow({ pr, me, selected }: { pr: ListedPr; me: Person; selected: boole
   const vote = myVote(pr, me);
   const votes = pr.group === 'mine' ? pr.reviewers.filter((r) => r.vote !== 0) : [];
   return (
-    <ListRow to={paths.pr(pr.id)} selected={selected} unread={pr.unread}>
+    <ListRow to={paths.pr(pr.id)} selected={selected} unread={pr.unread} menu={prRowMenu(pr.title, pr.url)}>
       <span className="pr-lead">
         {pr.group === 'mine' ? (
           <PrIcon pr={pr} size={phone ? 20 : 16} />

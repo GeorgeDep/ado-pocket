@@ -833,7 +833,8 @@ svg {
   border-bottom: 1px solid var(--line);
   color: var(--text);
 }
-.pr-row:hover {
+.pr-row:hover,
+.pr-row[data-menu-open] {
   background: var(--hover);
   text-decoration: none;
 }
@@ -2562,6 +2563,10 @@ dialog {
   border-bottom: 0;
 }
 .sheet-head h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   flex: 1;
   font-size: var(--text-large);
   overflow-wrap: anywhere;
@@ -3278,6 +3283,25 @@ select:focus-visible {
   font-weight: 600;
 }
 
+[data-still-press] {
+  transition: scale 0.3s var(--ease);
+}
+[data-held] {
+  border-color: transparent;
+  border-radius: 10px;
+  background: var(--selected);
+  scale: 0.98;
+}
+@media (hover: none) {
+  [data-still-press],
+  [data-still-press] img {
+    -webkit-touch-callout: none;
+    -webkit-user-drag: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
 @media (hover: none) and (min-width: 761px) {
   .found-file,
   .found-more,
@@ -3409,7 +3433,8 @@ select:focus-visible {
   .pr-row:hover {
     background: var(--bg);
   }
-  .pr-row:active {
+  .pr-row:active,
+  .pr-row[data-menu-open] {
     background: var(--selected);
   }
   .pr-lead {

@@ -20,6 +20,7 @@ const { store, alerts, events, runs, cookie, request, close } = harness('pipelin
 const seen: ServerEvent[] = [];
 events.subscribe((e) => seen.push(e));
 const { pipelines } = ado;
+const address = (repo: string, id: number) => `${ado.url}/Web%20Shop/_git/${repo}/pullrequest/${id}`;
 
 afterAll(close);
 beforeEach(() => {
@@ -132,6 +133,8 @@ test('says what each environment has yet to get from the one before it', async (
       ],
     ],
   ]);
+  const links = environments.flatMap((e) => e.deployments.flatMap((d) => d.waiting.map((c) => c.link)));
+  expect(links).toEqual([89, 88, null, 86, 84].map((id) => (id ? address('acme-shop-api', id) : null)));
 });
 
 test('describes a run down to the failing step and its log', async () => {
@@ -152,7 +155,9 @@ test('describes a run down to the failing step and its log', async () => {
   expect(log.lines).toHaveLength(1510);
   expect(log.lines[0]).toEqual(['Starting: Run the tests', 'section']);
   expect(log.lines.at(-3)).toEqual(['Expected 12 rows but found 11 <b>in orders</b>', 'error']);
-  expect((await detail(9001)).changes).toMatchObject([{ subject: 'Finished earlier', pr: 90 }]);
+  expect((await detail(9001)).changes).toMatchObject([
+    { subject: 'Finished earlier', pr: 90, link: address('acme-shop-app', 90) },
+  ]);
   expect((await send('GET', '/runs/nope')).status).toBe(400);
   expect((await send('GET', '/runs/1')).status).toBe(404);
 });

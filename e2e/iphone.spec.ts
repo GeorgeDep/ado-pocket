@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './app';
 
 const here = (page: Page) => page.locator('.screen[data-place="here"]');
@@ -604,4 +604,51 @@ test('remembers the chosen team and level', async ({ app }) => {
   await expect(here(page).getByText('Payments · Features')).toBeVisible();
   await page.reload();
   await expect(here(page).getByText('Payments · Features')).toBeVisible();
+});
+
+/** Playwright only taps in WebKit, so the page itself makes the touches of a finger that stays down. */
+const touch = (row: Locator, type: 'touchstart' | 'touchmove' | 'touchend', moved = 0) =>
+  row.evaluate(
+    (el, { type, moved }) => {
+      const { x, y } = el.getBoundingClientRect();
+      const touches = type === 'touchend' ? [] : [{ clientX: x + 90, clientY: y + 30 + moved }];
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      return el.dispatchEvent(Object.assign(event, { touches }));
+    },
+    { type, moved },
+  );
+
+test('a long press offers to copy and share a pull request, and nothing of the browser', async ({
+  app,
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const shared = (data: ShareData) => {
+      document.title = `${navigator.userActivation?.isActive} ${data.title} ${data.url}`;
+      return Promise.resolve();
+    };
+    Object.assign(navigator, { share: shared, canShare: () => true });
+  });
+  await app.open('/');
+  const row = here(page).getByRole('link', { name: /Spell out one hundred/ });
+  await expect(row).toHaveCSS('-webkit-user-select', 'none');
+  await expect(row).toHaveCSS('-webkit-user-drag', 'none');
+
+  await touch(row, 'touchstart');
+  await touch(row, 'touchmove', 30);
+  await page.waitForTimeout(700);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await touch(row, 'touchend', 30)).toBe(true);
+
+  await touch(row, 'touchstart');
+  const sheet = page.getByRole('dialog', { name: /Spell out one hundred/ });
+  await expect(sheet.getByRole('menuitem')).toHaveText(['Copy link', 'Share', 'Open in Azure DevOps']);
+  expect(await touch(row, 'touchend')).toBe(false);
+  await sheet.getByRole('menuitem', { name: 'Share' }).tap();
+  await expect(page).toHaveTitle(
+    /^true Spell out one hundred and select the email http.*\/_git\/acme-shop-app\/pullrequest\/101$/,
+  );
+  await expect(sheet).toHaveCount(0);
+  await row.tap();
+  await expect(page).toHaveURL(/\/pr\/101$/);
 });

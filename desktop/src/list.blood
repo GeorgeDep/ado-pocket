@@ -95,10 +95,12 @@ priv fn heading(look: Look, mut v: ui.View<Msg>, key: str, title: str, n: u64, f
     rule(look, mut v, "$key-line")
 }
 
-pub fn row_style(look: Look, on: bool) -> ui.Style {
+pub fn row_style(look: Look, on: bool, asked: bool = false) -> ui.Style {
     let p = look.p
-    if on { ui.Style { bg: .Some(p.accent), hover_bg: .Some(p.accent), pressed_bg: .Some(p.accent) } } else { ui.Style { bg: .Some(clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press) } }
+    if asked && !on { ui.Style { bg: .Some(p.hover), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press) } } else if on { ui.Style { bg: .Some(p.accent), hover_bg: .Some(p.accent), pressed_bg: .Some(p.accent) } } else { ui.Style { bg: .Some(clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press) } }
 }
+
+pub fn State.asked_for(s: State, url: str) -> bool { !url.is_empty() && s.menu is .Some(m) && m.row == url }
 
 priv fn pr_matches(pr: PrSummary, words: [str]) -> bool {
     let text = fold("#${pr.id} !${pr.id} ${pr.title} ${pr.author.name} ${pr.source} ${pr.repo.short}")
@@ -243,7 +245,7 @@ priv fn pr_row(mut look: Look, mut v: ui.View<Msg>, s: State, pr: PrSummary, on:
     let room = repo_room(mut look, pr, age, votes, wide - LEAD)
     let fits = look.widths.of(pr.repo.short, regular(SMALL)) <= room
     let repo = if !fits && room < 24.0 { "" } else { look.widths.cut(pr.repo.short, regular(SMALL), room) }
-    v.row_ix(pr.id, ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.xy(EDGE, 9.0), style: v.style(row_style(look, on)) }) { mut v =>
+    v.row_ix(pr.id, ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.xy(EDGE, 9.0), style: v.style(row_style(look, on, s.asked_for(pr.url))) }) { mut v =>
         v.on_click(.OpenPr { id: pr.id })
         v.row("lead", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
             if pr.group is .mine { pr_icon(mut v, "icon", pr.status, pr.isDraft, 14.0, ink) } else { avatar(mut look, mut v, "who", pr.author, 24.0) }
@@ -265,6 +267,7 @@ priv fn pr_row(mut look: Look, mut v: ui.View<Msg>, s: State, pr: PrSummary, on:
         }
     }
     v.describe(if on { ui.SELECTED } else { 0u8 }, "#${pr.id} ${pr.title}")
+    offers_link(mut v, pr.title, pr.url)
     rule(look, mut v, "line${pr.id}")
 }
 
@@ -389,7 +392,7 @@ priv fn waiting_rows(look: Look, mut v: ui.View<Msg>, s: State, deployment: str,
     if !open { return }
     let ink = look.inks()
     for c in changes {
-        let style = if c.pr is .Some(_) { ui.Style { bg: .Some(p.alt), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press) } } else { ui.Style { bg: .Some(p.alt), hover_bg: .Some(p.alt), pressed_bg: .Some(p.alt) } }
+        let style = if c.pr is .Some(_) { ui.Style { bg: .Some(if s.asked_for(c.link ?? "") { p.hover } else { p.alt }), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press) } } else { ui.Style { bg: .Some(p.alt), hover_bg: .Some(p.alt), pressed_bg: .Some(p.alt) } }
         v.row("change$deployment ${c.sha}", ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.xy(EDGE, 9.0), style: v.style(style) }) { mut v =>
             if c.pr is .Some(pr) { v.on_click(.OpenPr { id: pr }) }
             v.row("lead", ui.Box { w: .Fixed(24.0), h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v => if c.pr is .Some(_) { symbol(mut v, "icon", "git-merge", 14.0, ink.merged) } else { symbol(mut v, "icon", "git-commit", 14.0, ink.muted) } }
@@ -402,6 +405,7 @@ priv fn waiting_rows(look: Look, mut v: ui.View<Msg>, s: State, deployment: str,
             }
         }
         v.describe(0u8, c.subject)
+        offers_link(mut v, c.subject, c.link ?? "")
         rule(look, mut v, "change-line$deployment ${c.sha}")
     }
 }

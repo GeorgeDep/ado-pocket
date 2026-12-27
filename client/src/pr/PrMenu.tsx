@@ -2,7 +2,7 @@ import { KebabHorizontalIcon } from '@primer/octicons-react';
 import type { PrDetail } from '../../../shared/types';
 import { usePrAction } from '../api';
 import { copyText } from '../plain';
-import { Menu, type MenuItem } from '../ui/Menu';
+import { Menu, type MenuItem, rowMenu } from '../ui/Menu';
 import { toast } from '../ui/Toast';
 
 export type PrDialog = 'edit' | 'merge' | 'review' | null;
@@ -11,6 +11,34 @@ type Props = {
   onDialog: (d: PrDialog) => void;
   onNewFrom: (source: string, title: string) => void;
 };
+
+const copyLink = (url: string): MenuItem => ({
+  label: 'Copy link',
+  onSelect: () =>
+    copyText(url).then(
+      () => toast.success('Copied'),
+      (e) => toast.error((e as Error).message),
+    ),
+});
+const openInAzure = (url: string): MenuItem => ({
+  label: 'Open in Azure DevOps',
+  onSelect: () => window.open(url, '_blank', 'noreferrer'),
+});
+const share = (data: ShareData): MenuItem => ({
+  label: 'Share',
+  onSelect: () =>
+    navigator.share(data).catch((e: Error) => {
+      if (e.name !== 'AbortError') toast.error(e.message);
+    }),
+});
+
+/** For a pull request in a list: ways to pass it on, and nothing that changes it. */
+export const prRowMenu = (title: string, url: string) =>
+  rowMenu(title, () => [
+    copyLink(url),
+    ...(navigator.canShare?.({ title, url }) ? [share({ title, url })] : []),
+    openInAzure(url),
+  ]);
 
 export function PrMenu({ pr, onDialog, onNewFrom }: Props) {
   const act = usePrAction(pr.id);
@@ -55,11 +83,8 @@ export function PrMenu({ pr, onDialog, onNewFrom }: Props) {
         ] satisfies MenuItem[])
       : []),
     'divider',
-    {
-      label: 'Copy link',
-      onSelect: () => copyText(pr.url).then(() => toast.success('Copied')),
-    },
-    { label: 'Open in Azure DevOps', onSelect: () => window.open(pr.url, '_blank', 'noreferrer') },
+    copyLink(pr.url),
+    openInAzure(pr.url),
     ...(pr.status === 'completed' || !pr.canEdit
       ? []
       : ([

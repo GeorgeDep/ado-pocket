@@ -290,7 +290,6 @@ export async function detail(
       [description, ...threads.flatMap((t) => t.comments.map((c) => c.content))],
       people,
     ),
-    url: `${config.adoBase}/${project}/_git/${encodeURIComponent(pr.repository.name)}/pullrequest/${pr.pullRequestId}`,
   };
 }
 

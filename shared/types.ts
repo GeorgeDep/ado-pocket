@@ -29,6 +29,7 @@ export type PrSummary = {
   activeThreads: number;
   failedChecks: number;
   unread: boolean;
+  url: string;
 };
 export type LineTotal = { additions: number; deletions: number };
 export type ListedPr = PrSummary & { lines: LineTotal | null };
@@ -101,7 +102,6 @@ export type PrDetail = PrSummary & {
   lastVotedUpdate: number | null;
   mergeError: string | null;
   mentions: Record<string, string>;
-  url: string;
 };
 export type Following = { following: boolean; canFollow: boolean };
 
@@ -209,7 +209,13 @@ export type Step = Timed & { id: string; name: string; log: number | null; error
 export type Job = Timed & { id: string; name: string; steps: Step[] };
 export type Approval = { id: string; instructions: string; mine: boolean; approvers: string[] };
 export type Stage = StageSummary & Timed & { attempt: number; jobs: Job[]; approval: Approval | null };
-export type RunChange = { sha: string; subject: string; author: string; pr: number | null };
+export type RunChange = {
+  sha: string;
+  subject: string;
+  author: string;
+  pr: number | null;
+  link: string | null;
+};
 export type RunDetail = Omit<RunSummary, 'stages'> & {
   stages: Stage[];
   canRun: boolean;
@@ -292,7 +298,11 @@ export type TicketRef = {
   type: TicketType;
   state: { name: string; color: string };
 };
-export type TicketPr = Pick<PrSummary, 'id' | 'title' | 'status' | 'isDraft'> & { url: string | null };
+/** `url` is only there for a pull request of another project, which has to open in Azure DevOps. */
+export type TicketPr = Pick<PrSummary, 'id' | 'title' | 'status' | 'isDraft'> & {
+  url: string | null;
+  link: string;
+};
 export type TicketComment = Pick<Comment, 'id' | 'author' | 'content' | 'createdAt'>;
 export type Ticket = TicketRef & {
   column: string | null;

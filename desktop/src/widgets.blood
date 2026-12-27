@@ -74,6 +74,16 @@ pub fn opens(mut v: ui.View<Msg>, label: str, menu: MenuKind) {
     v.describe(0u8, label)
 }
 
+/// Gives the row before it the menu of a pull request, on a right click or Shift+F10.
+pub fn offers_link(mut v: ui.View<Msg>, title: str, url: str) {
+    if url.is_empty() { return }
+    v.on_input { move e => match e.kind {
+        .Down { button: .Right, .. } => .Send(.OpenMenu { at: ui.Rect { x: e.rect.x + e.x, y: e.rect.y + e.y, w: 0.0, h: 0.0 }, menu: .PrRow { title: title.clone(), url: url.clone() } })
+        .Key { key: .F { n: 10u8 }, .. } => if e.mods.shift { .Send(.OpenMenu { at: e.rect, menu: .PrRow { title: title.clone(), url: url.clone() } }) } else { .Pass }
+        _ => .Pass
+    } }
+}
+
 priv fn button_style(look: Look, kind: Kind, off: bool) -> ui.Style {
     let p = look.p
     let base = match kind {
