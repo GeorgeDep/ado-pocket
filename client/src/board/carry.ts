@@ -57,8 +57,12 @@ function holdAt(el: HTMLElement | null | undefined, top: number) {
 
 export function useCarry(options: Options) {
   const [carried, setCarried] = useState<Carried | null>(null);
-  const latest = useRef({ ...options, carried });
-  latest.current = { ...options, carried };
+  const frozen = useRef<BoardColumn[] | null>(null);
+  if (carried) frozen.current ??= options.columns;
+  else frozen.current = null;
+  const columns = frozen.current ?? options.columns;
+  const latest = useRef({ ...options, columns, carried });
+  latest.current = { ...options, columns, carried };
   const overNames = useRef(false);
 
   useEffect(() => {
@@ -297,8 +301,9 @@ export function useCarry(options: Options) {
       const from = { x: e.clientX, y: e.clientY };
       press = { timer: 0, from, at: from, li, touch: null };
     };
+    const isOurMouse = (e: PointerEvent) => e.pointerType === 'mouse' && (flight ?? press)?.touch === null;
     const onPointerMove = (e: PointerEvent) => {
-      if (e.pointerType !== 'mouse') return;
+      if (!isOurMouse(e)) return;
       const at = { x: e.clientX, y: e.clientY };
       if (flight) flight.at = at;
       else if (press && Math.hypot(at.x - press.from.x, at.y - press.from.y) > MOUSE_SLOP) {
@@ -312,7 +317,7 @@ export function useCarry(options: Options) {
       e.stopPropagation();
     };
     const onPointerUp = (e: PointerEvent) => {
-      if (e.pointerType !== 'mouse') return;
+      if (!isOurMouse(e)) return;
       release();
       if (!flight) return;
       window.addEventListener('click', noClick, { capture: true, once: true });
@@ -361,5 +366,5 @@ export function useCarry(options: Options) {
     };
   }, [options.enabled, options.phone]);
 
-  return { carried, overNames };
+  return { carried, columns, overNames };
 }

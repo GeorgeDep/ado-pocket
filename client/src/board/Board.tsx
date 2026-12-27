@@ -215,15 +215,13 @@ type ColumnsProps = {
 };
 
 function Columns({ sprints, board, columns: current, filter, filtered, selected }: ColumnsProps) {
-  const inAir = useRef<BoardColumn[] | null>(null);
-  const columns = inAir.current ?? current;
   const phone = usePhone();
   const track = useRef<HTMLDivElement>(null);
   const names = useRef<HTMLDivElement>(null);
   const heading = useRef(false);
   const still = useRef(0);
   const [at, setAt] = useState(() => {
-    const known = columns.findIndex((c) => c.id === sessionStorage.getItem(PLACE));
+    const known = current.findIndex((c) => c.id === sessionStorage.getItem(PLACE));
     return Math.max(0, known);
   });
 
@@ -275,18 +273,16 @@ function Columns({ sprints, board, columns: current, filter, filtered, selected 
     };
   }, [phone]);
 
-  const { carried, overNames } = useCarry({
+  const { carried, columns, overNames } = useCarry({
     track,
     names,
-    columns,
+    columns: current,
     at,
     phone,
     enabled: board.canMove,
     go,
     onDrop: (ticket, to) => moveTicket(board, ticket, to),
   });
-  if (carried) inAir.current ??= current;
-  else inAir.current = null;
   const lifted = carried !== null;
   const shown = useMemo(
     () => (lifted ? columns.map((c) => withEveryGroup(c, board.lanes)) : current),
