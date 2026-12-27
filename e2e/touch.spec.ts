@@ -105,7 +105,9 @@ test('applies a suggestion and says so when the branch has moved', async ({ app 
   await applying.tap();
   await expect(page.getByText('has changed, so nothing was applied')).toBeVisible();
   await page.unroute('**/suggestions');
+  const fresh = page.waitForResponse('**/suggestions');
   await page.reload();
+  await (await fresh).finished();
   await applying.tap();
   await expect(page.locator('.thread.folded:visible')).toContainText('Resolved');
   expect((await app.writes()).filter((w) => w.path.endsWith('/pushes'))).toHaveLength(1);
