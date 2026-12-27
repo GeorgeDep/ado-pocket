@@ -182,7 +182,7 @@ pub fn draw_code(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: Pr
 
     let mine = std.mem.replace(mut look.code, CodeLook.new())
     v.stack("code", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-        mine.reel.draw(q.faint, mut v, "rows", { mut v, i => if i < file.total { half(mut look, mut v, "line", read_line(open, i), r.line == .Some(i + 1), "${i + 1}", .None, across, mine.x, false, look.spans(i, 0)) } })
+        mine.reel.draw(q.faint, mut v, "rows", { by => scrub(by) }, { mut v, i => if i < file.total { half(mut look, mut v, "line", read_line(open, i), r.line == .Some(i + 1), "${i + 1}", .None, across, mine.x, false, look.spans(i, 0)) } })
         offer_search(look, mut v)
     }
     let marked = look.marked.clone()

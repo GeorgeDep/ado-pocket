@@ -304,6 +304,7 @@ pub fn read_inline(text: str, ado: str) -> Vec<Bit> {
     let i: u64 = 0
     while i < text.len() {
         let c = text.byte(i)
+        if c == '\\' && i + 1 < text.len() && text.byte(i + 1) == '#' { i += 1; continue }
         if c == '\\' && i + 1 < text.len() && text.byte(i + 1) < 0x80 && !std.text.is_ascii_alnum(text.byte(i + 1)) {
             n.now.text.push(text[i + 1..i + 2])
             i += 2
@@ -394,7 +395,7 @@ pub fn read_inline(text: str, ado: str) -> Vec<Bit> {
         if c == '&' {
             let end = text.find_from(";", i) ?? text.len()
             if end < text.len() && end - i < 8 {
-                let known = match text[i..end + 1].clone() { "&amp;" => "&", "&lt;" => "<", "&gt;" => ">", "&quot;" => "\"", "&#39;" => "'", "&nbsp;" => " ", _ => "" }
+                let known = match text[i..end + 1].clone() { "&amp;" => "&", "&lt;" => "<", "&gt;" => ">", "&quot;" => "\"", "&#39;" => "'", "&nbsp;" | "&#x20;" => " ", _ => "" }
                 if !known.is_empty() { n.now.text.push(known); i = end + 1; continue }
             }
         }
@@ -452,6 +453,8 @@ test "inline marks, links and references" {
     assert bits[1].strong && bits[3].link == "/pr/102" && bits[5].link == "https://x/_workitems/edit/4321" && bits[7].code
     let link = read_inline("[the **docs**](https://a.b/c \"t\") https://d.e/f. &lt;b&gt;", "")
     assert texts(link) == ["the ", "docs", " ", "https://d.e/f", ". <b>"] && link[0].link == "https://a.b/c" && link[1].strong && link[3].link == "https://d.e/f"
+    let escaped = read_inline("\\#4318 and 1\\. **a**&#x20;b", "")
+    assert texts(escaped) == ["#4318", " and 1. ", "a", " b"] && escaped[0].link == "/_workitems/edit/4318"
     let shot = read_inline("![x](/a/b.png =200x)<img src=\"c.png\" width=\"3\">", "")
     assert shot.len() == 2 && shot[0].picture == "/a/b.png" && shot[1].picture == "c.png"
 }

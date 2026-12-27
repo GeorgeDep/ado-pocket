@@ -355,6 +355,46 @@ pub struct Deployment { pub pipeline: PipelineName, pub live: Option<RunSummary>
 @derive(std.Json)
 pub struct Environment { pub id: u64, pub name: str, pub deployments: Vec<Deployment> }
 
+@derive(Eq, std.Json)
+pub struct TicketType { pub name: str, pub icon: str, pub color: str }
+@derive(std.Json)
+pub struct Team { pub id: str, pub name: str }
+@derive(std.Json)
+pub struct Card { pub id: u64, pub title: str, pub r#type: TicketType, pub assignee: Option<Person> = .None }
+@derive(std.Json)
+pub struct CardGroup { pub name: str, pub cards: Vec<Card> }
+@derive(std.Json)
+pub struct BoardColumn { pub id: str, pub name: str, pub groups: Vec<CardGroup>, pub more: bool = false }
+@derive(std.Json)
+pub struct Board { pub team: str, pub level: str, pub levels: Vec<str>, pub columns: Vec<BoardColumn> }
+@derive(std.Json)
+pub struct TicketState { pub name: str, pub color: str }
+@derive(std.Json)
+pub struct TicketRef { pub id: u64, pub title: str, pub r#type: TicketType, pub state: TicketState }
+/// `url` is there when the app cannot show the pull request itself.
+@derive(std.Json)
+pub struct TicketPr { pub id: u64, pub title: str, pub status: PrStatus, pub isDraft: bool = false, pub url: Option<str> = .None }
+@derive(std.Json)
+pub struct TicketText { pub name: str, pub content: str }
+@derive(std.Json)
+pub struct TicketComment { pub id: u64, pub author: Person, pub content: str, pub createdAt: str }
+@derive(std.Json)
+pub struct Ticket {
+    pub id: u64
+    pub title: str
+    pub r#type: TicketType
+    pub state: TicketState
+    pub column: Option<str> = .None
+    pub assignee: Option<Person> = .None
+    pub texts: Vec<TicketText>
+    pub comments: Vec<TicketComment>
+    pub parent: Option<TicketRef> = .None
+    pub children: Vec<TicketRef>
+    pub prs: Vec<TicketPr>
+    pub mentions: Map<str, str>
+    pub url: str
+}
+
 @derive(std.Json)
 pub struct Problem { pub error: str = "" }
 @derive(std.Json)

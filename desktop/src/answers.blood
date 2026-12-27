@@ -77,6 +77,9 @@ pub fn answer(mut s: State, ask: Ask, status: i32, body: [u8]) {
         .Runs { view, more } => runs_came(mut s, view, more, status, body)
         .Environments => { let _ = settle(mut s.environments, status, body) }
         .Parameters { key } => { let come = unloaded<Vec<Parameter>>(); let _ = settle(mut come, status, body); s.parameters.insert(key.clone(), move come) }
+        .Teams => if read<Vec<Team>>(status, body) is .Some(x) { teams_came(mut s, x) }
+        .Board { path } => board_came(mut s, path, status, body)
+        .Ticket { path } => ticket_came(mut s, path, status, body)
         .Run { id } => {
             let was = s.watches_run()
             edit(mut s.run, { mut r => if r.id == id { let _ = settle(mut r.detail, status, body) } })

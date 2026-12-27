@@ -38,6 +38,7 @@ priv fn keys(look: Look, mut v: ui.View<Msg>, s: State) {
     if s.something_new() is .Some(sheet) { v.key(.Char('n'), cmd, .Open { sheet: sheet.clone() }) }
     v.key(.Char('1'), cmd, .Section { to: .prs })
     v.key(.Char('2'), cmd, .Section { to: .pipelines })
+    if s.has_board() { v.key(.Char('3'), cmd, .Section { to: .board }) }
     v.key(.Char('0'), cmd, .Change { prefs: Prefs { listOpen: !s.prefs.listOpen, ..s.prefs.clone() } })
     let reviews = s.section is .prs && s.pr is .Some(_)
     if reviews { v.key(.Char('f'), cmd, .SearchCode { text: "" }) }
@@ -72,8 +73,10 @@ priv fn bar_button(look: Look, mut v: ui.View<Msg>, key: str, icon: str, name: s
 priv fn draw_bar(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
     let p = look.p
     let inside = s.phase is .In
-    let repos = s.repos_label()
-    let picker = look.widths.of(repos, semibold(BODY)) + 62.0
+    let board = s.section is .board
+    let picked = if board { s.board_name() } else { s.repos_label() }
+    let picks = !board || s.has_boards()
+    let picker = look.widths.of(picked, semibold(BODY)) + (if picks { 62.0 } else { 44.0 })
     let wide = v.width()
     let ago = match s.page().value { .Some(x) => if s.clock.now - x.refreshedAt > 60_000 { s.clock.ago(x.refreshedAt) } else { "" }, .None => "" }
     let phone = inside && s.is_local()
@@ -85,14 +88,14 @@ priv fn draw_bar(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
         if inside {
             v.row("where", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 7.0 }) { mut v => whereabouts(mut look, mut v, s, wide - 2.0 * std.num.max(left, right) - 24.0) }
             v.row("tools", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: inset(LIGHTS, 0.0, 10.0, 0.0), gap: 4.0 }) { mut v =>
-                let has = if s.section is .prs { s.pr is .Some(_) } else { s.run is .Some(_) }
+                let has = match s.section { .prs => s.pr is .Some(_), .pipelines => s.run is .Some(_), .board => false }
                 bar_button(look, mut v, "side", if s.prefs.listOpen { "sidebar-expand" } else { "sidebar-collapse" }, if s.prefs.listOpen { "Hide list" } else { "Show list" }, .Change { prefs: Prefs { listOpen: !s.prefs.listOpen, ..s.prefs.clone() } }, !has)
-                v.row("repos", ui.Box { w: .Fixed(picker), h: .Fixed(30.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(9.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(p.bar_hover), pressed_bg: .Some(p.bar_hover), radius: 7.0 }) }) { mut v =>
-                    symbol(mut v, "book", "repo", 13.0, p.bar_muted)
-                    say(mut v, "name", repos, semibold(BODY), p.bar_text)
-                    symbol(mut v, "down", "chevron-down", 9.0, p.bar_muted)
+                v.row("repos", ui.Box { w: .Fixed(picker), h: .Fixed(30.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(9.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(if picks { p.bar_hover } else { clear() }), pressed_bg: .Some(if picks { p.bar_hover } else { clear() }), radius: 7.0 }) }) { mut v =>
+                    symbol(mut v, "book", if board { "project" } else { "repo" }, 13.0, p.bar_muted)
+                    say(mut v, "name", picked, semibold(BODY), p.bar_text)
+                    if picks { symbol(mut v, "down", "chevron-down", 9.0, p.bar_muted) }
                 }
-                opens(mut v, "Repositories", .Repos)
+                if picks { opens(mut v, if board { "Board" } else { "Repositories" }, if board { .Board } else { .Repos }) }
                 v.spacer("mid", .Fill, .Fixed(1.0))
                 if !ago.is_empty() { say(mut v, "ago", ago, regular(SMALL), p.bar_muted) }
                 bar_button(look, mut v, "again", "sync", "Refresh", .Refresh)
@@ -106,6 +109,7 @@ priv fn draw_bar(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
 
 priv fn whereabouts(mut look: Look, mut v: ui.View<Msg>, s: State, room: f32) needs { Mac } {
     let p = look.p
+    if s.section is .board { return }
     if s.section is .prs {
         let .Some(view) = s.pr else { return }
         let .Some(d) = view.detail.value else { return }
@@ -171,6 +175,7 @@ priv fn banners(look: Look, mut v: ui.View<Msg>, s: State) {
 pub const AZURE_PAGE: u64 = 1_000_000
 
 priv fn columns(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
+    if s.section is .board { draw_board(mut look, mut v, s); return }
     let p = look.p
     let has = if s.section is .prs { s.pr is .Some(_) } else { s.run is .Some(_) }
     let list = s.prefs.listWidth.to_f32()

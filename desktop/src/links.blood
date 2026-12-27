@@ -114,6 +114,9 @@ pub fn linked(mut s: State, status: i32, body: [u8]) {
 }
 
 pub fn follow_in_app(mut s: State, url: str) {
+    let ticket = s.ticket_in(url)
+    if ticket > 0 && s.has_board() { open_ticket(mut s, ticket); return }
+    if url.starts_with("/") { if s.session is .Some(x) { s.browse("${x.adoUrl}$url") }; return }
     if azure_link(url) is .Some(link) { if !link.path.is_empty() && s.is_home(link) == .Some(true) { open_path(mut s, link.path); return } }
     s.browse(url)
 }

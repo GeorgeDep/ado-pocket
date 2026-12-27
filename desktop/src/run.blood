@@ -262,7 +262,7 @@ priv fn draw_test(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) need
     if fresh || look.log.jumps != s.jumps { look.log.jumps = s.jumps; look.log.reel.go(0.0) }
     for p in x.pictures { let _ = look.shot(of.picture(p)) }
     v.stack("log", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-        look.log.reel.draw(q.faint, mut v, "rows", { mut v, i =>
+        look.log.reel.draw(q.faint, mut v, "rows", { by => scrub(by) }, { mut v, i =>
             if look.log.rows[i].kind == 'p' { picture_row(look, mut v, of, x.pictures, i - look.log.first_picture_row) } else { log_row(q, mut v, look.log.rows[i]) }
         })
     }
@@ -327,7 +327,7 @@ priv fn draw_log(mut look: Look, mut v: ui.View<Msg>, s: State, r: RunView, d: R
             look.log.reel.go(match at { .Some(i) => look.log.reel.top(i) - tall / 2.0, .None => look.log.reel.tall() })
         }
     }
-    v.stack("log", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v => look.log.reel.draw(q.faint, mut v, "rows", { mut v, i => log_row(q, mut v, look.log.rows[i]) }) }
+    v.stack("log", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v => look.log.reel.draw(q.faint, mut v, "rows", { by => scrub(by) }, { mut v, i => log_row(q, mut v, look.log.rows[i]) }) }
     v.on_input { move e => match e.kind { .Wheel { dx, dy, .. } => .Send(.Wheel { dx, dy }), _ => .Pass } }
 }
 

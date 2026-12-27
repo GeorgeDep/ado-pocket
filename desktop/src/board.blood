@@ -1,0 +1,301 @@
+namespace pocket
+
+const NARROWEST: f32 = 236.0
+const BOARD_HEAD: f32 = 35.0
+priv const COLUMN_HEAD: f32 = 34.0
+priv const GROUP_HEAD: f32 = 27.0
+priv const CARD_SIDE: f32 = 8.0
+priv const CARD_GAP: f32 = 6.0
+priv const INSIDE: f32 = 10.0
+priv const TITLE_LINE: f32 = 18.0
+priv const BESIDE: f32 = 1100.0
+priv const REST: i64 = 55_000
+
+pub fn State.has_board(s: State) -> bool { !s.teams.is_empty() }
+
+pub fn State.board_path(s: State) -> str {
+    let path = "/api/board"
+    if !s.prefs.boardTeam.is_empty() { path.push("?team=${encode(s.prefs.boardTeam)}") }
+    if !s.prefs.boardLevel.is_empty() { path.push("${if s.prefs.boardTeam.is_empty() { "?" } else { "&" }}level=${encode(s.prefs.boardLevel)}") }
+    path
+}
+
+pub fn State.load_board(mut s: State) {
+    if !s.has_board() { return }
+    s.board_asked = s.clock.now
+    let path = s.board_path()
+    s.net.ask(.Board { path: path.clone() }, "GET", path)
+}
+
+pub fn State.ticket_path(s: State, id: u64) -> str { if s.prefs.boardTeam.is_empty() { "/api/tickets/$id" } else { "/api/tickets/$id?team=${encode(s.prefs.boardTeam)}" } }
+
+pub fn State.load_ticket(mut s: State) {
+    let .Some(t) = s.ticket else { return }
+    let path = s.ticket_path(t.id)
+    s.net.ask(.Ticket { path: path.clone() }, "GET", path)
+}
+
+priv fn State.is_board_old(s: State) -> bool { s.board.value is .None || s.clock.now - s.board_asked >= REST }
+
+pub fn State.watch_board(mut s: State) { if s.section is .board && s.focused && s.is_board_old() { s.load_board(); s.load_ticket() } }
+
+pub fn show_board(mut s: State) {
+    if !s.has_board() { return }
+    s.section = .board
+    if s.is_board_old() { s.load_board() }
+}
+
+pub fn open_ticket(mut s: State, id: u64) {
+    show_board(mut s)
+    if !(s.section is .board) { return }
+    s.finding = false
+    s.swipe = .None
+    let same = match s.ticket { .Some(t) => t.id == id, .None => false }
+    if !same { s.ticket = .Some(TicketView { id }) }
+    s.load_ticket()
+}
+
+pub fn teams_came(mut s: State, teams: Vec<Team>) {
+    let first = !s.has_board()
+    s.teams = teams.clone()
+    if !s.has_board() { if s.section is .board { s.section = .prs }; s.ticket = .None; return }
+    if first && s.section is .board { s.load_board() }
+}
+
+pub fn board_came(mut s: State, path: str, status: i32, body: [u8]) { if path == s.board_path() { let _ = settle(mut s.board, status, body) } }
+
+pub fn ticket_came(mut s: State, path: str, status: i32, body: [u8]) {
+    let .Some(t) = s.ticket else { return }
+    if path != s.ticket_path(t.id) { return }
+    edit(mut s.ticket, { mut t => let _ = settle(mut t.detail, status, body) })
+    if read<Linked>(status, body) is .Some(x) { s.learn(x.url) }
+}
+
+/// The ticket an address of this organization names; 0 when it names none.
+pub fn State.ticket_in(s: State, url: str) -> u64 {
+    let own = match s.session { .Some(x) => x.adoUrl.clone(), .None => "" }
+    let from: u64 = if url.starts_with("/") { 0 } else if !own.is_empty() && url.lower().starts_with("${own.lower()}/") { own.len() } else { return 0 }
+    let end = std.num.min(url.find("?") ?? url.len(), url.find("#") ?? url.len())
+    let route = url[from..end].clone()
+    let parts = [p.clone() for p in route.split("/") if !p.is_empty()]
+    let at = parts.find_index({ p => p.lower() == "_workitems" }) ?? 9
+    if at > 1 || parts.len() != at + 3 || parts[at + 1].lower() != "edit" { return 0 }
+    std.text.parse_u64(parts[at + 2]) ?? 0
+}
+
+pub fn State.board_name(s: State) -> str {
+    let id = match s.board.value { .Some(b) => b.team.clone(), .None => s.prefs.boardTeam.clone() }
+    let team = s.teams[s.teams.find_index({ t => t.id == id }) ?? 0].name.clone()
+    match s.board.value { .Some(b) => if b.levels.len() > 1 { "$team · ${b.level}" } else { team }, .None => team }
+}
+
+pub fn State.has_boards(s: State) -> bool { s.teams.len() > 1 || (match s.board.value { .Some(b) => b.levels.len() > 1, .None => false }) }
+
+enum Slot { Name { text: str }, Ticket { card: Card, lines: Setting } }
+struct Lane { id: str, name: str, count: str, slots: Vec<Slot> = [], reel: Reel }
+
+pub struct BoardLook {
+    priv key: str = ""
+    priv of: str = ""
+    priv shown: u64 = 0
+    priv across: Reel = Reel.new()
+    priv lanes: Vec<Lane> = []
+}
+
+fn card_fits(c: Card, words: [str]) -> bool {
+    let text = fold("#${c.id} ${c.title} ${c.r#type.name} ${match c.assignee { .Some(p) => p.name.clone(), .None => "" }}")
+    for w in words { if !text.contains(w) { return false } }
+    true
+}
+
+pub fn State.board_cards(s: State, g: CardGroup) -> Vec<Card> {
+    let words = fold(s.text("board")).split_whitespace()
+    let me = s.me().id
+    [c.clone() for c in g.cards if (!s.prefs.boardMine || (match c.assignee { .Some(p) => p.id == me, .None => false })) && card_fits(c, words)]
+}
+
+priv fn slot_id(x: Slot) -> u64 { match x { .Ticket { card, .. } => card.id, .Name { .. } => 0 } }
+
+priv fn slot_tall(slots: [Slot], i: u64) -> f32 {
+    let last = i + 1 == slots.len
+    match slots[i] {
+        .Name { .. } => GROUP_HEAD
+        .Ticket { lines, .. } => 2.0 + 8.0 + 20.0 + 5.0 + lines.lines.to_f32() * TITLE_LINE + 9.0 + (if last { 2.0 * CARD_GAP } else { CARD_GAP })
+    }
+}
+
+/// Where the first card on screen that is still there has gone, so that a refresh does not move what someone reads.
+fn held(before: Lane, after: [Slot], tops: Reel) -> f32 {
+    if before.reel.y <= 0.0 { return 0.0 }
+    for i in before.reel.at(0.0)..before.slots.len() {
+        let id = slot_id(before.slots[i])
+        if id == 0 { continue }
+        for k in 0..after.len { if slot_id(after[k]) == id { return tops.top(k) + before.reel.y - before.reel.top(i) } }
+    }
+    before.reel.y
+}
+
+priv fn lay_lanes(mut look: Look, s: State, b: Board, filtered: bool, wide: f32) -> Vec<Lane> needs { Mac } {
+    let out: Vec<Lane> = []
+    let room = wide - 2.0 * CARD_SIDE - 2.0 * INSIDE - 2.0
+    for c in b.columns {
+        let slots: Vec<Slot> = []
+        let n: u64 = 0
+        for g in c.groups {
+            let cards = s.board_cards(g)
+            if cards.is_empty() { continue }
+            n += cards.len()
+            if !g.name.is_empty() { slots.push(.Name { text: g.name.clone() }) }
+            for x in cards { slots.push(.Ticket { card: x.clone(), lines: title_lines(mut look, x.title, room) }) }
+        }
+        out.push(Lane { id: c.id.clone(), name: c.name.clone(), count: "$n${if c.more && !filtered { "+" } else { "" }}", slots: move slots, reel: Reel.new() })
+    }
+    out
+}
+
+priv fn title_lines(mut look: Look, title: str, room: f32) -> Setting needs { Mac } {
+    let font = regular(BODY)
+    set_runs(mut look.widths, [Run { text: look.widths.clamp(title, font, room, 2), font, ink: look.p.text }], room)
+}
+
+priv fn relay_board(mut look: Look, s: State, b: Board, wide: f32, tall: f32) needs { Mac } {
+    let typed = s.text("board").trim()
+    let of = "${b.team} ${b.level} ${s.prefs.boardMine} $typed"
+    let key = "${s.board.rev} ${look.worn} $wide $of"
+    if look.board.key == key { return }
+    let same = look.board.of == of
+    let lanes = lay_lanes(mut look, s, b, s.prefs.boardMine || !typed.is_empty(), wide)
+    let old = std.mem.replace(mut look.board.lanes, [])
+    for lane in mut lanes {
+        lane.reel.fill([slot_tall(lane.slots, i) for i in 0..lane.slots.len()])
+        lane.reel.follow(s.slide(lane.id), tall)
+        let at: f32 = 0.0
+        if same { for was in old { if was.id == lane.id { at = held(was, lane.slots, lane.reel) } } }
+        lane.reel.go(at)
+    }
+    look.board.lanes = move lanes
+    look.board.key = key
+    look.board.of = of
+}
+
+pub fn State.slide(s: State, column: str) -> Wheel { s.slides.lookup_str(column) ?? Wheel {} }
+
+priv fn reveal(mut reel: Reel, i: u64, view: f32) {
+    if reel.top(i) < reel.y { reel.go(reel.top(i)) } else if reel.top(i + 1) > reel.y + view { reel.go(reel.top(i + 1) - view) }
+}
+
+priv fn reveal_ticket(mut look: Look, s: State, room: f32, tall: f32) {
+    let id = match s.ticket { .Some(t) => t.id, .None => 0 }
+    if look.board.shown == id { return }
+    look.board.shown = id
+    if id == 0 { return }
+    for i in 0..look.board.lanes.len() {
+        let .Some(at) = look.board.lanes[i].slots.find_index({ x => slot_id(x) == id }) else { continue }
+        reveal(mut look.board.lanes[i].reel, at, tall)
+        reveal(mut look.board.across, i, room)
+    }
+}
+
+pub fn draw_board(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
+    let p = look.p
+    let wide = v.width()
+    let open = s.ticket is .Some(_)
+    let alone = open && wide < BESIDE
+    let pane = if !open { 0.0 } else if alone { wide } else { std.f32.round(std.num.clamp(wide * 0.44, 430.0, 760.0)) }
+    v.row("board", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if !alone { v.col("lanes", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(p.alt) }) }) { mut v => lanes(mut look, mut v, s, if open { wide - pane - 1.0 } else { wide }) } }
+        if open {
+            if !alone { v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(p.line) }) }) }
+            v.col("ticket", ui.Box { w: .Fixed(pane), h: .Fill, style: v.style(ui.Style { bg: .Some(p.bg), clip_children: true }) }) { mut v => draw_ticket(mut look, mut v, s, pane) }
+        }
+    }
+}
+
+priv fn lanes(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { Mac } {
+    let p = look.p
+    let list = s.prefs.listWidth.to_f32()
+    v.row("head", ui.Box { w: .Fill, h: .Fixed(BOARD_HEAD - 1.0), style: v.style(ui.Style { bg: .Some(p.bg) }) }) { mut v =>
+        v.col("tabs", ui.Box { w: .Fixed(list), h: .Fill }) { mut v => section_tabs(mut look, mut v, s, list) }
+        v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(p.line) }) })
+        v.row("tools", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .End, pad: ui.Insets.xy(EDGE, 0.0) }) { mut v =>
+            v.col("find", ui.Box { w: .Fixed(std.num.clamp(wide - list - 157.0, 60.0, 260.0)), h: .Hug }) { mut v => search(look, mut v, s, "board") }
+            v.col("whose", ui.Box { w: .Fixed(116.0), h: .Hug }) { mut v => segments(look, mut v, "whose", ["All", "Mine"], if s.prefs.boardMine { 1 } else { 0 }, { i => .Change { prefs: Prefs { boardMine: i == 1, ..s.prefs.clone() } } }) }
+        }
+    }
+    rule(look, mut v, "head-line")
+    let .Some(b) = s.board.value else {
+        if s.board.why.is_empty() { bones(look, mut v, "bones", 12) } else { failure(look, mut v, "why", s.board.why) }
+        return
+    }
+    if b.columns.is_empty() { empty(look, mut v, "none", "This team has no board"); return }
+    let each = std.num.max(std.f32.floor(wide / b.columns.len().to_f32()), NARROWEST)
+    let tall = v.height() - BAR - s.banners_tall() - BOARD_HEAD - COLUMN_HEAD
+    relay_board(mut look, s, b, each, tall)
+    look.board.across.fill([each for _ in 0..b.columns.len()])
+    look.board.across.follow(s.slide(""), wide)
+    for lane in mut look.board.lanes { lane.reel.follow(s.slide(lane.id), tall) }
+    reveal_ticket(mut look, s, wide, tall)
+    let mine = std.mem.replace(mut look.board, BoardLook {})
+    let x = mine.across.y
+    v.stack("columns", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        v.col("window", ui.Box { w: .Fixed(wide), h: .Fill, align: .End }) { mut v =>
+            v.row("track", ui.Box { w: .Fixed(wide + x), h: .Fill }) { mut v =>
+                for i in 0..mine.lanes.len() {
+                    let left = mine.across.top(i) - x
+                    v.col_ix(i, ui.Box { w: .Fixed(each), h: .Fill }) { mut v => if left < wide && left + each > 0.0 { draw_lane(mut look, mut v, s, mine.lanes[i], each, i > 0) } }
+                }
+            }
+        }
+        mine.across.draw_across(p.faint, mut v, "across", { by => .Drag { column: "", by } })
+    }
+    look.board = move mine
+    v.on_input { move e => match e.kind { .Wheel { dx, .. } => .Send(.Slide { column: "", by: dx }), _ => .Pass } }
+}
+
+priv fn draw_lane(mut look: Look, mut v: ui.View<Msg>, s: State, lane: Lane, wide: f32, edge: bool) needs { Mac } {
+    let p = look.p
+    let shown = match s.ticket { .Some(t) => t.id, .None => 0 }
+    v.row("lane", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if edge { v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(p.line) }) }) }
+        v.col("in", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.row("name", ui.Box { w: .Fill, h: .Fixed(COLUMN_HEAD), gap: 6.0, align: .Center, pad: ui.Insets.xy(EDGE, 0.0) }) { mut v =>
+                let count = std.num.max(look.widths.of(lane.count, semibold(SMALL)) + 11.0, 18.0)
+                say(mut v, "text", look.widths.cut(lane.name, semibold(SMALL), wide - 2.0 * EDGE - 8.0 - count), semibold(SMALL), p.text)
+                badge(look, mut v, "n", lane.count)
+            }
+            v.stack("cards", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                let room = wide - 2.0 * CARD_SIDE - (if edge { 1.0 } else { 0.0 })
+                lane.reel.draw(p.faint, mut v, "rows", { by => .Drag { column: lane.id.clone(), by } }, { mut v, i => draw_slot(mut look, mut v, lane.slots[i], shown, room) })
+            }
+            v.on_input { move e => match e.kind { .Wheel { dx, dy, .. } => .Send(if std.f32.abs(dx) > std.f32.abs(dy) { .Slide { column: "", by: dx } } else { .Slide { column: lane.id.clone(), by: dy } }), _ => .Pass } }
+        }
+    }
+}
+
+priv fn draw_slot(mut look: Look, mut v: ui.View<Msg>, slot: Slot, shown: u64, wide: f32) needs { Mac } {
+    match slot {
+        .Name { text } => v.row("group", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(EDGE, 0.0) }) { mut v => fit(mut v, "text", text, semibold(SMALL), look.p.muted) }
+        .Ticket { card, lines } => v.col("at", ui.Box { w: .Fill, h: .Fill, pad: inset(CARD_SIDE, 0.0, CARD_SIDE, 0.0) }) { mut v => draw_card(mut look, mut v, card, lines, card.id == shown, wide) }
+    }
+}
+
+priv fn draw_card(mut look: Look, mut v: ui.View<Msg>, c: Card, lines: Setting, on: bool, wide: f32) needs { Mac } {
+    let p = look.p
+    let edge = if on { p.accent } else { p.line }
+    let style = ui.Style { bg: .Some(p.bg), hover_bg: .Some(p.bg), pressed_bg: .Some(p.bg), border: .Some(edge), hover_border: .Some(if on { p.accent } else { p.field_line }), pressed_border: .Some(p.accent), border_w: if on { 2.0 } else { 1.0 }, radius: 6.0 }
+    v.col("card", ui.Box { w: .Fill, h: .Hug, gap: 5.0, pad: inset(INSIDE + 1.0, 9.0, INSIDE + 1.0, 10.0), style: v.style(style) }) { mut v =>
+        v.on_click(.OpenTicket { id: c.id })
+        v.row("head", ui.Box { w: .Fill, h: .Fixed(20.0), gap: 6.0, align: .Center }) { mut v =>
+            type_icon(look, mut v, "type", c.r#type, 14.0)
+            say(mut v, "id", "${c.id}", regular(SMALL), p.muted)
+            v.spacer("mid", .Fill, .Fixed(1.0))
+            if c.assignee is .Some(who) {
+                let room = wide - 2.0 * INSIDE - 2.0 - 16.0 - look.widths.of("${c.id}", regular(SMALL)) - 18.0 - 4.0 * 6.0
+                say(mut v, "name", look.widths.cut(who.name, regular(SMALL), room), regular(SMALL), p.muted)
+                avatar(mut look, mut v, "who", who, 18.0)
+            }
+        }
+        lines.draw(mut v, "title", TITLE_LINE, .Start, 0, lines.lines, { _ => .None })
+    }
+    v.describe(if on { ui.SELECTED } else { 0u8 }, "${c.r#type.name} ${c.id} ${c.title}")
+}

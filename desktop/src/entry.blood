@@ -164,7 +164,7 @@ pub fn places_came(mut s: State, named: str, status: i32, body: [u8]) {
 pub fn use_project(mut s: State, organization: str, tenant: str, project: Project) {
     let same = s.prefs.projectId == project.id
     let prefs = Prefs { organization: organization.clone(), tenant: tenant.clone(), projectId: project.id.clone(), project: project.name.clone(), ..s.prefs.clone() }
-    if !same { prefs.repos = []; prefs.collapsed = [] }
+    if !same { prefs.repos = []; prefs.collapsed = []; prefs.boardTeam = ""; prefs.boardLevel = "" }
     s.prefs = prefs
     if same && !s.base.is_empty() && s.session is .Some(_) { s.enter(); return }
     if !same { s.clean() }

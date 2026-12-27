@@ -99,6 +99,7 @@ pub fn State.load_everything(mut s: State) {
     s.net.ask(.Session, "GET", "/api/session")
     s.net.ask(.Repos, "GET", "/api/repos")
     s.net.ask(.Pipelines, "GET", "/api/pipelines")
+    s.net.ask(.Teams, "GET", "/api/boards")
     s.load_prs(.active)
     if !(s.status is .active) { s.load_prs(s.status) }
     s.load_found()
@@ -106,6 +107,8 @@ pub fn State.load_everything(mut s: State) {
     if !(s.prefs.runsView is .deployments) { s.load_runs(s.prefs.runsView) }
     if s.pr is .Some(p) { s.load_pr(p.id) }
     if s.run is .Some(r) { s.load_run(r.id) }
+    if s.section is .board { s.load_board() }
+    s.load_ticket()
 }
 
 pub fn files_query(pr: PrDetail, c: Compare) -> str {

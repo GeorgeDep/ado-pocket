@@ -744,3 +744,99 @@ test "a double click takes the whole word" {
     assert word_at("let total_1 = a.b", 11) == (4, 11)
     assert word_at("a  b", 2) == (2, 2)
 }
+
+priv const TEAMS: str = "[{\"id\":\"t1\",\"name\":\"Checkout\"},{\"id\":\"t2\",\"name\":\"Payments\"}]"
+priv fn a_card(id: u64, title: str, who: str) -> str { "{\"id\":$id,\"title\":\"$title\",\"type\":{\"name\":\"Bug\",\"icon\":\"bug\",\"color\":\"#cc293d\"},\"assignee\":$who}" }
+priv fn a_board(team: str, cards: str) -> str { "{\"team\":\"$team\",\"level\":\"Stories\",\"levels\":[\"Features\",\"Stories\"],\"columns\":[{\"id\":\"c1\",\"name\":\"New\",\"groups\":[{\"name\":\"\",\"cards\":[$cards]}],\"more\":false}]}" }
+priv fn a_ticket(id: u64) -> str { "{\"id\":$id,\"title\":\"Totals\",\"type\":{\"name\":\"Bug\",\"icon\":\"bug\",\"color\":\"#cc293d\"},\"state\":{\"name\":\"Active\",\"color\":\"#007acc\"},\"column\":null,\"assignee\":null,\"texts\":[],\"comments\":[],\"parent\":null,\"children\":[],\"prs\":[],\"mentions\":{},\"url\":\"https://dev.azure.com/acme/_workitems/edit/$id\"}" }
+
+priv fn with_board() -> State {
+    let s = signed_in()
+    s.session = .Some(Session { signedIn: true, me: .Some(Person { id: "sam", name: "Sam Reid" }), adoUrl: "https://dev.azure.com/acme" })
+    comes(mut s, .Teams, 200, TEAMS)
+    handle(mut s, .Section { to: .board })
+    comes(mut s, .Board { path: "/api/board" }, 200, a_board("t1", "${a_card(11, "Round the totals", ANA)},${a_card(12, "Página de pago", SAM)},${a_card(13, "Nobody's", "null")}"))
+    assert s.section is .board && asked(s, "/api/board")
+    s.net.out = []
+    s
+}
+
+test "someone without access to boards has no board section, and tickets open in the browser" {
+    let s = with_board()
+    comes(mut s, .Teams, 200, "[]")
+    assert s.section is .prs && !s.has_board()
+    handle(mut s, .Section { to: .board })
+    assert s.section is .prs
+    handle(mut s, follow("/_workitems/edit/11"))
+    assert s.ticket is .None && s.browsed == "https://dev.azure.com/acme/_workitems/edit/11"
+}
+
+test "a ticket of this organization opens beside the board, and any other in the browser" {
+    let s = with_board()
+    assert s.ticket_in("https://dev.azure.com/acme/Web%20Shop/_workitems/edit/12?x=1") == 12
+    assert s.ticket_in("https://dev.azure.com/acmeother/_workitems/edit/12") == 0 && s.ticket_in("https://dev.azure.com/acme/Shop/_git/app/pullrequest/12") == 0
+    handle(mut s, .Section { to: .prs })
+    handle(mut s, follow("/_workitems/edit/12"))
+    assert s.section is .board && asked(s, "/api/tickets/12")
+    comes(mut s, .Ticket { path: "/api/tickets/11" }, 200, a_ticket(11))
+    assert s.ticket is .Some(t) && t.id == 12 && t.detail.value is .None
+    comes(mut s, .Ticket { path: "/api/tickets/12" }, 200, a_ticket(12))
+    assert s.ticket is .Some(now) && now.detail.value is .Some(_)
+}
+
+test "another team's board is asked for and remembered, and a late answer does not replace it" {
+    let s = with_board()
+    assert s.board_name() == "Checkout · Stories"
+    handle(mut s, .Change { prefs: Prefs { boardTeam: "t2", ..s.prefs.clone() } })
+    assert asked(s, "/api/board?team=t2") && s.board.value is .None
+    comes(mut s, .Board { path: "/api/board" }, 200, a_board("t1", ""))
+    assert s.board.value is .None
+    comes(mut s, .Board { path: "/api/board?team=t2" }, 200, a_board("t2", ""))
+    assert s.board_name() == "Payments · Stories" && s.prefs.boardTeam == "t2"
+}
+
+test "the board narrows to someone's own tickets and to what was typed" {
+    let s = with_board()
+    let .Some(b) = s.board.value.clone() else { assert false; return }
+    let group = b.columns[0].groups[0].clone()
+    handle(mut s, .Type { name: "board", text: "pagina" })
+    assert [c.id for c in s.board_cards(group)] == [12]
+    handle(mut s, .Type { name: "board", text: "#11 ana" })
+    assert [c.id for c in s.board_cards(group)] == [11]
+    handle(mut s, .Type { name: "board", text: "" })
+    handle(mut s, .Change { prefs: Prefs { boardMine: true, ..s.prefs.clone() } })
+    assert [c.id for c in s.board_cards(group)] == [12]
+}
+
+priv fn a_lane(ids: Vec<u64>) -> Lane {
+    let kind = TicketType { name: "Bug", icon: "bug", color: "" }
+    let lane = Lane { id: "c1", name: "New", count: "", slots: [.Ticket { card: Card { id, title: "", r#type: kind.clone() }, lines: Setting {} } for id in ids], reel: Reel.new() }
+    lane.reel.fill([100.0 for _ in 0..lane.slots.len()])
+    lane.reel.follow(Wheel {}, 100.0)
+    lane
+}
+
+test "a refresh of the board keeps the card someone reads in place" {
+    let before = a_lane([1, 2, 3, 4])
+    before.reel.go(130.0)
+    let more = a_lane([8, 9, 1, 2, 3, 4])
+    assert held(before, more.slots, more.reel) == 330.0
+    let gone = a_lane([1, 3, 4])
+    assert held(before, gone.slots, gone.reel) == 30.0
+    before.reel.go(0.0)
+    assert held(before, more.slots, more.reel) == 0.0
+}
+
+test "an open board is asked for again after a minute, and not while the window is elsewhere" {
+    let s = with_board()
+    s.clock.now += 20_000
+    handle(mut s, .Tick)
+    assert !asked(s, "/api/board")
+    s.clock.now += 40_000
+    handle(mut s, .Window { focused: false })
+    handle(mut s, .Tick)
+    assert !asked(s, "/api/board")
+    handle(mut s, .Window { focused: true })
+    handle(mut s, .Tick)
+    assert asked(s, "/api/board")
+}
