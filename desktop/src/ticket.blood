@@ -1,0 +1,122 @@
+namespace pocket
+
+pub fn color_of(hex: str, other: ui.Color) -> ui.Color {
+    if hex.len() != 7 { return other }
+    let all: Vec<u8> = []
+    for i in 0..3 { all.push(nibble(hex.byte(i * 2 + 1)) << 4u8 | nibble(hex.byte(i * 2 + 2))) }
+    ui.Color.srgb(all[0], all[1], all[2], 1.0)
+}
+
+priv fn icon_of(icon: str) -> str {
+    match icon.clone() { "book" | "bug" | "milestone" | "trophy" | "comment" | "flame" | "alert" | "star" | "gear" => icon.clone(), "task" => "tasklist", "flask" => "beaker", _ => "issue-opened" }
+}
+
+pub fn type_icon(look: Look, mut v: ui.View<Msg>, key: str, t: TicketType, size: f32) { symbol(mut v, key, icon_of(t.icon), size, ui.Color.mix_srgb(color_of(t.color, look.p.muted), look.p.text, 0.18)) }
+
+priv fn state_mark(look: Look, mut v: ui.View<Msg>, key: str, state: TicketState, font: ui.Font, ink: ui.Color) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(20.0), gap: 6.0, align: .Center }) { mut v =>
+        v.rect("dot", ui.Box { w: .Fixed(9.0), h: .Fixed(9.0), style: v.style(ui.Style { bg: .Some(color_of(state.color, look.p.muted)), radius: 4.5 }) })
+        say(mut v, "name", state.name, font, ink)
+    }
+}
+
+pub fn draw_ticket(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { Mac } {
+    let .Some(t) = s.ticket else { return }
+    v.row("head", ui.Box { w: .Fill, h: .Fixed(BOARD_HEAD - 1.0), gap: 6.0, align: .Center, pad: inset(INSET, 0.0, INSET - 6.0, 0.0) }) { mut v =>
+        if t.detail.value is .Some(d) {
+            type_icon(look, mut v, "type", d.r#type, 14.0)
+            say(mut v, "name", "${d.r#type.name} ${d.id}", regular(BODY), look.p.muted)
+        }
+        v.spacer("mid", .Fill, .Fixed(1.0))
+        v.row("tools", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
+            if t.detail.value is .Some(_) { menu_button(look, mut v, "more", "kebab-horizontal", "Ticket", .Ticket) }
+            icon_button(look, mut v, "close", "x", "Close", .CloseTicket)
+        }
+    }
+    rule(look, mut v, "head-line")
+    match t.detail.value {
+        .Some(d) => ticket_page(mut look, mut v, s, d, std.num.min(wide - 2.0 * INSET, PAGE_WIDE))
+        .None => if t.detail.why.is_empty() { bones(look, mut v, "bones", 14) } else { failure(look, mut v, "why", t.detail.why) }
+    }
+}
+
+priv fn ticket_page(mut look: Look, mut v: ui.View<Msg>, s: State, d: Ticket, wide: f32) needs { Mac } {
+    let p = look.p
+    v.scroll("ticket${d.id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("page", ui.Box { w: .Fill, h: .Hug, pad: inset(INSET, 20.0, INSET, 48.0) }) { mut v =>
+            v.text_box("title", d.title, .Fixed(wide), .Hug, v.style(ui.Style { font: semibold(TITLE), color: .Some(p.text) }))
+            v.spacer("title-gap", .Fill, .Fixed(8.0))
+            byline(mut look, mut v, d, wide)
+            for i in 0..d.texts.len() {
+                let x = d.texts[i]
+                v.spacer("text-gap$i", .Fill, .Fixed(16.0))
+                if x.name != "Description" { say(mut v, "text-name$i", x.name, semibold(HEADING), p.text); v.spacer("name-gap$i", .Fill, .Fixed(8.0)) }
+                let _ = draw_text(mut look, mut v, "text$i", with_names(x.content, d.mentions, true), wide)
+            }
+            v.spacer("under", .Fill, .Fixed(6.0))
+            if d.parent is .Some(up) { section_head(look, mut v, "Parent", wide, .None); ticket_row(look, mut v, "parent", up, wide) }
+            if !d.children.is_empty() { section_head(look, mut v, "Children", wide, .None); for c in d.children { ticket_row(look, mut v, "child${c.id}", c, wide) } }
+            if !d.prs.is_empty() { section_head(look, mut v, "Pull requests", wide, .None); for x in d.prs { ticket_pr(look, mut v, x, wide) } }
+            if !d.comments.is_empty() { v.spacer("comments-gap", .Fill, .Fixed(20.0)) }
+            v.col("comments", ui.Box { w: .Fixed(wide), h: .Hug, gap: 12.0 }) { mut v => for c in d.comments { ticket_comment(mut look, mut v, s, d, c, wide) } }
+        }
+    }
+}
+
+priv fn byline(mut look: Look, mut v: ui.View<Msg>, d: Ticket, wide: f32) needs { Mac } {
+    let p = look.p
+    let who = match d.assignee { .Some(x) => x.name.clone(), .None => "Unassigned" }
+    let state = 15.0 + look.widths.of(d.state.name, medium(BODY))
+    let person = look.widths.of(who, regular(BODY)) + (if d.assignee is .None { 0.0 } else { 24.0 })
+    let place: Option<str> = match d.column { .Some(c) => .Some(look.widths.cut(c, regular(BODY), wide - 21.0)), .None => .None }
+    let column = match place { .Some(c) => look.widths.of(c, regular(BODY)) + 21.0 + 12.0, .None => 0.0 }
+    let below = state + column + 12.0 + person > wide
+    v.row("byline", ui.Box { w: .Fill, h: .Fixed(24.0), gap: 12.0, align: .Center }) { mut v =>
+        state_mark(look, mut v, "state", d.state, medium(BODY), p.text)
+        if place is .Some(c) { v.row("column", ui.Box { w: .Hug, h: .Fill, gap: 6.0, align: .Center }) { mut v => symbol(mut v, "icon", "project", 13.0, p.muted); say(mut v, "name", c, regular(BODY), p.muted) } }
+        if !below { assigned(mut look, mut v, d, who) }
+    }
+    if below { assigned(mut look, mut v, d, who) }
+}
+
+priv fn assigned(mut look: Look, mut v: ui.View<Msg>, d: Ticket, who: str) needs { Mac } {
+    v.row("who", ui.Box { w: .Hug, h: .Fixed(24.0), gap: 6.0, align: .Center }) { mut v =>
+        if d.assignee is .Some(x) { avatar(mut look, mut v, "avatar", x, 18.0) }
+        say(mut v, "name", who, regular(BODY), look.p.muted)
+    }
+}
+
+priv fn ticket_row(look: Look, mut v: ui.View<Msg>, key: str, t: TicketRef, wide: f32) {
+    let p = look.p
+    v.row(key, ui.Box { w: .Fixed(wide), h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+        type_icon(look, mut v, "type", t.r#type, 14.0)
+        v.row("name", ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center }) { mut v =>
+            v.on_click(.OpenTicket { id: t.id })
+            fit(mut v, "text", t.title, regular(BODY), p.link)
+        }
+        state_mark(look, mut v, "state", t.state, regular(BODY), p.muted)
+    }
+}
+
+priv fn ticket_pr(look: Look, mut v: ui.View<Msg>, x: TicketPr, wide: f32) {
+    v.row("pr${x.id}", ui.Box { w: .Fixed(wide), h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+        pr_icon(mut v, "icon", x.status, x.isDraft, 14.0, look.inks())
+        v.row("name", ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center }) { mut v =>
+            v.on_click(match x.url { .Some(url) => .Do { order: .Browse { url: url.clone() } }, .None => .OpenPr { id: x.id } })
+            fit(mut v, "text", "!${x.id} ${x.title}", regular(BODY), look.p.link)
+        }
+    }
+}
+
+priv fn ticket_comment(mut look: Look, mut v: ui.View<Msg>, s: State, d: Ticket, c: TicketComment, wide: f32) needs { Mac } {
+    v.row("comment${c.id}", ui.Box { w: .Fixed(wide), h: .Hug, gap: 10.0, pad: ui.Insets.xy(13.0, 11.0), style: v.style(card_style(look)) }) { mut v =>
+        avatar(mut look, mut v, "who", c.author, 24.0)
+        v.col("main", ui.Box { w: .Fixed(wide - 60.0), h: .Hug, gap: 2.0 }) { mut v =>
+            v.row("head", ui.Box { w: .Fill, h: .Fixed(24.0), gap: 7.0, align: .Center }) { mut v =>
+                say(mut v, "name", c.author.name, semibold(BODY), look.p.text)
+                say(mut v, "age", s.clock.age(c.createdAt), regular(SMALL), look.p.muted)
+            }
+            let _ = draw_text(mut look, mut v, "text", with_names(c.content, d.mentions, true), wide - 60.0)
+        }
+    }
+}

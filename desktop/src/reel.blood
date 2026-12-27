@@ -49,7 +49,7 @@ pub fn Reel.at(r: Reel, y: f32) -> u64 {
     lo
 }
 
-pub fn Reel.draw(r: Reel, ink: ui.Color, mut v: ui.View<Msg>, key: str, row: |mut ui.View<Msg>, u64| -> ()) {
+pub fn Reel.draw(r: Reel, ink: ui.Color, mut v: ui.View<Msg>, key: str, drag: |Option<f32>| -> Msg, row: |mut ui.View<Msg>, u64| -> ()) {
     if r.len() == 0 { return }
     let first = r.at(-60.0)
     let end = std.num.min(r.at(r.view + 60.0) + 1, r.len())
@@ -62,6 +62,18 @@ pub fn Reel.draw(r: Reel, ink: ui.Color, mut v: ui.View<Msg>, key: str, row: |mu
     let over = r.tall() - r.view
     v.row("$key-bar", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: inset(0.0, 2.0 + run * r.y / over, 2.0, 0.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
         v.row("thumb", ui.Box { w: .Fixed(9.0), h: .Fixed(thumb), justify: .End }) { mut v => v.rect("bar", ui.Box { w: .Fixed(6.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ink.with_alpha(0.45)), hover_bg: .Some(ink.with_alpha(0.8)), inherit_hover: true, radius: 3.0 }) }) }
-        v.on_drag { e => match e.kind { .Start => .Some(.Scrub { by: 0.0 }), .Move => .Some(.Scrub { by: e.dy }), .End | .Cancel => .Some(.Wheel { dx: 0.0, dy: 0.0 }) } }
+        v.on_drag { e => match e.kind { .Start => .Some(drag(.Some(0.0))), .Move => .Some(drag(.Some(e.dy))), .End | .Cancel => .Some(drag(.None)) } }
     }
 }
+
+pub fn Reel.draw_across(r: Reel, ink: ui.Color, mut v: ui.View<Msg>, key: str, drag: |Option<f32>| -> Msg) {
+    if r.tall() <= r.view { return }
+    let thumb = r.thumb()
+    let left = 2.0 + (r.view - thumb - 4.0) * r.y / (r.tall() - r.view)
+    v.col(key, ui.Box { w: .Fill, h: .Fill, justify: .End, pad: inset(left, 0.0, 0.0, 2.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        v.col("thumb", ui.Box { w: .Fixed(thumb), h: .Fixed(9.0), justify: .End }) { mut v => v.rect("bar", ui.Box { w: .Fill, h: .Fixed(6.0), style: v.style(ui.Style { bg: .Some(ink.with_alpha(0.45)), hover_bg: .Some(ink.with_alpha(0.8)), inherit_hover: true, radius: 3.0 }) }) }
+        v.on_drag { e => match e.kind { .Start => .Some(drag(.Some(0.0))), .Move => .Some(drag(.Some(e.dx))), .End | .Cancel => .Some(drag(.None)) } }
+    }
+}
+
+pub fn scrub(by: Option<f32>) -> Msg { match by { .Some(y) => .Scrub { by: y }, .None => .Wheel { dx: 0.0, dy: 0.0 } } }

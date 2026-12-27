@@ -29,7 +29,8 @@ pub fn draw_files(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) need
     }
     if p.searching { draw_search(mut look, mut v, s, p, d, wide); return }
     let files: u64 = match p.files.value { .Some(set) => set.files.len(), .None => 0 }
-    tabs(look, mut v, "side-tabs", ("Changes", files, .Side { to: .changes }), ("Commits", d.commits.len(), .Side { to: .commits }), p.tab is .commits)
+    tabs(mut look, mut v, "side-tabs", [("Changes", files, .Side { to: .changes }), ("Commits", d.commits.len(), .Side { to: .commits })], if p.tab is .commits { 1 } else { 0 }, wide)
+    rule(look, mut v, "side-tabs-line")
     conversation_row(look, mut v, p, d)
     if p.tab is .commits { v.scroll("commits${p.id}", ui.Box { w: .Fill, h: .Fill }) { mut v => for c in d.commits { commit_row(mut look, mut v, s, p, c, wide) } } } else { file_rows(mut look, mut v, s, p, d, wide) }
     footer(mut look, mut v, s, p, d, wide)
@@ -289,7 +290,7 @@ priv fn details(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrD
     v.col("Work items-rows", ui.Box { w: .Fixed(wide), h: .Hug }) { mut v => for w in d.workItems {
         v.row("item${w.id}", row) { mut v =>
             v.row("name", ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center }) { mut v =>
-                v.on_click(.Do { order: .Browse { url: w.url.clone() } })
+                v.on_click(.Follow { url: w.url.clone() })
                 fit(mut v, "text", "#${w.id} ${w.title}", regular(BODY), q.link)
             }
             if d.canEdit { icon_button(look, mut v, "drop", "x", "Unlink ${w.id}", .Call { call: Call { method: "DELETE", path: "/api/prs/${d.id}/work-items/${w.id}" } }, 24.0) }

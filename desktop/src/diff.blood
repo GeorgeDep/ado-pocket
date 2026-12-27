@@ -264,7 +264,7 @@ pub fn draw_diff(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: Pr
     if s.swipe is .Some(w) { if w.on == look.diff.key { if look.diff.line_in(w.row, w.half) is .Some(l) { look.marked = mark_of(mut look, w, l, across, if w.half == 1 { second } else { 0.0 }, look.diff.reel.top(w.row) - look.diff.reel.y, look.diff.x, tall) } } }
     let mine = std.mem.replace(mut look.diff, DiffLook.new())
     v.stack("diff", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-        mine.reel.draw(q.faint, mut v, "rows", { mut v, i => draw_row(mut look, mut v, s, p, d, f, mine, i, across) })
+        mine.reel.draw(q.faint, mut v, "rows", { by => scrub(by) }, { mut v, i => draw_row(mut look, mut v, s, p, d, f, mine, i, across) })
         offer_search(look, mut v)
     }
     let marked = look.marked.clone()

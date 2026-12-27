@@ -7,9 +7,9 @@ priv fn two_lines(mut look: Look, mut v: ui.View<Msg>, title: str, font: ui.Font
     v.text_box("title", look.widths.clamp(title, font, room, 2), .Fixed(room), .Hug, v.style(ui.Style { font, color: .Some(ink) }))
 }
 
-priv fn tab(look: Look, mut v: ui.View<Msg>, key: str, text: str, n: u64, on: bool, move msg: Msg) {
+priv fn tab(look: Look, mut v: ui.View<Msg>, key: str, text: str, n: u64, on: bool, w: f32, move msg: Msg) {
     let p = look.p
-    v.stack(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press) }) }) { mut v =>
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fill, style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press) }) }) { mut v =>
         v.on_click(move msg)
         v.row("in", ui.Box { w: .Fill, h: .Fill, gap: 7.0, align: .Center, justify: .Center }) { mut v =>
             say(mut v, "text", text, if on { semibold(BODY) } else { regular(BODY) }, p.text)
@@ -20,12 +20,18 @@ priv fn tab(look: Look, mut v: ui.View<Msg>, key: str, text: str, n: u64, on: bo
     v.describe(if on { ui.SELECTED } else { 0u8 }, text)
 }
 
-pub fn tabs(look: Look, mut v: ui.View<Msg>, key: str, a: (str, u64, Msg), b: (str, u64, Msg), second: bool) {
-    v.row(key, ui.Box { w: .Fill, h: .Fixed(34.0) }) { mut v =>
-        tab(look, mut v, "a", a.0, a.1, !second, a.2.clone())
-        tab(look, mut v, "b", b.0, b.1, second, b.2.clone())
-    }
-    rule(look, mut v, "$key-line")
+pub fn tabs(mut look: Look, mut v: ui.View<Msg>, key: str, all: [(str, u64, Msg)], on: u64, wide: f32) needs { Mac } {
+    let needs: Vec<f32> = [look.widths.of(t.0, semibold(BODY)) + (if t.1 > 0 { 7.0 + std.num.max(look.widths.of("${t.1}", semibold(SMALL)) + 11.0, 18.0) } else { 0.0 }) for t in all]
+    let n = all.len.to_f32()
+    let even = needs.fold(0.0f32, { most, w => std.num.max(most, w) }) + 12.0 <= wide / n
+    let spare = (wide - needs.fold(0.0f32, { sum, w => sum + w })) / n
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(34.0) }) { mut v => for i in 0..all.len { tab(look, mut v, all[i].0, all[i].0, all[i].1, i == on, if even { wide / n } else { needs[i] + spare }, all[i].2.clone()) } }
+}
+
+pub fn section_tabs(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { Mac } {
+    let all: Vec<(str, u64, Msg)> = [("Pull requests", s.waiting_review(), .Section { to: .prs }), ("Pipelines", s.waiting_runs(), .Section { to: .pipelines })]
+    if s.has_board() { all.push(("Board", 0, .Section { to: .board })) }
+    tabs(mut look, mut v, "sections", all, match s.section { .prs => 0, .pipelines => 1, .board => 2 }, wide)
 }
 
 pub fn State.waiting_review(s: State) -> u64 {
@@ -42,7 +48,8 @@ pub fn State.waiting_runs(s: State) -> u64 {
 
 pub fn draw_list(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { Mac } {
     let runs = s.section is .pipelines
-    tabs(look, mut v, "sections", ("Pull requests", s.waiting_review(), .Section { to: .prs }), ("Pipelines", s.waiting_runs(), .Section { to: .pipelines }), runs)
+    section_tabs(mut look, mut v, s, wide)
+    rule(look, mut v, "sections-line")
     v.col("head", ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.xy(EDGE, 10.0) }) { mut v =>
         if runs {
             let at: u64 = match s.prefs.runsView { .deployments => 0, .all => 1, .environments => 2 }
@@ -400,6 +407,7 @@ priv fn waiting_rows(look: Look, mut v: ui.View<Msg>, s: State, deployment: str,
 }
 
 pub fn State.something_new(s: State) -> Option<Sheet> {
+    if s.section is .board { return .None }
     if s.section is .prs { return .Some(.NewPr { repo: s.usual_repo(), draft: false }) }
     let all = s.runnable()
     if all.is_empty() { return .None }

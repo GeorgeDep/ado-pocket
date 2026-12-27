@@ -41,6 +41,7 @@ pub struct Look {
     pub marked: Option<Marked> = .None
     /// The pages of the file being read that are on screen and still missing.
     pub pages: Vec<u64> = []
+    pub board: BoardLook = BoardLook {}
     pub spots: Map<str, ui.Id> = std.Map.new<str, ui.Id>()
     pub bar: BarRoom = BarRoom {}
 }

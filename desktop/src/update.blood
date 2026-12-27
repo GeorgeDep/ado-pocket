@@ -81,7 +81,11 @@ pub fn handle(mut s: State, move m: Msg) {
         .Disconnect { id } => s.net.ask(.Phone, "DELETE", "/api/desktop/phone/devices/${encode(id)}")
         .Refresh => if s.phase is .In { s.net.ask(.Silent, "POST", "/api/refresh", .Json { text: "{}" }); s.load_everything(); retry_code(mut s) }
 
-        .Section { to } => { s.section = to; s.filtering = false; s.finding = false; s.swipe = .None }
+        .Section { to } => { if to is .board { show_board(mut s) } else { s.section = to }; s.filtering = false; s.finding = false; s.swipe = .None }
+        .OpenTicket { id } => open_ticket(mut s, id)
+        .CloseTicket => s.ticket = .None
+        .Slide { column, by } => { let at = s.slide(column); s.slides.insert(column.clone(), Wheel { y: at.y + by }) }
+        .Drag { column, by } => { let at = s.slide(column); s.slides.insert(column.clone(), Wheel { y: at.y, drag: by }) }
         .Status { to } => { s.status = to; s.load_prs(to) }
         .More => more(mut s)
         .OpenPr { id } => open_pr(mut s, id)
@@ -153,6 +157,7 @@ pub fn handle(mut s: State, move m: Msg) {
             if before.repos != s.prefs.repos { s.search_anew() }
             if before.runsView != s.prefs.runsView || before.repos != s.prefs.repos { s.load_runs(s.prefs.runsView) }
             if before.ignoreSpace != s.prefs.ignoreSpace { load_shown(mut s) }
+            if before.boardTeam != s.prefs.boardTeam || before.boardLevel != s.prefs.boardLevel { s.board = unloaded<Board>(); s.load_board(); s.load_ticket() }
         }
         .Repo { id } => {
             if s.prefs.repos.find_index({ r => r == id }) is .Some(at) { let _ = s.prefs.repos.try_remove(at) } else { s.prefs.repos.push(id.clone()) }
@@ -241,7 +246,7 @@ pub fn State.leave(mut s: State, why: str) {
     s.token = ""
     s.why = why.clone()
     if s.prefs.account is .server { s.door = .Server; s.texts.insert("server", s.prefs.server.clone()); return }
-    s.prefs = Prefs { account: .none, organization: "", tenant: "", projectId: "", project: "", phone: "", repos: [], collapsed: [], ..s.prefs.clone() }
+    s.prefs = Prefs { account: .none, organization: "", tenant: "", projectId: "", project: "", phone: "", repos: [], collapsed: [], boardTeam: "", boardLevel: "", ..s.prefs.clone() }
     s.secret = ""
     s.start_engine()
 }
@@ -288,6 +293,7 @@ priv fn State.tick(mut s: State) {
     if s.feed_missed { s.feed_missed = false; s.net.ask(.Feed, "GET", FEED) }
     if !(s.phase is .In) { return }
     if s.watches_run() { if s.run is .Some(r) { s.load_run(r.id) }; s.load_log() }
+    s.watch_board()
 }
 
 pub fn State.watches_run(s: State) -> bool {
@@ -411,9 +417,11 @@ pub fn open_path(mut s: State, path: str) {
     s.sheets = []
     s.menu = .None
     if parts[0] == "pipelines" { s.section = .pipelines; return }
+    if parts[0] == "board" { show_board(mut s); return }
     if parts.len() < 2 { return }
     let id = std.text.parse_u64(parts[1]) ?? 0
     if id == 0 { return }
+    if parts[0] == "items" { open_ticket(mut s, id); return }
     if parts[0] == "runs" {
         open_run(mut s, id)
         if parts.len() > 4 && parts[2] == "test" { handle(mut s, .OpenTest { of: TestId { run: std.text.parse_u64(parts[3]) ?? 0, id: std.text.parse_u64(parts[4]) ?? 0 } }) }
@@ -442,7 +450,7 @@ pub fn decode_path(text: str) -> str {
     }
     std.text.from_utf8_lossy(out)
 }
-priv fn nibble(c: u8) -> u8 { if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10u8 } else if c >= 'A' && c <= 'F' { c - 'A' + 10u8 } else { 0u8 } }
+pub fn nibble(c: u8) -> u8 { if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10u8 } else if c >= 'A' && c <= 'F' { c - 'A' + 10u8 } else { 0u8 } }
 
 pub fn follow_focus(mut s: State) {
     let .Some(p) = s.pr else { return }
@@ -511,7 +519,7 @@ priv fn copy_log(mut s: State) {
 priv fn escape(mut s: State) {
     if s.menu is .Some(_) { s.menu = .None; return }
     if !s.sheets.is_empty() { let _ = s.sheets.try_pop(); return }
-    if s.filtering { let name = if s.section is .prs { "prs" } else { "runs" }; s.texts.insert(name, ""); s.search_anew(); return }
+    if s.filtering { let name = match s.section { .prs => "prs", .pipelines => "runs", .board => "board" }; s.texts.insert(name, ""); s.search_anew(); return }
     if s.finding { stop_search(mut s); return }
     if s.swipe is .Some(_) { s.swipe = .None; return }
     if s.reading() { stop_reading(mut s); return }
