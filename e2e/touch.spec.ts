@@ -363,6 +363,95 @@ test('a card goes back when Azure DevOps refuses the move, with its reason', asy
   await expect.poll(() => idsIn(page, 'Review')).toContain(4317);
 });
 
+async function narrow(page: Page, sprint: string) {
+  await onBoard(page).getByRole('button', { name: 'Choose a sprint' }).tap();
+  await page.getByRole('menuitemradio', { name: new RegExp(`(^|· )${sprint}$`) }).tap();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(onBoard(page).getByRole('button', { name: 'Choose a sprint' })).toHaveText(sprint);
+}
+
+test('a ticket of an old sprint moves while the board is narrowed to it', async ({ app }) => {
+  const page = await app.open('/board');
+  await narrow(page, 'Sprint 1');
+  await expect(chosen(page)).toHaveText(/Closed/);
+  const touch = await finger(page);
+  await touch.down(await middle(cardOf(page, 3000)));
+  await expect(page.locator('.card-air')).toBeVisible();
+  await touch.move({ x: 8 });
+  await expect(chosen(page)).toHaveText(/Testing/);
+  const { width = 0 } = page.viewportSize() ?? {};
+  await touch.move({ x: width / 2 });
+  await touch.up();
+  await expect(page.getByText('Moved to Testing')).toBeVisible();
+  await expect.poll(() => idsIn(page, 'Testing')).toEqual([3000]);
+  await page.reload();
+  await expect.poll(() => idsIn(page, 'Testing')).toEqual([3000]);
+  await expect(onBoard(page).getByRole('button', { name: 'Choose a sprint' })).toHaveText('Sprint 1');
+});
+
+test('a card that moves within a sprint keeps it, and lands beside the cards that are shown', async ({
+  app,
+}) => {
+  const page = await app.open('/board');
+  await narrow(page, 'Sprint 24');
+  const names = onBoard(page).locator('.board-names').getByRole('tab');
+  await expect(names.nth(0)).toHaveText('New2');
+  await expect(names.nth(1)).toHaveText('Ready2');
+  const touch = await finger(page);
+  await touch.down(await middle(cardOf(page, 4331)));
+  await expect(page.locator('.card-air')).toBeVisible();
+  const { width = 0 } = page.viewportSize() ?? {};
+  await touch.move({ x: width - 8 });
+  await expect(chosen(page)).toHaveText(/Ready/);
+  await touch.move({ x: width / 2 });
+  await expect(cardOf(page, 4326)).toBeInViewport({ ratio: 1 });
+  await touch.move({ y: (await middle(cardOf(page, 4325))).y + 30 });
+  await touch.up();
+  await expect(page.getByText('Moved to Ready')).toBeVisible();
+  const landed = async () => {
+    await expect(names.nth(0)).toHaveText('New1');
+    await expect(names.nth(1)).toHaveText('Ready3');
+    await expect.poll(() => idsIn(page, 'Ready')).toEqual([4325, 4331, 4326]);
+  };
+  await landed();
+  expect(await patches(app)).toBe(1);
+  await page.reload();
+  await landed();
+  await onBoard(page).getByRole('button', { name: 'Choose a sprint' }).tap();
+  await page.getByRole('menuitemradio', { name: 'All sprints' }).tap();
+  await expect(names.nth(0)).toHaveText('New7');
+  await expect(names.nth(1)).toHaveText('Ready4');
+  expect(await idsIn(page, 'Ready')).toEqual([4325, 4331, 4326, 4327]);
+});
+
+test('a card over the sprint button is over no column, not over a name behind the button', async ({
+  app,
+}) => {
+  const page = await app.open('/board');
+  await narrow(page, 'Sprint 24');
+  await onBoard(page)
+    .getByRole('tab', { name: /Testing/ })
+    .tap();
+  await expect(chosen(page)).toHaveText(/Testing/);
+  await page.waitForTimeout(600);
+  const touch = await finger(page);
+  await touch.down(await middle(cardOf(page, 4315)));
+  await expect(page.locator('.card-air')).toBeVisible();
+  await touch.move(await middle(onBoard(page).getByRole('button', { name: 'Choose a sprint' })));
+  await expect(page.locator('.board-names [data-named]')).toHaveCount(0);
+  await expect
+    .poll(() =>
+      onBoard(page)
+        .locator('.board-names')
+        .evaluate((el) => el.scrollLeft),
+    )
+    .toBe(0);
+  await touch.up();
+  await expect(page.locator('.card-air')).toHaveCount(0);
+  expect(await idsIn(page, 'Testing')).toEqual([4315]);
+  expect(await patches(app)).toBe(0);
+});
+
 for (const access of ['reader', 'denied'] as const) {
   test(`nothing lifts on a board that is ${access === 'reader' ? 'open with a token to read' : 'in areas that are closed'}`, async ({
     app,
