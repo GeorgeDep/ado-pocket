@@ -21,6 +21,7 @@ export type RawBoard = {
   name: string;
   columns: RawColumn[];
   rows?: { id: string; name: string | null }[];
+  canEdit?: boolean;
   fields: Record<'columnField' | 'rowField' | 'doneField', { referenceName: string }>;
 };
 type RawLevel = { id: string; name: string };
@@ -46,6 +47,7 @@ export type RawSprint = {
 };
 export type RawWorkItem = {
   id: number;
+  rev: number;
   fields: Record<string, unknown>;
   relations?: { rel: string; url: string }[];
   multilineFieldsFormat?: Record<string, string>;
@@ -117,6 +119,34 @@ export async function items(ids: number[], fields: string[]): Promise<RawWorkIte
 
 export const item = (id: number) =>
   ado<RawWorkItem>(`_apis/wit/workitems/${id}`, { query: { $expand: 'all' }, version: '7.2-preview.3' });
+
+type FieldChange = { field: string; value: unknown };
+
+const patchItem = (id: number, rev: number, changes: FieldChange[], validateOnly?: true) =>
+  ado<RawWorkItem>(`${project}/_apis/wit/workitems/${id}`, {
+    method: 'PATCH',
+    query: { validateOnly },
+    contentType: 'application/json-patch+json',
+    body: [
+      { op: 'test', path: '/rev', value: rev },
+      ...changes.map(({ field, value }) => ({ op: 'add', path: `/fields/${field}`, value })),
+    ],
+    refusable: true,
+  });
+
+export const changeItem = (id: number, rev: number, changes: FieldChange[]) => patchItem(id, rev, changes);
+
+/** An access token can be too narrow to write tickets, which Azure DevOps only says when asked to. */
+export const mayChange = ({ id, rev }: RawWorkItem) =>
+  patchItem(id, rev, [], true).then(
+    () => true,
+    (e) => !(e instanceof AdoError && e.status === 403),
+  );
+
+export const reorder = (
+  team: string,
+  body: { ids: number[]; parentId: number; previousId: number; nextId: number },
+) => ado(`${work(team)}/workitemsorder`, { method: 'PATCH', body, refusable: true });
 
 export async function comments(id: number, owner: string): Promise<RawItemComment[]> {
   const all: RawItemComment[] = [];

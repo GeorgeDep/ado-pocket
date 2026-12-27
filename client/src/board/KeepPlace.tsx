@@ -1,14 +1,15 @@
 import { Component, createRef, type ReactNode } from 'react';
 
-type Props = { filter: string; className: string; children: ReactNode };
+type Props = { filter: string; loose: boolean; className: string; children: ReactNode };
 type Place = { id: string; top: number } | null;
 
-/** Holds the card at the top of a column still when tickets above it come or go. */
+/** Holds the card at the top of a column still when tickets above it come or go, unless it is `loose`. */
 export class KeepPlace extends Component<Props> {
   private root = createRef<HTMLDivElement>();
 
   override getSnapshotBeforeUpdate(before: Props): Place {
     const scroller = this.root.current?.closest('.scroll');
+    if (before.loose || this.props.loose) return null;
     if (!scroller || before.filter !== this.props.filter || scroller.scrollTop <= 0) return null;
     const edge = scroller.getBoundingClientRect().top;
     for (const card of this.root.current?.querySelectorAll<HTMLElement>('[data-ticket]') ?? []) {

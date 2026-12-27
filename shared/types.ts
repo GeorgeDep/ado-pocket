@@ -279,9 +279,26 @@ export type TicketIcon =
   | 'ticket';
 export type TicketType = { name: string; icon: TicketIcon; color: string };
 export type Team = { id: string; name: string };
-export type Card = { id: number; title: string; type: TicketType; assignee: Person | null };
-export type CardGroup = { name: string; cards: Card[] };
-export type BoardColumn = { id: string; name: string; groups: CardGroup[]; more: boolean };
+export type Card = {
+  id: number;
+  rev: number;
+  title: string;
+  type: TicketType;
+  assignee: Person | null;
+  order: number | null;
+};
+export type Lane = { id: string; name: string };
+export type CardGroup = { name: string; lane: string; done: boolean; cards: Card[] };
+export type BoardColumn = {
+  id: string;
+  name: string;
+  split: boolean;
+  /** The last column shows what changed latest first, so a card has no place of its own in it. */
+  latestFirst: boolean;
+  types: string[];
+  groups: CardGroup[];
+  more: boolean;
+};
 /** The sprint that ended last stays the current one until the next begins. */
 export type Sprint = { id: string; name: string; when: 'current' | 'future' | 'past' };
 export type Board = {
@@ -289,8 +306,23 @@ export type Board = {
   level: string;
   levels: string[];
   sprints: Sprint[];
+  lanes: Lane[];
+  canMove: boolean;
   columns: BoardColumn[];
 };
+/** `after` and `before` are the tickets to land between; without either, a ticket keeps its rank. */
+export type TicketMove = {
+  team: string;
+  level: string;
+  column: string;
+  lane: string;
+  done: boolean;
+  after: number | null;
+  before: number | null;
+  rev: number;
+};
+/** `unordered` says why the ticket did move, but not to its place between the others. */
+export type MovedTicket = { rev: number; unordered: string | null };
 
 export type TicketRef = {
   id: number;

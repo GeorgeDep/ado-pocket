@@ -1,7 +1,7 @@
 import { ChevronDownIcon, GearIcon, IterationsIcon, ProjectIcon } from '@primer/octicons-react';
-import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { matches } from '../../../shared/search';
-import type { Board, BoardColumn, Card, Person, Sprint, Team } from '../../../shared/types';
+import type { Board, BoardColumn, Card, CardGroup, Person, Sprint, Team } from '../../../shared/types';
 import { useBoard, useTeams } from '../api';
 import { refreshLists, Search } from '../ListFrame';
 import { setPrefs, usePrefs } from '../prefs';
@@ -12,14 +12,17 @@ import { Link } from '../ui/Link';
 import { Menu, type MenuItem } from '../ui/Menu';
 import { PullRefresh } from '../ui/PullRefresh';
 import { TypeIcon } from './bits';
+import { type Carried, useCarry } from './carry';
 import { KeepPlace } from './KeepPlace';
+import { moveTicket, undoMove, useMoved } from './moves';
+import { accepts, indexIn, inGroup, withEveryGroup } from './places';
 
 const PLACE = 'board-column';
 const STILL_MS = 120;
 
 const cardsOf = (column: BoardColumn) => column.groups.flatMap((g) => g.cards);
 
-function useChosenBoard(enabled: boolean) {
+export function useChosenBoard(enabled: boolean) {
   const { boardTeam, boardLevel, boardSprints } = usePrefs();
   const teams = useTeams().data ?? [];
   const wanted = teams.find((t) => t.id === boardTeam) ?? teams[0];
@@ -111,7 +114,7 @@ export function BoardPane({ me, hidden, selected, tabs, onSettings }: Props) {
   const { boardMine } = usePrefs();
   const { query, team, choice, sprint } = useChosenBoard(!hidden);
   const [text, setText] = useState('');
-  const board = query.data;
+  const board = useMoved(query.data);
   const filter = `${boardMine} ${text.trim()}`;
   const columns = useMemo(
     () =>
@@ -135,6 +138,17 @@ export function BoardPane({ me, hidden, selected, tabs, onSettings }: Props) {
     <SprintMenu team={team} sprints={board.sprints} choice={choice} sprint={sprint} />
   );
   const waiting = query.isPlaceholderData;
+  useEffect(() => {
+    if (hidden) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.key !== 'z') return;
+      if ((e.target as Element).matches('input, textarea')) return;
+      e.preventDefault();
+      undoMove();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hidden]);
   const tools = (
     <>
       <Search name="Board" text={text} onText={setText} />
@@ -199,7 +213,9 @@ type ColumnsProps = {
   selected: number | null;
 };
 
-function Columns({ sprints, board, columns, filter, filtered, selected }: ColumnsProps) {
+function Columns({ sprints, board, columns: current, filter, filtered, selected }: ColumnsProps) {
+  const inAir = useRef<BoardColumn[] | null>(null);
+  const columns = inAir.current ?? current;
   const phone = usePhone();
   const track = useRef<HTMLDivElement>(null);
   const names = useRef<HTMLDivElement>(null);
@@ -258,9 +274,28 @@ function Columns({ sprints, board, columns, filter, filtered, selected }: Column
     };
   }, [phone]);
 
+  const { carried, overNames } = useCarry({
+    track,
+    names,
+    columns,
+    at,
+    phone,
+    enabled: board.canMove,
+    go,
+    onDrop: (ticket, to) => moveTicket(board, ticket, to),
+  });
+  if (carried) inAir.current ??= current;
+  else inAir.current = null;
+  const lifted = carried !== null;
+  const shown = useMemo(
+    () => (lifted ? columns.map((c) => withEveryGroup(c, board.lanes)) : current),
+    [lifted, lifted || current],
+  );
+
   const id = columns[at]?.id;
   useEffect(() => {
     if (id && phone) sessionStorage.setItem(PLACE, id);
+    if (overNames.current) return;
     const strip = names.current;
     const name = strip?.children[at] as HTMLElement | undefined;
     if (!strip || !name) return;
@@ -297,6 +332,8 @@ function Columns({ sprints, board, columns, filter, filtered, selected }: Column
                 type="button"
                 role="tab"
                 aria-selected={i === at}
+                data-closed={(carried && !accepts(c, carried.card.type)) || undefined}
+                data-named={carried?.named === i || undefined}
                 onClick={() => go(i, 'smooth')}
               >
                 {c.name}
@@ -308,18 +345,20 @@ function Columns({ sprints, board, columns, filter, filtered, selected }: Column
       )}
       <div
         className="board-columns"
+        data-movable={board.canMove || undefined}
         ref={track}
         onScroll={() => {
           settle();
           follow();
         }}
       >
-        {columns.map((column, i) => (
+        {shown.map((column, i) => (
           <section
             key={column.id}
             className="board-column"
             aria-label={column.name}
             data-here={i === at || undefined}
+            data-closed={(carried && !accepts(column, carried.card.type)) || undefined}
           >
             {!phone && (
               <h2>
@@ -333,6 +372,10 @@ function Columns({ sprints, board, columns, filter, filtered, selected }: Column
               <ColumnCards
                 key={board.team}
                 column={column}
+                carried={
+                  carried && [carried.from, carried.to].some((p) => p?.column === column.id) ? carried : null
+                }
+                loose={lifted}
                 filter={filter}
                 selected={selected}
                 empty={phone && i === at ? (filtered ? 'No tickets match' : 'No tickets') : null}
@@ -345,29 +388,52 @@ function Columns({ sprints, board, columns, filter, filtered, selected }: Column
   );
 }
 
-type CardsProps = { column: BoardColumn; filter: string; selected: number | null; empty: string | null };
+type CardsProps = {
+  column: BoardColumn;
+  carried: Carried | null;
+  loose: boolean;
+  filter: string;
+  selected: number | null;
+  empty: string | null;
+};
 
-const ColumnCards = memo(function ColumnCards({ column, filter, selected, empty }: CardsProps) {
+const ColumnCards = memo(function ColumnCards(props: CardsProps) {
+  const { column, carried, loose, filter, selected, empty } = props;
+  const place = carried && (carried.to ?? carried.from);
+  const gapBefore = (group: CardGroup) => {
+    if (!carried || !place || !inGroup(place, column.id, group)) return undefined;
+    const others = group.cards.filter((c) => c.id !== carried.card.id);
+    const home = place === carried.from ? group.cards.findIndex((c) => c.id === carried.card.id) : -1;
+    return others[home >= 0 ? home : indexIn(column, others, carried.card, place)] ?? null;
+  };
+  const gap = <li key="gap" className="card-gap" style={{ height: carried?.height }} />;
   return (
-    <KeepPlace filter={filter} className="board-cards">
+    <KeepPlace filter={filter} loose={loose} className="board-cards">
       {column.groups.length === 0 && empty && <p className="empty">{empty}</p>}
-      {column.groups.map((group) => (
-        <section key={group.name}>
-          {group.name && <h3>{group.name}</h3>}
-          <ul>
-            {group.cards.map((card) => (
-              <CardRow key={card.id} card={card} selected={card.id === selected} />
-            ))}
-          </ul>
-        </section>
-      ))}
+      {column.groups.map((group) => {
+        const next = gapBefore(group);
+        return (
+          <section key={`${group.lane} ${group.done}`} data-lane={group.lane} data-done={group.done}>
+            {group.name && <h3>{group.name}</h3>}
+            <ul>
+              {group.cards.map((card) => (
+                <Fragment key={card.id}>
+                  {card.id === next?.id && gap}
+                  <CardRow card={card} selected={card.id === selected} away={card.id === carried?.card.id} />
+                </Fragment>
+              ))}
+              {next === null && gap}
+            </ul>
+          </section>
+        );
+      })}
     </KeepPlace>
   );
 });
 
-function CardRow({ card, selected }: { card: Card; selected: boolean }) {
+function CardRow({ card, selected, away }: { card: Card; selected: boolean; away: boolean }) {
   return (
-    <li data-ticket={card.id}>
+    <li data-ticket={card.id} data-away={away || undefined}>
       <Link to={paths.item(card.id)} className="card" aria-current={selected || undefined}>
         <span className="card-head">
           <TypeIcon type={card.type} />

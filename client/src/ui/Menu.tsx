@@ -133,7 +133,7 @@ export function rowMenu(title: string, items: () => MenuItem[]) {
   };
 }
 
-function MenuRows({ items, onDone }: { items: MenuItem[]; onDone: () => void }) {
+export function MenuRows({ items, onDone }: { items: MenuItem[]; onDone: () => void }) {
   const checkable = items.some((i) => i !== 'divider' && i.checked !== undefined);
   return (
     <div className="menu-rows" role="menu" onContextMenu={(e) => e.preventDefault()}>

@@ -1358,6 +1358,58 @@ button.failed-tests-more:hover {
   overflow-wrap: anywhere;
   line-height: 1.35;
 }
+.board-columns[data-movable] .card {
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+.board-cards li[data-away] {
+  position: absolute;
+  visibility: hidden;
+}
+.card-gap {
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.board-column,
+.board-names button {
+  transition: opacity 160ms;
+}
+.board-column[data-closed],
+.board-names button[data-closed] {
+  opacity: 0.35;
+}
+[data-carrying] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+[data-carrying] * {
+  cursor: grabbing;
+}
+.card-air {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  will-change: transform;
+}
+.card-air .card {
+  height: 100%;
+  transition:
+    scale 180ms var(--ease),
+    translate 180ms var(--ease),
+    box-shadow 180ms var(--ease);
+}
+.card-air.up .card {
+  scale: 1.04;
+  box-shadow:
+    0 2px 6px rgb(0 0 0 / 0.16),
+    0 14px 34px rgb(0 0 0 / 0.28);
+}
+.card-air.over-names .card {
+  scale: 0.55;
+  translate: 0 52px;
+}
 .ticket-type {
   display: inline-flex;
   flex: none;
@@ -2581,6 +2633,14 @@ dialog {
 .sheet-body > * + * {
   margin-top: 14px;
 }
+.sheet-body > hr {
+  margin-block: 6px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.sheet-body > hr + .menu-rows {
+  margin-top: 0;
+}
 .sheet-foot {
   display: flex;
   justify-content: flex-end;
@@ -2809,6 +2869,13 @@ select:focus-visible {
 }
 .toast.error {
   background: var(--danger);
+}
+.toast > button {
+  margin: -10px -18px -10px 4px;
+  padding: 10px 18px 10px 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 @keyframes toast {
   from {
@@ -3480,6 +3547,13 @@ select:focus-visible {
   .board-names::-webkit-scrollbar {
     display: none;
   }
+  .board-names button[data-named] {
+    border-radius: 8px;
+    background: var(--selected);
+  }
+  .card-gap {
+    border-radius: 10px;
+  }
   .board-columns {
     padding: 0 var(--edge);
     gap: 8px;
@@ -3792,6 +3866,9 @@ select:focus-visible {
   }
   .sheet-body {
     padding: 8px 16px calc(20px + var(--safe-bottom));
+  }
+  .sheet-body > hr {
+    border: 0;
   }
   .sheet:has(.sheet-foot) .sheet-body {
     padding-bottom: 16px;
