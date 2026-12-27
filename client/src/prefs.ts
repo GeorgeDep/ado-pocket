@@ -14,6 +14,9 @@ export type Prefs = {
   repos: string[];
   runsView: 'deployments' | 'all' | 'environments';
   collapsed: string[];
+  boardTeam: string;
+  boardLevel: string;
+  boardMine: boolean;
   askedAboutNotifications: boolean;
 };
 
@@ -31,6 +34,9 @@ const defaults: Prefs = {
   repos: [],
   runsView: 'deployments',
   collapsed: [],
+  boardTeam: '',
+  boardLevel: '',
+  boardMine: false,
   askedAboutNotifications: false,
 };
 

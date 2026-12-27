@@ -1,0 +1,211 @@
+import type { Board, Team, Ticket, TicketPr, TicketRef } from '../../shared/types';
+import { projectId, resolveMentions } from '../ado/api';
+import { AdoError } from '../ado/client';
+import { person, shortName } from '../ado/map';
+import { cached } from '../cached';
+import { config } from '../config';
+import { mapLimited } from '../limited';
+import * as ado from './ado';
+import {
+  assignee,
+  boardColumns,
+  boardFields,
+  boardQuery,
+  field,
+  placeName,
+  placeOf,
+  type Types,
+  ticketRef,
+} from './map';
+import { htmlToMarkdown } from './text';
+
+const SETUP_MS = 10 * 60_000;
+const CARDS_MS = 20_000;
+const LINKED_PRS = 30;
+const CONCURRENCY = 6;
+const LIMITS = { incoming: 200, inProgress: 1000, outgoing: 50 };
+const PHASES = ['incoming', 'inProgress', 'outgoing'] as const;
+const TEXTS = [
+  ['Description', 'System.Description'],
+  ['Repro steps', 'Microsoft.VSTS.TCM.ReproSteps'],
+  ['Acceptance criteria', 'Microsoft.VSTS.Common.AcceptanceCriteria'],
+] as const;
+const REF_FIELDS = ['System.Title', 'System.WorkItemType', 'System.State'];
+const PR_LINK = /^vstfs:\/\/\/Git\/PullRequestId\/([^/]+)\/[^/]+\/(\d+)$/i;
+
+function remembered<T>(maxAgeMs: number, load: (key: string) => Promise<T>) {
+  const all = new Map<string, ReturnType<typeof cached<T>>>();
+  const read = (key: string) => {
+    const known = all.get(key) ?? cached(maxAgeMs, () => load(key));
+    all.set(key, known);
+    return known();
+  };
+  return Object.assign(read, { forget: () => all.clear() });
+}
+
+export type Boards = ReturnType<typeof createBoards>;
+
+export function createBoards() {
+  const types = cached(SETUP_MS, async (): Promise<Types> => {
+    return new Map((await ado.itemTypes()).map((t) => [t.name, t]));
+  });
+  const teams = cached(SETUP_MS, async (): Promise<Team[]> => {
+    const [all, off] = await Promise.all([ado.teams(), ado.boardsAreOff()]);
+    const [first] = all;
+    if (!first || off) return [];
+    try {
+      await ado.boards(first.id);
+    } catch (e) {
+      if (ado.isRefused(e)) return [];
+      throw e;
+    }
+    return all
+      .map(({ id, name }) => ({ id, name: shortName(name) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  });
+  const setup = remembered(SETUP_MS, async (team: string) => {
+    const [levels, backlogs, areas] = await Promise.all([
+      ado.boards(team),
+      ado.backlogs(team),
+      ado.areas(team),
+    ]);
+    const hidden = new Set(
+      [backlogs.requirementBacklog, ...backlogs.portfolioBacklogs]
+        .filter((b) => backlogs.hiddenBacklogs?.includes(b.id))
+        .map((b) => b.name),
+    );
+    const shown = levels.filter((l) => !hidden.has(l.name));
+    const usual = shown.find((l) => l.name === backlogs.requirementBacklog.name) ?? shown[0];
+    return { levels: shown, usual, areas, order: backlogs.backlogFields.typeFields.Order ?? null };
+  });
+  const layout = remembered(SETUP_MS, (key) => {
+    const [team = '', id = ''] = key.split('/');
+    return ado.board(team, id);
+  });
+  const boards = remembered(CARDS_MS, async (key): Promise<Board> => {
+    const [team = ''] = key.split('/');
+    const [{ levels, areas, order }, board, known] = await Promise.all([setup(team), layout(key), types()]);
+    const more = new Set<(typeof PHASES)[number]>();
+    const found = await Promise.all(
+      PHASES.map(async (phase) => {
+        const wiql = boardQuery(board, areas, phase, { order });
+        if (!wiql) return [];
+        const limit = LIMITS[phase];
+        const ids = await ado.query(wiql, limit + 1);
+        if (ids.length <= limit) return ids;
+        more.add(phase);
+        const mine = boardQuery(board, areas, phase, { order, mine: true });
+        return [...ids.slice(0, limit), ...(mine ? await ado.query(mine, limit) : [])];
+      }),
+    );
+    const items = await ado.items([...new Set(found.flat())], boardFields(board, order));
+    return {
+      team,
+      level: board.name,
+      levels: levels.map((l) => l.name),
+      columns: boardColumns(board, items, known, { order, more }),
+    };
+  });
+
+  async function columnOf(item: ado.RawWorkItem, team: string): Promise<string | null> {
+    const { levels } = await setup(team);
+    for (const level of levels) {
+      const place = placeOf(item, await layout(`${team}/${level.id}`));
+      if (place) return placeName(place);
+    }
+    return null;
+  }
+
+  async function linked(ids: number[], known: Types): Promise<TicketRef[]> {
+    return (await ado.items(ids, REF_FIELDS)).map((item) => ticketRef(item, known));
+  }
+
+  async function linkedPrs(item: ado.RawWorkItem): Promise<TicketPr[]> {
+    const own = await projectId();
+    const links = (item.relations ?? []).flatMap((r) => {
+      const [, owner, id] = PR_LINK.exec(decodeURIComponent(r.url)) ?? [];
+      return owner && id ? [{ owner, id }] : [];
+    });
+    const found = await mapLimited(links.slice(-LINKED_PRS), CONCURRENCY, ({ owner, id }) =>
+      ado.linkedPr(owner, id).then(
+        (pr): TicketPr => ({
+          id: pr.pullRequestId,
+          title: pr.title,
+          status: pr.status,
+          isDraft: pr.isDraft,
+          url:
+            owner.toLowerCase() === own.toLowerCase()
+              ? null
+              : `${config.adoBase}/${owner}/_git/${encodeURIComponent(pr.repository.name)}/pullrequest/${id}`,
+        }),
+        (e) => {
+          if (ado.isRefused(e)) return null;
+          throw e;
+        },
+      ),
+    );
+    return found.filter((pr) => pr !== null).sort((a, b) => b.id - a.id);
+  }
+
+  return {
+    teams,
+    async board(wantedTeam?: string, wantedLevel?: string): Promise<Board> {
+      const all = await teams();
+      const team = all.find((t) => t.id === wantedTeam) ?? all[0];
+      if (!team) throw new AdoError('There is no board to show', 404);
+      const { levels, usual } = await setup(team.id);
+      const level = levels.find((l) => l.name === wantedLevel) ?? usual;
+      if (!level) return { team: team.id, level: '', levels: [], columns: [] };
+      return boards(`${team.id}/${level.id}`);
+    },
+    async ticket(id: number, team?: string): Promise<Ticket> {
+      const [item, known, all] = await Promise.all([ado.item(id), types(), teams().catch(() => [])]);
+      const viewed = all.find((t) => t.id === team) ?? all[0];
+      const related = (rel: string) =>
+        (item.relations ?? [])
+          .filter((r) => r.rel === rel)
+          .map((r) => Number(r.url.split('/').at(-1)))
+          .filter(Number.isInteger);
+      const [parentId] = related('System.LinkTypes.Hierarchy-Reverse');
+      const childIds = related('System.LinkTypes.Hierarchy-Forward');
+      const owner = field(item, 'System.TeamProject');
+      const [column, refs, prs, rawComments] = await Promise.all([
+        viewed ? columnOf(item, viewed.id).catch(() => null) : null,
+        linked([...(parentId ? [parentId] : []), ...childIds], known),
+        linkedPrs(item),
+        ado.comments(id, owner),
+      ]);
+      const comments = rawComments.map((c) => ({
+        id: c.id,
+        author: person(c.createdBy),
+        content: c.format?.toLowerCase() === 'markdown' ? (c.text ?? '') : htmlToMarkdown(c.text ?? ''),
+        createdAt: c.createdDate,
+      }));
+      const texts = TEXTS.flatMap(([name, key]) => {
+        const written = field(item, key);
+        const markdown = item.multilineFieldsFormat?.[key]?.toLowerCase() === 'markdown';
+        const content = markdown ? written.trim() : htmlToMarkdown(written);
+        return content ? [{ name, content }] : [];
+      });
+      const holder = assignee(item);
+      return {
+        ...ticketRef(item, known),
+        column: column ?? (field(item, 'System.BoardColumn') || null),
+        assignee: holder,
+        texts,
+        comments,
+        parent: refs.find((r) => r.id === parentId) ?? null,
+        children: refs.filter((r) => r.id !== parentId),
+        prs,
+        mentions: await resolveMentions(
+          [...texts, ...comments].map((t) => t.content),
+          [...comments.map((c) => c.author), ...(holder ? [holder] : [])],
+        ),
+        url: `${config.adoBase}/${encodeURIComponent(owner)}/_workitems/edit/${id}`,
+      };
+    },
+    forget() {
+      for (const held of [teams, types, setup, layout, boards]) held.forget();
+    },
+  };
+}

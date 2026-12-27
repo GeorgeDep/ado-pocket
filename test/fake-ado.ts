@@ -10,6 +10,7 @@ import type {
   RawRef,
   RawThread,
 } from '../server/ado/raw';
+import { createFakeBoards } from './fake-boards';
 import { createFakePipelines, MERGE_COMMIT } from './fake-pipelines';
 import { buildApiFixture, buildFixture, commitFiles } from './fixture-repo';
 
@@ -57,7 +58,7 @@ type State = {
   failNext: { path: RegExp; status: number; message: string } | null;
 };
 
-const QUESTIONS = /IdentityPicker|permissionevaluationbatch/;
+const QUESTIONS = /IdentityPicker|permissionevaluationbatch|wiql|workitemsbatch/;
 const now = () => new Date().toISOString();
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 const approverPolicy = (status: RawEvaluation['status']): RawEvaluation => ({
@@ -127,6 +128,17 @@ export function createFakeAdo(root: string, port = 0) {
     lee,
     prHead: fixture.update2,
     api,
+  });
+  const boards = createFakeBoards({
+    project: { id: PROJECT, name: PROJECT_NAME },
+    me,
+    ana,
+    lee,
+    picture,
+    linkedPrs: (ticket) =>
+      [...state.workItems]
+        .filter(([, items]) => items.includes(ticket))
+        .map(([pr]) => `vstfs:///Git/PullRequestId/${PROJECT}%2F${state.prs.get(pr)?.repository.id}%2F${pr}`),
   });
   let base = '';
 
@@ -309,6 +321,8 @@ export function createFakeAdo(root: string, port = 0) {
         [head],
       );
     }
+    state.workItems.set(101, [4321, 4318]);
+    state.workItems.set(90, [4321]);
   }
 
   const missing = (message: string) => ({ message: `TF401180: ${message}`, typeKey: 'NotFound' });
@@ -632,6 +646,7 @@ export function createFakeAdo(root: string, port = 0) {
   git.route('/', pr);
   for (const project of [PROJECT, PROJECT_NAME]) app.route(`/${project}/_apis/git`, git);
   app.route('/', pipelines.api);
+  app.route('/', boards.api);
 
   app.get(`/${PROJECT_NAME}/_apis/policy/evaluations`, (c) => {
     const [, project, pr] =
@@ -650,11 +665,7 @@ export function createFakeAdo(root: string, port = 0) {
     c.json({
       value: (c.req.query('ids') ?? '').split(',').map((n) => ({
         id: Number(n),
-        fields: {
-          'System.Title': `Story ${n}`,
-          'System.WorkItemType': 'User Story',
-          'System.State': 'Active',
-        },
+        fields: boards.summaryOf(Number(n)),
       })),
     }),
   );
@@ -668,16 +679,18 @@ export function createFakeAdo(root: string, port = 0) {
   });
   app.patch(`/${PROJECT_NAME}/_apis/wit/workitems/:id`, async (c) => {
     const n = Number(c.req.param('id'));
-    const ops = await c.req.json<{ op: string; value?: { url: string } }[]>();
+    const ops = await c.req.json<{ op: string; path?: string; value?: { url: string } }[]>();
+    const linked = [...state.workItems].filter(([, items]) => items.includes(n));
     for (const op of ops) {
       const target = Number(op.value?.url?.split('%2F').at(-1));
       if (op.op === 'add') state.workItems.get(target)?.push(n);
-      if (op.op === 'remove') {
-        for (const [p, items] of state.workItems)
-          state.workItems.set(
-            p,
-            items.filter((i) => i !== n),
-          );
+      const [, relation] = /^\/relations\/(\d+)$/.exec(op.path ?? '') ?? [];
+      const [pr, items] = linked[Number(relation)] ?? [];
+      if (op.op === 'remove' && pr && items) {
+        state.workItems.set(
+          pr,
+          items.filter((i) => i !== n),
+        );
       }
     }
     return c.json({});
@@ -686,12 +699,14 @@ export function createFakeAdo(root: string, port = 0) {
   const server = Bun.serve({ hostname: '127.0.0.1', port, fetch: app.fetch });
   base = `http://127.0.0.1:${server.port}`;
   seed();
+  boards.start(base);
   return {
     url: base,
     fixture,
     api,
     state,
     pipelines,
+    boards,
     comment,
     addThread(prId: number, author: RawIdentity, content: string) {
       const thread: RawThread = {

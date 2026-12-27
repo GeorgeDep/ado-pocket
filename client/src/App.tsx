@@ -9,6 +9,7 @@ import {
   SidebarExpandIcon,
   SyncIcon,
   TagIcon,
+  XIcon,
 } from '@primer/octicons-react';
 import { type PointerEvent, useEffect, useRef, useState } from 'react';
 import { inRepos } from '../../shared/search';
@@ -25,8 +26,13 @@ import {
   useRuns,
   useSession,
   useSetViewed,
+  useTeams,
   useTestFailure,
+  useTicket,
 } from './api';
+import { BoardMenu, BoardPane } from './board/Board';
+import { TypeIcon } from './board/bits';
+import { TicketMenu, TicketView } from './board/Ticket';
 import { EditPr, NewPr, type NewPrSeed } from './dialogs/PrForms';
 import { Settings } from './dialogs/Settings';
 import { TurnOnNotifications } from './dialogs/TurnOnNotifications';
@@ -127,7 +133,7 @@ function useWaiting(): Record<Section, number> {
   useEffect(() => {
     if (total !== undefined) clearNotifications(total);
   }, [total]);
-  return { prs: unread ?? 0, pipelines: approvals ?? 0 };
+  return { prs: unread ?? 0, pipelines: approvals ?? 0, board: 0 };
 }
 
 function Workspace({ session, me }: { session: Session; me: Person }) {
@@ -143,6 +149,11 @@ function Workspace({ session, me }: { session: Session; me: Person }) {
   useEffect(() => {
     if (route.setup || route.join || route.phone) navigate('/', { replace: true, animate: false });
   }, [route.setup, route.join, route.phone]);
+  const teams = useTeams().data;
+  const noBoard = route.section === 'board' && route.item === null && teams?.length === 0;
+  useEffect(() => {
+    if (noBoard) navigate(paths.list, { replace: true, animate: false });
+  }, [noBoard]);
 
   const shell = {
     route,
@@ -217,6 +228,7 @@ function Lists({ section, route, me, waiting, onSettings, onNew, onRun }: ListsP
         onRun={() => onRun()}
         onSettings={onSettings}
       />
+      {phone && <BoardPane me={me} hidden={section !== 'board'} selected={null} onSettings={onSettings} />}
       {phone && <SectionTabs section={section} waiting={waiting} className="tab-bar" />}
     </>
   );
@@ -257,6 +269,7 @@ function Screen({ route, here, left, ...shell }: ShellProps & { here: boolean; l
       <FileScreen id={route.pr} file={route.file} compare={compareOf(route)} onDialog={shell.onDialog} />
     );
   }
+  if (route.item !== null) return <TicketScreen key={route.item} id={route.item} />;
   if (route.run === null) return null;
   if (route.test) {
     const { run, id } = route.test;
@@ -266,6 +279,25 @@ function Screen({ route, here, left, ...shell }: ShellProps & { here: boolean; l
     return <RunScreen key={route.run} id={route.run} here={here} onRun={shell.onRun} />;
   }
   return <LogScreen key={route.step} id={route.run} step={route.step} here={here} />;
+}
+
+function TicketScreen({ id }: { id: number }) {
+  const query = useTicket(id, usePrefs().boardTeam);
+  const ticket = query.data;
+  return (
+    <>
+      <NavBar title={ticket?.title ?? `#${id}`} detail={ticket && `${ticket.type.name} ${id}`}>
+        {ticket && <TicketMenu ticket={ticket} />}
+      </NavBar>
+      {query.isError && !ticket && <Failure error={query.error} onRetry={query.refetch} />}
+      {!ticket && !query.isError && <Bones rows={14} />}
+      {ticket && (
+        <PullRefresh onRefresh={query.refetch}>
+          <TicketView ticket={ticket} />
+        </PullRefresh>
+      )}
+    </>
+  );
 }
 
 function RunScreen({ id, here, onRun }: { id: number; here: boolean; onRun: ShellProps['onRun'] }) {
@@ -579,8 +611,10 @@ function Desktop({ trail, ...shell }: ShellProps & { trail: string[] }) {
   const runQuery = useRun(route.run);
   const pr = prQuery.data;
   const run = runQuery.data;
-  const query = route.run === null ? prQuery : runQuery;
-  const opened = route.pr ?? route.run;
+  const onBoard = route.section === 'board';
+  const ticketQuery = useTicket(route.item, usePrefs().boardTeam);
+  const query = onBoard ? ticketQuery : route.run === null ? prQuery : runQuery;
+  const opened = route.pr ?? route.run ?? route.item;
   const filter = useRepoFilter();
   const refreshed = usePrs('active').data?.refreshedAt;
   const [fetching, setFetching] = useState(false);
@@ -606,16 +640,20 @@ function Desktop({ trail, ...shell }: ShellProps & { trail: string[] }) {
             type="button"
             className="toolbar-button"
             aria-label={showList ? 'Hide list' : 'Show list'}
-            disabled={opened === null}
+            disabled={opened === null || onBoard}
             onClick={toggleList}
           >
             <ListIcon />
           </button>
-          <Menu title="Repositories" items={filter.items} className="toolbar-button pick">
-            <RepoIcon />
-            <span className="ellipsis">{filter.label}</span>
-            <ChevronDownIcon size={12} />
-          </Menu>
+          {onBoard ? (
+            <BoardMenu className="toolbar-button pick" />
+          ) : (
+            <Menu title="Repositories" items={filter.items} className="toolbar-button pick">
+              <RepoIcon />
+              <span className="ellipsis">{filter.label}</span>
+              <ChevronDownIcon size={12} />
+            </Menu>
+          )}
         </div>
         <div className="toolbar-branch">
           {current && (
@@ -649,7 +687,19 @@ function Desktop({ trail, ...shell }: ShellProps & { trail: string[] }) {
         </div>
       </header>
       <div className="columns">
-        {showList && (
+        <BoardPane
+          me={me}
+          hidden={!onBoard}
+          selected={route.item}
+          tabs={
+            <div style={{ width: list.width }}>
+              <SectionTabs section={route.section} waiting={shell.waiting} className="side-tabs" />
+            </div>
+          }
+          onSettings={onSettings}
+        />
+        {route.item !== null && <TicketPane key={route.item} query={ticketQuery} />}
+        {showList && !onBoard && (
           <div
             className={`column lists ${opened !== null && !roomy ? 'over' : ''}`}
             style={{ width: opened === null && !roomy ? '100%' : list.width }}
@@ -658,10 +708,10 @@ function Desktop({ trail, ...shell }: ShellProps & { trail: string[] }) {
             {list.handle}
           </div>
         )}
-        {opened !== null && query.isError && !query.data && (
+        {opened !== null && !onBoard && query.isError && !query.data && (
           <Failure error={query.error} onRetry={query.refetch} />
         )}
-        {opened !== null && !query.data && !query.isError && <Bones rows={14} />}
+        {opened !== null && !onBoard && !query.data && !query.isError && <Bones rows={14} />}
         {pr && (
           <>
             <div className="column" style={{ width: side.width }}>
@@ -720,9 +770,43 @@ function Desktop({ trail, ...shell }: ShellProps & { trail: string[] }) {
             onTouchMain={() => setPeek(false)}
           />
         )}
-        {opened === null && roomy && <main className="main blank" />}
+        {opened === null && !onBoard && roomy && <main className="main blank" />}
       </div>
     </div>
+  );
+}
+
+function TicketPane({ query }: { query: ReturnType<typeof useTicket> }) {
+  const ticket = query.data;
+  return (
+    <main className="main ticket-pane">
+      <header className="ticket-head">
+        {ticket && (
+          <>
+            <TypeIcon type={ticket.type} />
+            {ticket.type.name} {ticket.id}
+          </>
+        )}
+        <div className="ticket-tools">
+          {ticket && <TicketMenu ticket={ticket} />}
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Close"
+            onClick={() => navigate(paths.board)}
+          >
+            <XIcon />
+          </button>
+        </div>
+      </header>
+      {query.isError && !ticket && <Failure error={query.error} onRetry={query.refetch} />}
+      {!ticket && !query.isError && <Bones rows={14} />}
+      {ticket && (
+        <div className="scroll">
+          <TicketView ticket={ticket} />
+        </div>
+      )}
+    </main>
   );
 }
 

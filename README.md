@@ -1,6 +1,6 @@
 # ADO Pocket
 
-Review Azure DevOps pull requests and follow pipelines from an app on your phone and computer.
+Review Azure DevOps pull requests, follow pipelines and read your team's board from an app on your phone and computer.
 It looks and works like GitHub Desktop.
 Download it for the Mac, sign in with Microsoft, and scan a code to have it on your phone too.
 
@@ -25,6 +25,7 @@ Download it for the Mac, sign in with Microsoft, and scan a code to have it on y
   Only what Azure DevOps lets you do is offered.
 - Pipelines with their stages, logs and environments, and approve, reject, rerun, cancel or start a run.
 - The tests that failed in a run, with their errors, stack traces and pictures.
+- Your team's board, with its columns side by side, and tickets with their description, pictures, comments and pull requests.
 - The pull requests that are live in one environment and still wait for the next.
 - Follow a run until it finishes, or a pull request until it is in production, and be told once.
 - Notifications only for what needs you or what you follow, and one switch to turn them off.

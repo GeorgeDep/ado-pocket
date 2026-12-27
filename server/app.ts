@@ -29,6 +29,7 @@ import { type Me, summary } from './ado/map';
 import type { RawPr } from './ado/raw';
 import { createAuth, type Env, sameOriginOnly } from './auth';
 import { signInAgain } from './azure-login';
+import { createBoards } from './board/service';
 import { codeFile, findFiles, searchCode } from './code';
 import { config } from './config';
 import { fileDiff, fileLines } from './diff';
@@ -99,6 +100,7 @@ const contentVersion = (f: Pick<ChangedFile, 'oldSha' | 'newSha'>) => f.newSha ?
 export function createApp(deps: Deps) {
   const { access, store, push, events, watcher, runs, totals, search, distDir, signIn } = deps;
   const auth = createAuth(access);
+  const boards = createBoards();
   const app = new Hono<Env>();
   const repoOf = new Map<number, string>();
 
@@ -282,6 +284,7 @@ export function createApp(deps: Deps) {
     return c.json(found);
   });
   app.post('/api/refresh', async (c) => {
+    boards.forget();
     await Promise.all([watcher.refresh(), runs.refresh()]);
     return c.json({ refreshedAt: watcher.refreshedAt() });
   });
@@ -447,6 +450,14 @@ export function createApp(deps: Deps) {
     if (status !== 'approved' && status !== 'rejected') throw bad('Approve or reject');
     await runs.answer(c.req.param('approval'), status, comment.trim());
     return c.json({ ok: true });
+  });
+
+  app.get('/api/boards', async (c) => c.json(await boards.teams()));
+  app.get('/api/board', async (c) => c.json(await boards.board(c.req.query('team'), c.req.query('level'))));
+  app.get('/api/tickets/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) throw bad('That is not a ticket');
+    return c.json(await boards.ticket(id, c.req.query('team')));
   });
 
   app.post('/api/prs', async (c) => {

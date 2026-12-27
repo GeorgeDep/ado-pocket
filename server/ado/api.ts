@@ -201,7 +201,7 @@ async function workItems(pr: PrRef): Promise<WorkItem[]> {
 }
 
 const names = new Map<string, string>();
-async function resolveMentions(texts: string[], known: Person[]): Promise<Record<string, string>> {
+export async function resolveMentions(texts: string[], known: Person[]): Promise<Record<string, string>> {
   for (const p of known) names.set(p.id.toLowerCase(), p.name);
   const ids = new Set<string>();
   for (const text of texts) for (const m of text.matchAll(MENTION)) if (m[1]) ids.add(m[1].toLowerCase());

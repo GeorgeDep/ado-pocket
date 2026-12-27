@@ -257,3 +257,43 @@ export type PhoneAccess = {
   tailscale: 'ready' | 'app' | 'connection' | 'https';
   devices: { id: string; name: string; seenAt: number }[];
 };
+
+export type TicketIcon =
+  | 'book'
+  | 'bug'
+  | 'milestone'
+  | 'trophy'
+  | 'task'
+  | 'flask'
+  | 'comment'
+  | 'flame'
+  | 'alert'
+  | 'star'
+  | 'gear'
+  | 'ticket';
+export type TicketType = { name: string; icon: TicketIcon; color: string };
+export type Team = { id: string; name: string };
+export type Card = { id: number; title: string; type: TicketType; assignee: Person | null };
+export type CardGroup = { name: string; cards: Card[] };
+export type BoardColumn = { id: string; name: string; groups: CardGroup[]; more: boolean };
+export type Board = { team: string; level: string; levels: string[]; columns: BoardColumn[] };
+
+export type TicketRef = {
+  id: number;
+  title: string;
+  type: TicketType;
+  state: { name: string; color: string };
+};
+export type TicketPr = Pick<PrSummary, 'id' | 'title' | 'status' | 'isDraft'> & { url: string | null };
+export type TicketComment = Pick<Comment, 'id' | 'author' | 'content' | 'createdAt'>;
+export type Ticket = TicketRef & {
+  column: string | null;
+  assignee: Person | null;
+  texts: { name: string; content: string }[];
+  comments: TicketComment[];
+  parent: TicketRef | null;
+  children: TicketRef[];
+  prs: TicketPr[];
+  mentions: Record<string, string>;
+  url: string;
+};

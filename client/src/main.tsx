@@ -24,6 +24,9 @@ const persisted = new Set([
   'prRuns',
   'environments',
   'pipelines',
+  'teams',
+  'board',
+  'ticket',
 ]);
 const signedOut = (data: unknown) => (data as Session | undefined)?.signedIn === false;
 const persister = createAsyncStoragePersister({
