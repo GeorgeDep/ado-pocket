@@ -80,10 +80,12 @@ test('keeps the answer to what was typed last, and says so while it still collec
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), complete } }).catch(() => {});
   });
+  const first = page.waitForRequest(/search\?q=orders/);
   await filter.fill('orders');
-  await page.waitForRequest(/search\?q=orders/);
+  await first;
+  const last = page.waitForResponse(/search\?q=nothing/);
   await filter.fill('nothing like it');
-  await page.waitForResponse(/search\?q=nothing/);
+  await last;
   release.resolve();
   await expect(list.getByText('Searching')).toBeVisible();
   await expect(list.getByText('No pull requests match')).toHaveCount(0);
