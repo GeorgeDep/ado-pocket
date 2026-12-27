@@ -11,7 +11,7 @@ import type {
   StageSummary,
   StepLog,
 } from '../../shared/types';
-import { findPr, type PrRef, projectId, rawPr, whoAmI } from '../ado/api';
+import { findPr, type PrRef, projectId, rawPr, repositories, whoAmI } from '../ado/api';
 import { AdoError } from '../ado/client';
 import { shortName } from '../ado/map';
 import { allowed, pipelineToken } from '../ado/permissions';
@@ -132,10 +132,11 @@ export function createRuns(store: Store, notify: (alerts: Alert[]) => Promise<vo
   }
 
   async function detail(id: number): Promise<RunDetail> {
-    const [build, timeline, changes] = await Promise.all([
+    const [build, timeline, changes, repos] = await Promise.all([
       ado.build(id),
       ado.timeline(id),
       ado.changes(id).catch(() => []),
+      repositories().catch(() => null),
     ]);
     const [subjects, approvals] = await Promise.all([
       ado.commitSubjects([{ repoId: build.repository.id, sha: build.sourceVersion }]),
@@ -157,7 +158,7 @@ export function createRuns(store: Store, notify: (alerts: Alert[]) => Promise<vo
       parameters: Object.fromEntries(
         Object.entries(build.templateParameters ?? {}).map(([name, value]) => [name, String(value)]),
       ),
-      changes: runChanges(changes),
+      changes: runChanges(changes, repos?.get(build.repository.id)),
       following: store.followed('run').has(id),
       url: `${config.adoBase}/${config.adoProject}/_build/results?buildId=${id}`,
     };

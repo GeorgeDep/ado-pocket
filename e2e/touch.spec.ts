@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './app';
 
 async function spreadFingers(page: Page) {
@@ -146,4 +146,86 @@ test('selecting text offers a search, and tapping lines still picks them', async
   await expect(here.getByRole('link', { name: /2500/ })).toBeVisible();
   await here.getByRole('button', { name: 'Back' }).tap();
   await expect(line(100)).toBeInViewport();
+});
+
+async function finger(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number }[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  return {
+    down: (x: number, y: number) => send('touchStart', [{ x, y }]),
+    slide: async (x: number, from: number, to: number) => {
+      for (let i = 1; i <= 10; i++) {
+        await send('touchMove', [{ x, y: from + ((to - from) * i) / 10 }]);
+        await page.waitForTimeout(16);
+      }
+    },
+    up: () => send('touchEnd', []),
+  };
+}
+const middle = async (el: Locator) => {
+  const { x, y, width, height } = (await el.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
+  return [x + width / 2, y + height / 2] as const;
+};
+
+test('a long press on a pull request opens its menu, and lifting the finger does nothing', async ({
+  app,
+}) => {
+  const page = await app.open('/');
+  await page.setViewportSize({ width: 412, height: 420 });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const list = page.locator('.list-pane:visible .scroll');
+  const row = page.getByRole('link', { name: /Correct value five/ });
+  const sheet = page.getByRole('dialog', { name: 'Correct value five' });
+  const copy = sheet.getByRole('menuitem', { name: 'Copy link' });
+  const touch = await finger(page);
+  await list.evaluate((el) => el.scrollTo(0, 200));
+  await touch.down(...(await middle(row)));
+  await expect(sheet.getByRole('menuitem')).toHaveText(['Copy link', 'Open in Azure DevOps']);
+  await touch.up();
+  await page.waitForTimeout(500);
+  const [x, y] = await middle(copy);
+  await sheet.getByRole('button', { name: 'Close' }).tap();
+  await expect(sheet).toHaveCount(0);
+
+  const [, now] = await middle(row);
+  await list.evaluate((el, by) => el.scrollBy(0, by), now - y);
+  const scrolled = await list.evaluate((el) => el.scrollTop);
+  await expect.poll(async () => Math.abs((await middle(row))[1] - y)).toBeLessThan(2);
+  await touch.down(x, y);
+  await expect(copy).toBeVisible();
+  await expect.poll(async () => Math.abs((await middle(copy))[1] - y)).toBeLessThan(2);
+  await touch.slide(x, y, y - 80);
+  await touch.slide(x, y - 80, y);
+  await touch.up();
+  await page.waitForTimeout(400);
+  await expect(sheet).toBeVisible();
+  await expect(page.getByText('Copied')).toHaveCount(0);
+  await expect(page).toHaveURL(`${app.url}/`);
+  expect(await list.evaluate((el) => el.scrollTop)).toBe(scrolled);
+
+  await copy.tap();
+  await expect(page.getByText('Copied')).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/pullrequest\/102$/);
+  expect(await app.writes()).toEqual([]);
+});
+
+test('a finger that moves scrolls the list, and a tap opens the pull request', async ({ app }) => {
+  const page = await app.open('/');
+  await page.setViewportSize({ width: 412, height: 480 });
+  const list = page.locator('.list-pane:visible .scroll');
+  const row = page.getByRole('link', { name: /Spell out one hundred/ });
+  const [x, y] = await middle(row);
+  const touch = await finger(page);
+  await touch.down(x, y);
+  await page.waitForTimeout(200);
+  await touch.slide(x, y, y - 80);
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await touch.up();
+  expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(20);
+  await expect(page).toHaveURL(`${app.url}/`);
+  await row.tap();
+  await expect(page).toHaveURL(/\/pr\/101$/);
 });

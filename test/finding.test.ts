@@ -21,6 +21,7 @@ const pr = (id: number, title: string, more: Partial<ListedPr> = {}): ListedPr =
   activeThreads: 0,
   failedChecks: 0,
   unread: false,
+  url: '',
   lines: null,
   ...more,
 });

@@ -10,7 +10,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-enum { EventAnswer = 1, EventPush = 2, EventLive = 3, EventCode = 4, EventLook = 5, EventUpdate = 6, EventEngine = 7, EventLink = 8 };
+enum { EventAnswer = 1, EventPush = 2, EventLive = 3, EventCode = 4, EventLook = 5, EventUpdate = 6, EventEngine = 7, EventLink = 8, EventRightClick = 9 };
 
 @interface PocketEvent : NSObject {
 @public
@@ -467,12 +467,40 @@ void pocket_browse(const uint8_t *url, uint64_t len) {
     if (address && safari) [NSWorkspace.sharedWorkspace openURLs:@[ address ] withApplicationAtURL:safari configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
 }
 
+void pocket_share(const uint8_t *title, uint64_t title_len, const uint8_t *url, uint64_t url_len, float x, float y) {
+    static NSSharingServicePicker *picker;
+    NSURL *address = [NSURL URLWithString:text_of(url, url_len)];
+    NSView *root = main_window().contentView;
+    if (!address || !root) return;
+    NSPreviewRepresentingActivityItem *item = [[NSPreviewRepresentingActivityItem alloc] initWithItem:address title:text_of(title, title_len) image:nil icon:nil];
+    picker = [[NSSharingServicePicker alloc] initWithItems:@[ item ]];
+    NSRect at = NSMakeRect(x, root.isFlipped ? y : root.bounds.size.height - y, 1, 1);
+    [picker showRelativeToRect:at ofView:root preferredEdge:root.isFlipped ? NSRectEdgeMaxY : NSRectEdgeMinY];
+}
+
+// The toolkit drops right clicks, and takes a click with Control held down for a plain one.
+static void pass_on_right_clicks(void) {
+    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskRightMouseDown | NSEventMaskLeftMouseDown
+                                          handler:^NSEvent *(NSEvent *event) {
+        BOOL control = event.type == NSEventTypeLeftMouseDown && (event.modifierFlags & NSEventModifierFlagControl);
+        NSView *root = main_window().contentView;
+        if ((event.type != NSEventTypeRightMouseDown && !control) || !root || event.window != root.window) return event;
+        NSPoint at = [root convertPoint:event.locationInWindow fromView:nil];
+        NSView *hit = [root hitTest:[root.superview convertPoint:event.locationInWindow fromView:nil]];
+        if (!hit || [hit isKindOfClass:PocketDrag.class]) return event;
+        CGFloat down = root.isFlipped ? at.y : root.bounds.size.height - at.y;
+        post(EventRightClick, (uint64_t)lround(at.x * 16), (int32_t)lround(down * 16), nil);
+        return nil;
+    }];
+}
+
 // The close button puts the window away and the app stays for its notifications; a click in the Dock brings it back.
 void pocket_stay(void) {
     static PocketWindow *keeper;
     NSButton *close = [main_window() standardWindowButton:NSWindowCloseButton];
     if (keeper || !close) return;
     keeper = [PocketWindow new];
+    pass_on_right_clicks();
     close.target = keeper;
     close.action = @selector(close:);
     [NSAppleEventManager.sharedAppleEventManager setEventHandler:keeper andSelector:@selector(reopen:reply:) forEventClass:kCoreEventClass andEventID:kAEReopenApplication];

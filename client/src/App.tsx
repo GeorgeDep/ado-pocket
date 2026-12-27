@@ -80,7 +80,7 @@ import {
 import { Connect, Connected, Join, SignIn } from './SignIn';
 import { Bones, Failure, RunIcon, Segmented } from './ui/bits';
 import { useMinuteTick, usePhone, useRoomy } from './ui/hooks';
-import { Menu } from './ui/Menu';
+import { Menu, RowMenu } from './ui/Menu';
 import { NavBar } from './ui/NavBar';
 import { PullRefresh } from './ui/PullRefresh';
 import { dismissSheet, Sheet } from './ui/Sheet';
@@ -106,6 +106,7 @@ export function App() {
       ) : (
         <Failure error={new Error("Can't reach Azure DevOps")} onRetry={session.refetch} />
       )}
+      <RowMenu />
       <Toaster />
     </>
   );

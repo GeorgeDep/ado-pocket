@@ -1,4 +1,5 @@
 import type { Environment, RunChange } from '../../shared/types';
+import { repositories } from '../ado/api';
 import { type Commit, commitsBetween } from '../git';
 import { mapLimited } from '../limited';
 import { readableSubject } from './ado';
@@ -39,9 +40,12 @@ function pick(commits: Commit[], changes: RunChange[]): RunChange[] {
 }
 
 export async function changesBetween({ repoId, from, to }: Pair): Promise<RunChange[]> {
-  const commits = await commitsBetween(repoId, from, to);
+  const [commits, repos] = await Promise.all([commitsBetween(repoId, from, to), repositories()]);
   const changes = await mapLimited(commits, CONCURRENCY, async (c) =>
-    runChange({ id: c.sha, message: await readableSubject(c.subject), author: { displayName: c.author } }),
+    runChange(
+      { id: c.sha, message: await readableSubject(c.subject), author: { displayName: c.author } },
+      repos.get(repoId),
+    ),
   );
   return pick(commits, changes);
 }

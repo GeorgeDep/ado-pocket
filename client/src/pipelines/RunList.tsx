@@ -5,6 +5,7 @@ import type { Deployment, GitRef, RunChange, RunKind, RunSummary, StageSummary }
 import { fetchRuns, isActive, useEnvironments, usePipelines, useRuns } from '../api';
 import { ago, dayLabel, runLabel, waitingLabel } from '../format';
 import { ListFrame, ListRow } from '../ListFrame';
+import { prRowMenu } from '../pr/PrMenu';
 import { type Prefs, setPrefs, usePrefs } from '../prefs';
 import { paths } from '../router';
 import { Avatar, Bones, Failure, RunIcon, Segmented } from '../ui/bits';
@@ -253,7 +254,13 @@ function Waiting({ changes }: { changes: RunChange[] }) {
         <ul>
           {changes.map((c) =>
             c.pr ? (
-              <ListRow key={c.sha} to={paths.pr(c.pr)} over selected={false}>
+              <ListRow
+                key={c.sha}
+                to={paths.pr(c.pr)}
+                over
+                selected={false}
+                menu={c.link ? prRowMenu(c.subject, c.link) : undefined}
+              >
                 <WaitingChange change={c} />
               </ListRow>
             ) : (

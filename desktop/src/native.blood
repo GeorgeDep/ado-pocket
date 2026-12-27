@@ -24,6 +24,7 @@ pub extern service Mac {
     fn show() = "pocket_show"
     fn stay() = "pocket_stay"
     fn browse(url: [u8]) = "pocket_browse"
+    fn share(title: [u8], url: [u8], x: f32, y: f32) = "pocket_share"
 }
 
 pub enum Arrival {
@@ -35,6 +36,7 @@ pub enum Arrival {
     Updated { ok: bool, why: str }
     Engine { round: u64, port: i32 }
     Link { url: str }
+    RightClick { x: i64, y: i64 }
 }
 
 pub fn next_arrival() -> Option<Arrival> needs { Mac } {
@@ -50,6 +52,7 @@ pub fn next_arrival() -> Option<Arrival> needs { Mac } {
         6 => .Updated { ok: status == 1, why: std.text.from_utf8_lossy(body) }
         7 => .Engine { round: id, port: status }
         8 => .Link { url: std.text.from_utf8_lossy(body) }
+        9 => .RightClick { x: id.to_i64(), y: status.to_i64() }
         _ => .Look
     })
 }

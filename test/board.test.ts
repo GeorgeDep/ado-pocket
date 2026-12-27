@@ -226,6 +226,7 @@ test('there is no board without access to boards, and the sign-in stays valid', 
 });
 
 test('describes a ticket in full', async () => {
+  const address = (id: number) => `${ado.url}/Web%20Shop/_git/acme-shop-app/pullrequest/${id}`;
   const t = await ok<Ticket>('/tickets/4321');
   expect(t).toMatchObject({
     title: 'Keep the basket when a shopper signs in halfway through the checkout',
@@ -234,8 +235,8 @@ test('describes a ticket in full', async () => {
     parent: { id: 4211, type: { icon: 'trophy' } },
     children: [{ id: 4340 }, { id: 4341 }, { id: 4342 }],
     prs: [
-      { id: 101, status: 'active', url: null },
-      { id: 90, status: 'completed', url: null },
+      { id: 101, status: 'active', url: null, link: address(101) },
+      { id: 90, status: 'completed', url: null, link: address(90) },
     ],
     mentions: { [ana.id]: 'Ana Torres' },
   });

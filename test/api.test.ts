@@ -60,6 +60,12 @@ test('splits pull requests into to review, mine and other', async () => {
   expect(done.prs.map((p) => p.id)).toEqual([90, 89, 88, 86, 84]);
 });
 
+test('lists every pull request with the link it has itself', async () => {
+  const { prs } = await ok<{ prs: PrSummary[] }>('GET', '/prs');
+  expect(prs.map((p) => p.url)).toEqual((await Promise.all(prs.map((p) => detail(p.id)))).map((p) => p.url));
+  expect(prs.find((p) => p.id === 101)?.url).toBe(`${ado.url}/Web%20Shop/_git/acme-shop-app/pullrequest/101`);
+});
+
 test('lists how many lines each pull request changes', async () => {
   const list = () => ok<{ prs: ListedPr[] }>('GET', '/prs');
   while ((await list()).prs.some((p) => !p.lines)) await Bun.sleep(20);

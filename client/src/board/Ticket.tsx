@@ -4,6 +4,7 @@ import { ago, fullDate } from '../format';
 import { Markdown } from '../Markdown';
 import { copyText } from '../plain';
 import { Section } from '../pr/Details';
+import { prRowMenu } from '../pr/PrMenu';
 import { paths } from '../router';
 import { Avatar, PrIcon } from '../ui/bits';
 import { Link } from '../ui/Link';
@@ -77,11 +78,17 @@ export function TicketView({ ticket }: { ticket: Ticket }) {
                   <li key={pr.id}>
                     <PrIcon pr={pr} />
                     {pr.url ? (
-                      <a className="clamp" href={pr.url} target="_blank" rel="noreferrer">
+                      <a
+                        {...prRowMenu(pr.title, pr.link)}
+                        className="clamp"
+                        href={pr.url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
                         !{pr.id} {pr.title}
                       </a>
                     ) : (
-                      <Link className="clamp" to={paths.pr(pr.id)} over>
+                      <Link {...prRowMenu(pr.title, pr.link)} className="clamp" to={paths.pr(pr.id)} over>
                         !{pr.id} {pr.title}
                       </Link>
                     )}

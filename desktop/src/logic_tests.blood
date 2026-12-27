@@ -872,3 +872,25 @@ test "an open board is asked for again after a minute, and not while the window 
     handle(mut s, .Tick)
     assert asked(s, "/api/board")
 }
+
+test "a right-clicked pull request offers its link, and nothing that changes it" {
+    let s = signed_in()
+    let url = "$SHOP/_git/app/pullrequest/7"
+    let at = ui.Rect { x: 40.0, y: 60.0, w: 0.0, h: 0.0 }
+    handle(mut s, .OpenMenu { at, menu: .PrRow { title: "Values", url: url.clone() } })
+    let .Some(menu) = s.menu else { assert false; return }
+    let labels: Vec<str> = []
+    for it in menu.items { if it is .Do { label, .. } { labels.push(label.clone()) } }
+    assert labels == ["Copy link", "Share", "Open in Azure DevOps"]
+    assert s.asked_for(url) && !s.asked_for("$SHOP/_git/app/pullrequest/8") && !s.asked_for("")
+    handle(mut s, .Choose { at: 0 })
+    assert s.menu is .None && s.orders.len() == 1 && s.orders[0] is .Copy { text } && text == url
+    s.orders = []
+    handle(mut s, .OpenMenu { at, menu: .PrRow { title: "Values", url: url.clone() } })
+    handle(mut s, .Choose { at: 1 })
+    assert s.orders.len() == 1 && s.orders[0] is .Share { title, url: shared, .. } && title == "Values" && shared == url
+    s.orders = []
+    handle(mut s, .OpenMenu { at, menu: .PrRow { title: "Values", url: url.clone() } })
+    handle(mut s, .Choose { at: 2 })
+    assert browsed(s) == [url] && s.pr is .None && s.net.out.is_empty()
+}

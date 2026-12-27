@@ -34,6 +34,11 @@ pub fn menu_of(s: State, at: ui.Rect, kind: MenuKind) -> Menu {
             for r in s.repos { items.push(mark(r.short, s.prefs.repos.contains(r.id), .Repo { id: r.id.clone() })) }
         }
         .Pr => pr_menu(s, mut items)
+        .PrRow { title, url } => {
+            items.push(item("Copy link", copied(url)))
+            items.push(item("Share", .Do { order: .Share { title: title.clone(), url: url.clone(), at } }))
+            items.push(item("Open in Azure DevOps", .Do { order: .Browse { url: url.clone() } }))
+        }
         .Vote => {
             let .Some(p) = s.pr else { return Menu { at, items: [] } }
             let .Some(d) = p.detail.value else { return Menu { at, items: [] } }
@@ -108,7 +113,7 @@ pub fn menu_of(s: State, at: ui.Rect, kind: MenuKind) -> Menu {
             for p in s.runnable() { items.push(mark(p.name, p.id == now, .UsePipeline { id: p.id })) }
         }
     }
-    Menu { at, items: move items, stays }
+    Menu { at, items: move items, stays, row: match kind { .PrRow { url, .. } => url.clone(), _ => "" } }
 }
 
 pub fn State.runnable(s: State) -> Vec<Pipeline> { [p.clone() for p in s.pipelines if p.canRun && s.in_repos(p.repoId)] }

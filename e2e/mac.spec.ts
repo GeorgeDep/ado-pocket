@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './app';
 
 const adoUrl = (page: Page) =>
@@ -639,4 +639,109 @@ test('opens a deleted file as it was', async ({ app }) => {
   const page = await app.open('/pr/101/changes/src/removed.py');
   await page.getByRole('button', { name: 'View file' }).click();
   await expect(page.locator('.code-pane .ln').first()).toHaveText(/def gone/);
+});
+
+test('a right click or the keyboard opens the menu of a pull request', async ({ app }) => {
+  const page = await app.open('/');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const row = page.getByRole('link', { name: /Spell out one hundred/ });
+  await expect(row).toHaveAttribute('aria-haspopup', 'menu');
+  const box = (await row.boundingBox()) ?? { x: 0, y: 0 };
+  await row.click({ button: 'right', position: { x: 90, y: 20 } });
+  const menu = page.locator('.popover');
+  await expect(menu.getByRole('menuitem')).toHaveText(['Copy link', 'Open in Azure DevOps']);
+  const at = (await menu.boundingBox()) ?? { x: 0, y: 0 };
+  expect([Math.round(at.x - box.x), Math.round(at.y - box.y)]).toEqual([90, 20]);
+  await menu.getByRole('menuitem', { name: 'Copy link' }).click();
+  await expect(page.getByText('Copied')).toBeVisible();
+  await expect(menu).toHaveCount(0);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `${await adoUrl(page)}/Web%20Shop/_git/acme-shop-app/pullrequest/101`,
+  );
+
+  for (const key of ['Shift+F10', 'ContextMenu']) {
+    await row.focus();
+    await page.keyboard.press(key);
+    await expect(menu.getByRole('menuitem', { name: 'Copy link' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('menuitem', { name: 'Open in Azure DevOps' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(row).toBeFocused();
+  }
+  await expect(page).toHaveURL(`${app.url}/`);
+  expect(await app.writes()).toEqual([]);
+});
+
+test('every row that stands for a pull request has the menu', async ({ app }) => {
+  const page = await app.open('/');
+  const copies = async (name: RegExp) => {
+    await page.getByRole('link', { name }).last().click({ button: 'right' });
+    await expect(page.locator('.popover').getByRole('menuitem').first()).toHaveText('Copy link');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.popover')).toHaveCount(0);
+  };
+  await page.getByLabel('Filter pull requests').fill('torres one pass');
+  await copies(/Load the orders in one pass/);
+  await page.goto(`${app.url}/pipelines`);
+  await page.getByRole('tab', { name: 'Environments' }).click();
+  await page.getByRole('button', { name: '3 pull requests, 1 commit waiting' }).click();
+  await copies(/Page through the orders/);
+  await page.goto(`${app.url}/runs/9001`);
+  await copies(/#90 Finished earlier/);
+  await page.goto(`${app.url}/items/4321`);
+  await copies(/!101/);
+});
+
+test("the browser keeps its own menu on selected text, a comment's link and a field", async ({ app }) => {
+  const page = await app.open('/pr/101');
+  await page.evaluate(() => {
+    window.addEventListener('contextmenu', (e) => {
+      document.title = e.defaultPrevented ? 'ours' : 'its own';
+      e.preventDefault();
+    });
+  });
+  const answer = async (el: Locator) => {
+    await page.evaluate(() => {
+      document.title = '';
+    });
+    await el.click({ button: 'right' });
+    await expect(page).toHaveTitle(/./);
+    return page.title();
+  };
+  const row = page.getByRole('link', { name: /Spell out one hundred/ });
+  expect(await answer(row)).toBe('ours');
+  await page.keyboard.press('Escape');
+  await row.locator('.pr-title').evaluate((el) => window.getSelection()?.selectAllChildren(el));
+  expect(await answer(row.locator('.pr-title'))).toBe('its own');
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
+  expect(await answer(page.locator('.markdown a').first())).toBe('its own');
+  expect(await answer(page.getByLabel('Filter pull requests'))).toBe('its own');
+  await expect(page.locator('.popover')).toHaveCount(0);
+});
+
+test('copies the link of a pull request without a secure address too', async ({ page, macApp }) => {
+  await page.goto(`${macApp.url}/join#${await macApp.code()}`);
+  await expect(page.getByRole('heading', { name: /To review/ })).toBeVisible();
+  await page.evaluate(() => {
+    document.addEventListener('copy', () => {
+      document.title = (document.activeElement as HTMLTextAreaElement).value;
+    });
+  });
+  const copied = /_git\/acme-shop-app\/pullrequest\/101$/;
+  await page.getByRole('link', { name: /Spell out one hundred/ }).click({ button: 'right' });
+  await expect(page.locator('.popover').getByRole('menuitem')).toHaveText([
+    'Copy link',
+    'Open in Azure DevOps',
+  ]);
+  await page.getByRole('menuitem', { name: 'Copy link' }).click();
+  await expect(page.getByText('Copied')).toBeVisible();
+  await expect(page).toHaveTitle(copied);
+  await page.getByRole('link', { name: /Spell out one hundred/ }).click();
+  await page.evaluate(() => {
+    document.title = '';
+  });
+  await page.getByRole('button', { name: 'Pull request', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Copy link' }).click();
+  await expect(page).toHaveTitle(copied, { timeout: 2000 });
 });

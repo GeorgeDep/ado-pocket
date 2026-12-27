@@ -1,7 +1,7 @@
 import type { Board, Team, Ticket, TicketPr, TicketRef } from '../../shared/types';
 import { projectId, resolveMentions } from '../ado/api';
 import { AdoError } from '../ado/client';
-import { person, shortName } from '../ado/map';
+import { person, prAddress, shortName } from '../ado/map';
 import { cached } from '../cached';
 import { config } from '../config';
 import { mapLimited } from '../limited';
@@ -145,16 +145,18 @@ export function createBoards() {
     });
     const found = await mapLimited(links.slice(-LINKED_PRS), CONCURRENCY, ({ owner, id }) =>
       ado.linkedPr(owner, id).then(
-        (pr): TicketPr => ({
-          id: pr.pullRequestId,
-          title: pr.title,
-          status: pr.status,
-          isDraft: pr.isDraft,
-          url:
-            owner.toLowerCase() === own.toLowerCase()
-              ? null
-              : `${config.adoBase}/${owner}/_git/${encodeURIComponent(pr.repository.name)}/pullrequest/${id}`,
-        }),
+        (pr): TicketPr => {
+          const ours = owner.toLowerCase() === own.toLowerCase();
+          const link = prAddress(pr.repository.name, pr.pullRequestId, ours ? undefined : owner);
+          return {
+            id: pr.pullRequestId,
+            title: pr.title,
+            status: pr.status,
+            isDraft: pr.isDraft,
+            url: ours ? null : link,
+            link,
+          };
+        },
         (e) => {
           if (ado.isRefused(e)) return null;
           throw e;

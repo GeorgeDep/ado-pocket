@@ -31,6 +31,8 @@ export function shortName(name: string): string {
 }
 export const person = (i: RawIdentity): Person => ({ id: i.id, name: shortName(i.displayName) });
 export const branchName = (ref: string) => ref.replace(/^refs\/heads\//, '');
+export const prAddress = (repo: string, id: number, project = config.adoProject) =>
+  `${config.adoBase}/${project}/_git/${encodeURIComponent(repo)}/pullrequest/${id}`;
 export const refName = (branch: string) => (branch.startsWith('refs/') ? branch : `refs/heads/${branch}`);
 
 export function classify(pr: Pick<RawPr, 'createdBy' | 'reviewers'>, me: Me): Group {
@@ -73,6 +75,7 @@ export function summary(
     conflicts: pr.mergeStatus === 'conflicts',
     autoComplete: Boolean(pr.autoCompleteSetBy),
     headSha: pr.lastMergeSourceCommit?.commitId ?? '',
+    url: prAddress(pr.repository.name, pr.pullRequestId),
     ...extra,
   };
 }

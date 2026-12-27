@@ -15,7 +15,7 @@ import { setPrefs, usePrefs } from './prefs';
 import { navigate, paths, type Section } from './router';
 import { usePhone } from './ui/hooks';
 import { Link } from './ui/Link';
-import { Menu, type MenuItem } from './ui/Menu';
+import { Menu, type MenuItem, type rowMenu } from './ui/Menu';
 import { PullRefresh } from './ui/PullRefresh';
 import { toast } from './ui/Toast';
 
@@ -167,12 +167,20 @@ export function ListFrame(props: FrameProps) {
   );
 }
 
-type RowProps = { to: string; over?: boolean; selected: boolean; unread?: boolean; children: ReactNode };
+type RowProps = {
+  to: string;
+  over?: boolean;
+  selected: boolean;
+  unread?: boolean;
+  menu?: ReturnType<typeof rowMenu>;
+  children: ReactNode;
+};
 
-export function ListRow({ to, over, selected, unread, children }: RowProps) {
+export function ListRow({ to, over, selected, unread, menu, children }: RowProps) {
   return (
     <li>
       <Link
+        {...menu}
         to={to}
         over={over}
         className="pr-row"
