@@ -130,7 +130,6 @@ enum Slot { Name { text: str }, Ticket { card: Card, lines: Setting }, Room { ta
 /// One lane and half of a column: its tickets are the slots `from` until `to`, under a heading at `head` if it has one.
 struct LanePart { lane: str, done: bool, head: u64, from: u64, to: u64 }
 struct Lane { id: str, name: str, count: str, slots: Vec<Slot> = [], reel: Reel, parts: Vec<LanePart> = [], takes: bool = true, latest_first: bool = false }
-/// Where the card in the air would land: before the slot `slot` of the column `lane`.
 struct Aim { lane: u64, slot: u64, to: Place }
 
 pub struct BoardLook {
@@ -293,13 +292,11 @@ fn aim_at(lane: Lane, i: u64, y: f32, room: f32, now: Option<Aim>, home: Option<
     .Some(aim_for(lane, i, part, slot))
 }
 
-/// How fast to scroll for a card this near to one of two edges, in points a millisecond: below zero towards the first.
 fn pull(at: f32, first: f32, last: f32) -> f32 {
     let near = std.num.max(at - (last - HAUL_ZONE), 0.0) - std.num.max(first + HAUL_ZONE - at, 0.0)
     std.num.clamp(near / HAUL_ZONE, -1.0, 1.0) * HAUL_SPEED
 }
 
-/// Scrolls the board along with a card near its edges, and finds where the card would land.
 priv fn carry_over(mut look: Look, s: State, c: Carry, wide: f32, tall: f32) {
     let passed = std.num.clamp(s.clock.now - look.board.hauled, 0, 40).to_f32()
     look.board.hauled = s.clock.now
@@ -314,7 +311,6 @@ priv fn carry_over(mut look: Look, s: State, c: Carry, wide: f32, tall: f32) {
     look.board.aim = aim_at(look.board.lanes[i], i, middle, c.tall + CARD_GAP, look.board.aim, look.board.home)
 }
 
-/// The card at a point of the board, ready to be carried from there.
 priv fn BoardLook.card_at(b: BoardLook, e: ui.InputEvent, wide: f32) -> Option<Carry> {
     let y = e.y - COLUMN_HEAD
     if y < 0.0 || b.lanes.is_empty() || e.x + b.across.y >= b.across.tall() { return .None }

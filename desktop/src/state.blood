@@ -327,7 +327,6 @@ pub struct State {
     pub made: u64 = 0
     pub undo: Option<Undo> = .None
     pub carry: Option<Carry> = .None
-    /// The Mac is set to reduce motion.
     pub still: bool = false
 
     pub texts: Map<str, str> = std.Map.new<str, str>()

@@ -5,7 +5,6 @@ import { useChosenBoard } from './Board';
 import { moveTicket, useMoved } from './moves';
 import { accepts, find, inGroup, type Place } from './places';
 
-/** The board on screen, when this ticket is on it and may be moved. */
 export function useTicketBoard(id: number): Board | null {
   const board = useMoved(useChosenBoard(true).query.data);
   return board?.canMove && find(board.columns, id) ? board : null;

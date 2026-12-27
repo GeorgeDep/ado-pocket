@@ -11,7 +11,6 @@ export const byOrder = (a: Pick<Card, 'id' | 'order'>, b: Pick<Card, 'id' | 'ord
   return x === y ? a.id - b.id : x - y;
 };
 
-/** The parts of a column in the order of the board: those with cards, or `every` one. */
 export function arranged(
   { split }: { split: boolean },
   lanes: Lane[],

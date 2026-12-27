@@ -45,13 +45,11 @@ const cardIn = (target: EventTarget | null) =>
   (target as Element | null)?.closest<HTMLElement>('li[data-ticket]');
 const gapIn = (track: HTMLElement | null) => track?.querySelector<HTMLElement>('.card-gap') ?? null;
 
-/** How fast to scroll for a card this near to one of two edges: below zero towards the first. */
 function pull(at: number, first: number, last: number, zone: number): number {
   const near = Math.max(0, first + zone - at) - Math.max(0, at - (last - zone));
   return -Math.max(-1, Math.min(1, near / zone)) * SCROLL_SPEED;
 }
 
-/** Keeps something at the same height on screen when what is above it in its column has changed. */
 function holdAt(el: HTMLElement | null | undefined, top: number) {
   const scroller = el?.closest('.scroll');
   if (el && scroller) scroller.scrollTop += el.getBoundingClientRect().top - top;
