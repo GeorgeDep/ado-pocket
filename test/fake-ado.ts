@@ -17,6 +17,7 @@ import { buildApiFixture, buildFixture, commitFiles } from './fixture-repo';
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 export const OTHER_PROJECT = '55555555-5555-4555-8555-555555555555';
 export const PROJECT_NAME = 'Web Shop';
+export const ASKED_AT = 'x-asked-at';
 export const REPO = '22222222-2222-4222-8222-222222222222';
 export const LOCKED_REPO = '33333333-3333-4333-8333-333333333333';
 export const API_REPO = '44444444-4444-4444-8444-444444444444';
@@ -330,6 +331,12 @@ export function createFakeAdo(root: string, port = 0) {
   const findThread = (pr: string, thread: string) =>
     state.threads.get(Number(pr))?.find((t) => t.id === Number(thread));
 
+  app.use(async (c, next) => {
+    await next();
+    const askedAt = c.req.header(ASKED_AT);
+    if (!askedAt || !c.res.headers.get('content-type')?.includes('json')) return;
+    c.res = new Response((await c.res.text()).replaceAll(base, askedAt), c.res);
+  });
   app.use(async (c, next) => {
     if (state.signedOut) return c.text('<html>sign in</html>', 203 as 200);
     if (c.req.header('authorization') !== 'Bearer fake') return c.text('', 401);

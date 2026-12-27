@@ -14,6 +14,7 @@ import type {
   PrDetail,
   PrSummary,
   Session,
+  Ticket,
 } from '../shared/types';
 import { type Engine, startEngine } from './engine';
 import { ado, root } from './env';
@@ -99,6 +100,29 @@ test('someone new signs in with Microsoft, picks a project and reviews, with no 
   expect(typed.paths).toEqual(['lib/table.ts']);
   const whole = await app.ok<CodeFile>('GET', `${code}/file?commit=${pr.headSha}&path=lib/table.ts`);
   expect(whole).toMatchObject({ kind: 'text', total: 3000 });
+});
+
+test('pictures of tickets and pull requests open for someone signed in with Microsoft', async () => {
+  const app = await engine('pictures', { account: { kind: 'microsoft' }, project });
+  await app.ok('POST', '/desktop/sign-in', {});
+  await app.ok('GET', '/desktop/sign-in');
+  const ticket = await app.ok<Ticket>('GET', '/tickets/4321');
+  const pr = await app.ok<PrDetail>('GET', '/prs/101');
+  expect(JSON.stringify([ticket, pr])).not.toContain(ado.url);
+  const pictures = [...ticket.texts, ...ticket.comments, { content: pr.description }].flatMap((t) =>
+    [...t.content.matchAll(/!\[([^\]]+)\]\(([^)]+)\)/g)].map(([, name = '', url = '']) => ({ name, url })),
+  );
+  expect(pictures.map((p) => p.name)).toEqual([
+    'Basket on a phone',
+    'Basket with the fix',
+    'Before',
+    'After',
+  ]);
+  for (const { name, url } of pictures) {
+    const res = await app.send('GET', `/attachment?${new URLSearchParams({ url })}`);
+    expect([name, res.status, res.headers.get('content-type')]).toEqual([name, 200, 'image/svg+xml']);
+    expect(await res.text()).toContain(`>${name}</text>`);
+  }
 });
 
 test('an access token works in place of a Microsoft sign-in, and a wrong one says so', async () => {
