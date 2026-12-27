@@ -80,6 +80,7 @@ pub fn answer(mut s: State, ask: Ask, status: i32, body: [u8]) {
         .Teams => if read<Vec<Team>>(status, body) is .Some(x) { teams_came(mut s, x) }
         .Board { path } => board_came(mut s, path, status, body)
         .Ticket { path } => ticket_came(mut s, path, status, body)
+        .Moved { n } => move_came(mut s, n, status, body)
         .Run { id } => {
             let was = s.watches_run()
             edit(mut s.run, { mut r => if r.id == id { let _ = settle(mut r.detail, status, body) } })

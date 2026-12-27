@@ -11,10 +11,11 @@ import { usePhone } from '../ui/hooks';
 import { Link } from '../ui/Link';
 import { Menu, type MenuItem } from '../ui/Menu';
 import { PullRefresh } from '../ui/PullRefresh';
+import { toast } from '../ui/Toast';
 import { TypeIcon } from './bits';
 import { type Carried, useCarry } from './carry';
 import { KeepPlace } from './KeepPlace';
-import { moveTicket, undoMove, useMoved } from './moves';
+import { moveTicket, useMoved } from './moves';
 import { accepts, indexIn, inGroup, withEveryGroup } from './places';
 
 const PLACE = 'board-column';
@@ -144,7 +145,7 @@ export function BoardPane({ me, hidden, selected, tabs, onSettings }: Props) {
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.key !== 'z') return;
       if ((e.target as Element).matches('input, textarea')) return;
       e.preventDefault();
-      undoMove();
+      toast.act();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

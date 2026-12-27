@@ -51,7 +51,7 @@ pub fn Reel.at(r: Reel, y: f32) -> u64 {
 
 pub fn Reel.draw(r: Reel, ink: ui.Color, mut v: ui.View<Msg>, key: str, drag: |Option<f32>| -> Msg, row: |mut ui.View<Msg>, u64| -> ()) {
     if r.len() == 0 { return }
-    let first = r.at(-60.0)
+    let first = r.at(-100.0)
     let end = std.num.min(r.at(r.view + 60.0) + 1, r.len())
     v.list(key, ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first, end, anchor: first, top: r.tops[first] - r.y, sticky: .None, count: r.len() }) { mut v =>
         for i in first..end { v.col_ix(i, ui.Box { w: .Fill, h: .Fixed(r.tops[i + 1] - r.tops[i]) }) { mut v => row(mut v, i) } }

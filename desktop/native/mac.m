@@ -327,6 +327,8 @@ int32_t pocket_dark(void) {
     return [name isEqualToString:NSAppearanceNameDarkAqua];
 }
 
+int32_t pocket_still(void) { return [NSWorkspace sharedWorkspace].accessibilityDisplayShouldReduceMotion; }
+
 static CTFontRef font_of(float size, uint32_t face) {
     static CTFontRef kept[8][64];
     uint32_t slot = (uint32_t)lroundf(size * 2.0f);

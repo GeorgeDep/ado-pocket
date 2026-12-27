@@ -105,9 +105,11 @@ pub fn menu_of(s: State, at: ui.Rect, kind: MenuKind) -> Menu {
             }
         }
         .Ticket => if s.ticket is .Some(t) { if t.detail.value is .Some(d) {
+            if s.can_move(d.id) { items.push(item("Move", .OpenMenu { at, menu: .Move { id: d.id } })); items.push(.Line) }
             items.push(item("Copy link", copied(d.url)))
             items.push(item("Open in Azure DevOps", .Do { order: .Browse { url: d.url.clone() } }))
         } }
+        .Move { id } => items = move_items(s, id)
         .Pipelines => {
             let now: u64 = if s.sheets.is_empty() { 0 } else { match s.sheets[s.sheets.len() - 1] { .NewRun { pipeline, .. } => pipeline, _ => 0 } }
             for p in s.runnable() { items.push(mark(p.name, p.id == now, .UsePipeline { id: p.id })) }

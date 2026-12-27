@@ -88,6 +88,7 @@ pub enum Ask {
     Teams
     Board { path: str }
     Ticket { path: str }
+    Moved { n: u64 }
     Picture { url: str }
     Upload { area: str }
     Feed
@@ -242,7 +243,7 @@ pub enum Sheet {
 @derive(Copy, Eq)
 pub enum PeopleFor { Reviewer { pr: u64 }, NewPr }
 
-pub struct Toast { pub text: str, pub bad: bool = false, pub at: i64 = 0 }
+pub struct Toast { pub text: str, pub bad: bool = false, pub at: i64 = 0, pub undo: bool = false }
 
 @derive(Eq, std.Json)
 pub struct Unsent { pub area: str, pub text: str }
@@ -322,6 +323,12 @@ pub struct State {
     pub ticket: Option<TicketView> = .None
     /// How far each column was scrolled so far, by its id; the board itself, sideways, has an empty one.
     pub slides: Map<str, Wheel> = std.Map.new<str, Wheel>()
+    pub moves: Vec<Made> = []
+    pub made: u64 = 0
+    pub undo: Option<Undo> = .None
+    pub carry: Option<Carry> = .None
+    /// The Mac is set to reduce motion.
+    pub still: bool = false
 
     pub texts: Map<str, str> = std.Map.new<str, str>()
     pub areas: Map<str, TextArea> = std.Map.new<str, TextArea>()
@@ -485,6 +492,12 @@ pub enum Msg {
     CloseTicket
     Slide { column: str, by: f32 }
     Drag { column: str, by: Option<f32> }
+    Grab { carry: Carry }
+    Carry { x: f32, y: f32 }
+    LetGo { to: Option<Place> }
+    Haul
+    MoveTicket { id: u64, to: Place }
+    UndoMove
     AddReviewer { person: Person }
     DropReviewer { id: str }
     Merge { bypass: bool }
@@ -526,6 +539,7 @@ pub enum MenuKind {
     Board
     Sprint
     Ticket
+    Move { id: u64 }
 }
 
 pub fn edit<T: std.Storable>(mut slot: Option<T>, body: |mut T| -> ()) {
