@@ -3626,15 +3626,16 @@ select:focus-visible {
       display: none;
     }
   }
-  .nav-bar .sprint-pick .ellipsis {
+  .nav-bar .sprint-pick span {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
-    max-width: 126px;
+    max-width: 136px;
+    overflow: hidden;
     font-size: var(--text-small);
     line-height: 1.25;
     text-align: left;
-    white-space: normal;
+    white-space: pre-line;
   }
   .board-names {
     position: relative;

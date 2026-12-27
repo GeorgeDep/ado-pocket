@@ -212,17 +212,40 @@ test('keeps the filter and the tabs in place from section to section', async ({ 
 
 test.describe('with a sprint that has a long name', () => {
   test.use({ serviceWorkers: 'block' });
+  const rename = (page: Page, url: RegExp, from: string, to: string) =>
+    page.route(url, async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replaceAll(JSON.stringify(from), JSON.stringify(to));
+      await route.fulfill({ response, body });
+    });
+
+  test('shows the name of the board and of the sprint whole on a large phone', async ({ app, page }) => {
+    await rename(page, /\/api\/boards$/, 'Checkout', 'Order Processing Team');
+    await rename(page, /\/api\/board\?/, 'Sprint 24', 'Supplyline Sprint 24');
+    await page.setViewportSize({ width: 440, height: 956 });
+    await app.open('/board');
+    const sprint = here(page).getByRole('button', { name: 'Choose a sprint' });
+    await sprint.tap();
+    await page.getByRole('menuitemradio', { name: /^Current/ }).tap();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const board = here(page).getByRole('button', { name: 'Choose a board' });
+    for (const name of [
+      board.getByText('Order Processing Team · Stories'),
+      sprint.getByText('Supplyline Sprint 24'),
+    ]) {
+      await expect(name).toBeInViewport({ ratio: 1 });
+      expect(
+        await name.evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]),
+      ).toEqual([0, 0]);
+    }
+  });
   for (const size of [75, 100, 130]) {
     test(`shows a long sprint in the title at a text size of ${size} %`, async ({ app, page }) => {
       await page.addInitScript((size) => {
         const prefs = JSON.parse(localStorage.getItem('prefs') ?? '{}');
         localStorage.setItem('prefs', JSON.stringify({ ...prefs, size }));
       }, size);
-      await page.route(/\/api\/board\?/, async (route) => {
-        const response = await route.fetch();
-        const body = (await response.text()).replaceAll('"Sprint 24"', '"Northwind Platform Sprint 24"');
-        await route.fulfill({ response, body });
-      });
+      await rename(page, /\/api\/board\?/, 'Sprint 24', 'Northwind Platform Sprint 24');
       await app.open('/board');
       const sprint = here(page).getByRole('button', { name: 'Choose a sprint' });
       await sprint.tap();
