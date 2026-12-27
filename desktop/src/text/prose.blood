@@ -23,9 +23,13 @@ pub struct Setting {
 
 priv const CODE_PAD: f32 = 3.5
 
-pub struct Widths { priv at: Map<u64, f32> = std.Map.new<u64, f32>() }
+pub struct Widths {
+    priv at: Map<u64, f32> = std.Map.new<u64, f32>()
+    priv clamped: Map<u64, str> = std.Map.new<u64, str>()
+}
 
 priv const MOST_WORDS: u64 = 40_000
+priv const MOST_CLAMPED: u64 = 4_000
 
 pub fn Widths.of(mut w: Widths, text: str, font: ui.Font) -> f32 needs { Mac } {
     if text.is_empty() { return 0.0 }
@@ -151,6 +155,15 @@ pub fn Widths.cut(mut w: Widths, text: str, font: ui.Font, room: f32) -> str nee
 
 /// `text`, cut with an ellipsis to take at most `most` lines of `room`.
 pub fn Widths.clamp(mut w: Widths, text: str, font: ui.Font, room: f32, most: u64) -> str needs { Mac } {
+    let key = std.hash.fnv1a_from(std.hash.mix64(std.hash.mix64(font_bits(font)) ^ room.to_bits().to_u64() ^ most << 32), text)
+    if w.clamped.lookup(key) is .Some(known) { return known.clone() }
+    let short = w.clamp_anew(text, font, room, most)
+    if w.clamped.len() >= MOST_CLAMPED { w.clamped = [] }
+    w.clamped.insert(key, short.clone())
+    short
+}
+
+priv fn Widths.clamp_anew(mut w: Widths, text: str, font: ui.Font, room: f32, most: u64) -> str needs { Mac } {
     if w.of(text, font) <= room { return text.clone() }
     let set = set_runs(mut w, [Run { text: text.clone(), font, ink: clear() }], room)
     if set.lines <= most { return text.clone() }
