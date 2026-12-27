@@ -34,9 +34,9 @@ afterAll(() => {
   close();
 });
 
-const board = async (team = STOREFRONT) =>
+const board = async (team = STOREFRONT, sprint = '') =>
   (
-    await request(`/api/board?${new URLSearchParams({ team })}`, { headers: { cookie } })
+    await request(`/api/board?${new URLSearchParams({ team, sprint })}`, { headers: { cookie } })
   ).json() as Promise<Board>;
 const cardsOf = (b: Board) => b.columns.flatMap((c) => c.groups.flatMap((g) => g.cards));
 
@@ -275,6 +275,46 @@ test('moves a ticket that is not among the loaded ones, next to others that are 
   const rank = boards.tickets.get(4402)?.rank;
   expect(rank).toBeLessThan(5203);
   expect(rank).toBeGreaterThan(5190);
+});
+
+test('moves a ticket of an old sprint while the board is narrowed to it', async () => {
+  const whole = await board();
+  const sprint = whole.sprints.find((s) => s.name === 'Sprint 1')?.id;
+  const inSprint = async (column: string) =>
+    (await board(STOREFRONT, sprint)).columns
+      .find((c) => c.name === column)
+      ?.groups[0]?.cards.map((c) => c.id);
+  expect(cardsOf(whole).map((c) => c.id)).not.toContain(3000);
+  expect(await inSprint('Closed')).toEqual([3000]);
+  await moved(3000, { column: 'Testing', rev: 3 });
+  expect(await inSprint('Testing')).toEqual([3000]);
+  expect(await inSprint('Closed')).toBeUndefined();
+});
+
+test('lands next to the tickets of its sprint, whatever other sprints have between them', async () => {
+  const narrowed = async () => {
+    const { sprints } = await board();
+    const { columns } = await board(STOREFRONT, sprints.find((s) => s.name === 'Sprint 24')?.id);
+    return columns.find((c) => c.name === 'New')?.groups[0]?.cards.map((c) => c.id);
+  };
+  const { sprint } = boards.tickets.get(4326) ?? {};
+  expect(await narrowed()).toEqual([4331, 4333]);
+  await moved(4326, { column: 'New', after: 4331, before: 4333 });
+  expect(await narrowed()).toEqual([4331, 4326, 4333]);
+  expect((await idsIn('New'))?.slice(0, 5)).toEqual([4330, 4331, 4326, 4332, 4333]);
+  await moved(4325, { column: 'New', before: 4331 });
+  expect(await narrowed()).toEqual([4325, 4331, 4326, 4333]);
+  expect((await idsIn('New'))?.slice(0, 3)).toEqual([4330, 4325, 4331]);
+  expect(written()).toEqual([
+    ['test', '/rev', 3],
+    ['add', '/fields/Kanban.Column', 'New'],
+    ['add', '/fields/Microsoft.VSTS.Common.StackRank', 4331.5],
+    ['test', '/rev', 3],
+    ['add', '/fields/Kanban.Column', 'New'],
+    ['add', '/fields/Microsoft.VSTS.Common.StackRank', 4330.5],
+  ]);
+  expect(sprint).toMatch(/Sprint 24$/);
+  expect(boards.tickets.get(4326)?.sprint).toBe(sprint);
 });
 
 test('refuses a ticket of another area, project, type or column', async () => {

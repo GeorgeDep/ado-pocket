@@ -124,11 +124,12 @@ export function useCarry(options: Options) {
       gliding(() => show({ ...now, to, named }), { carried: now.card.id });
     };
 
-    const nameUnder = ({ x }: Point) =>
-      [...(latest.current.names.current?.children ?? [])].findIndex((name) => {
-        const { left, right } = name.getBoundingClientRect();
-        return x >= left && x < right;
-      });
+    const isWithin = (el: Element, x: number) => {
+      const { left, right } = el.getBoundingClientRect();
+      return x >= left && x < right;
+    };
+    const nameUnder = (strip: HTMLElement, { x }: Point) =>
+      isWithin(strip, x) ? [...strip.children].findIndex((name) => isWithin(name, x)) : -1;
 
     const placeUnder = ({ card, from, rect, start, at }: Flight): Place | null => {
       const { columns } = latest.current;
@@ -188,8 +189,9 @@ export function useCarry(options: Options) {
       overNames.current = strip !== null && at.y < area.top;
       air.classList.toggle('over-names', overNames.current);
       if (strip && overNames.current) {
-        strip.scrollLeft += pull(at.x, area.left, area.right, SCROLL_ZONE) * passed;
-        const named = nameUnder(at);
+        const { left, right } = strip.getBoundingClientRect();
+        strip.scrollLeft += pull(at.x, left, right, SCROLL_ZONE) * passed;
+        const named = nameUnder(strip, at);
         const column = columns[named];
         if (!column) aim(null);
         else if (!accepts(column, card.type)) aim(null);
@@ -202,10 +204,7 @@ export function useCarry(options: Options) {
         else if (side === 0) flight.hold = null;
         else if (held(`${side}`, now, EDGE_HOLD_MS, NEXT_EDGE_HOLD_MS) && columns[shown + side])
           go(shown + side, behavior);
-        const under = [...track.children].find((s) => {
-          const { left, right } = s.getBoundingClientRect();
-          return at.x >= left && at.x < right;
-        });
+        const under = [...track.children].find((s) => isWithin(s, at.x));
         const scroller = under?.querySelector<HTMLElement>('.scroll');
         if (scroller) {
           const { top, bottom } = scroller.getBoundingClientRect();
