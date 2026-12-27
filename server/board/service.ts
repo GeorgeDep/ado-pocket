@@ -2,21 +2,25 @@ import type { Board, MovedTicket, Team, Ticket, TicketMove, TicketPr, TicketRef 
 import { projectId, resolveMentions } from '../ado/api';
 import { AdoError } from '../ado/client';
 import { person, prAddress, shortName } from '../ado/map';
+import { allowed } from '../ado/permissions';
 import { cached } from '../cached';
 import { config } from '../config';
 import { mapLimited } from '../limited';
 import * as ado from './ado';
 import {
+  areaTokens,
   assignee,
   boardColumns,
   boardFields,
   boardQuery,
   field,
+  isPlaced,
   lanesOf,
   placeName,
   placeOf,
   sprintList,
   type Types,
+  ticketQuery,
   ticketRef,
 } from './map';
 import { changesFor, neighbours, rankBetween } from './move';
@@ -87,6 +91,25 @@ export function createBoards() {
     const [team = '', id = ''] = key.split('/');
     return ado.board(team, id);
   });
+  const tokens = remembered(SETUP_MS, async (depth) => areaTokens(await ado.areaTree(Number(depth))));
+  const inWritableAreas = async (items: ado.RawWorkItem[]) => {
+    const areaOf = (item: ado.RawWorkItem) => field(item, 'System.AreaPath');
+    const areas = [...new Set(items.map(areaOf))];
+    try {
+      const depth = Math.max(0, ...areas.map((area) => area.split('\\').length - 1));
+      const known = await tokens(String(depth));
+      const asks = areas.flatMap((area) => {
+        const token = known.get(area);
+        return token ? [{ area, permission: 'editTickets' as const, token }] : [];
+      });
+      const answers = await allowed(asks, { refusable: true });
+      const closed = new Set(asks.filter((_, i) => !answers[i]).map((a) => a.area));
+      return items.filter((item) => !closed.has(areaOf(item)));
+    } catch (e) {
+      console.error('Could not read who may edit tickets:', (e as Error).message);
+      return items;
+    }
+  };
   let mayChange: { at: number; answer: Promise<boolean> } | null = null;
   const canWrite = (item: ado.RawWorkItem) => {
     if (!mayChange || Date.now() - mayChange.at > SETUP_MS)
@@ -103,36 +126,41 @@ export function createBoards() {
     }
     return lastSprints.get(team) ?? [];
   };
-  const cards = remembered(CARDS_MS, async (key): Promise<Omit<Board, 'sprints'>> => {
-    const [team = '', id = '', sprint = ''] = key.split('/');
-    const [{ levels, areas, order }, board, known] = await Promise.all([
-      setup(team),
-      layout(`${team}/${id}`),
-      types(),
-    ]);
-    const more = new Set<(typeof PHASES)[number]>();
-    const found = await Promise.all(
-      PHASES.map(async (phase) => {
-        const wiql = boardQuery(board, areas, phase, { order, sprint });
-        if (!wiql) return [];
-        const limit = sprint ? IN_FULL : LIMITS[phase];
-        const ids = await ado.query(wiql, limit + 1);
-        if (ids.length <= limit) return ids;
-        more.add(phase);
-        const mine = boardQuery(board, areas, phase, { order, sprint, mine: true });
-        return [...ids.slice(0, limit), ...(mine ? await ado.query(mine, limit) : [])];
-      }),
-    );
-    const items = await ado.items([...new Set(found.flat())], boardFields(board, order));
-    return {
-      team,
-      level: board.name,
-      levels: levels.map((l) => l.name),
-      lanes: lanesOf(board).map(({ id, name }) => ({ id, name })),
-      canMove: board.canEdit === true && items[0] !== undefined && (await canWrite(items[0])),
-      columns: boardColumns(board, items, known, { order, more }),
-    };
-  });
+  const cards = remembered(
+    CARDS_MS,
+    async (key): Promise<{ board: Omit<Board, 'sprints'>; items: ado.RawWorkItem[] }> => {
+      const [team = '', id = '', sprint = ''] = key.split('/');
+      const [{ levels, areas, order }, raw, known] = await Promise.all([
+        setup(team),
+        layout(`${team}/${id}`),
+        types(),
+      ]);
+      const more = new Set<(typeof PHASES)[number]>();
+      const found = await Promise.all(
+        PHASES.map(async (phase) => {
+          const wiql = boardQuery(raw, areas, phase, { order, sprint });
+          if (!wiql) return [];
+          const limit = sprint ? IN_FULL : LIMITS[phase];
+          const ids = await ado.query(wiql, limit + 1);
+          if (ids.length <= limit) return ids;
+          more.add(phase);
+          const mine = boardQuery(raw, areas, phase, { order, sprint, mine: true });
+          return [...ids.slice(0, limit), ...(mine ? await ado.query(mine, limit) : [])];
+        }),
+      );
+      const items = await ado.items([...new Set(found.flat())], boardFields(raw, order));
+      const [writable] = await inWritableAreas(items);
+      const board = {
+        team,
+        level: raw.name,
+        levels: levels.map((l) => l.name),
+        lanes: lanesOf(raw).map(({ id, name }) => ({ id, name })),
+        canMove: writable !== undefined && (await canWrite(writable)),
+        columns: boardColumns(raw, items, known, { order, more }),
+      };
+      return { board, items };
+    },
+  );
 
   async function columnOf(item: ado.RawWorkItem, team: string): Promise<string | null> {
     const { levels } = await setup(team);
@@ -187,25 +215,24 @@ export function createBoards() {
       if (!level)
         return { team: team.id, level: '', levels: [], sprints: [], lanes: [], canMove: false, columns: [] };
       const sprint = listed.find((s) => (wantedSprint === 'current' ? s.when : s.id) === wantedSprint);
+      const { board } = await cards(`${team.id}/${level.id}/${sprint?.path ?? ''}`);
       return {
-        ...(await cards(`${team.id}/${level.id}/${sprint?.path ?? ''}`)),
+        ...board,
         sprints: listed.map(({ id, name, when }) => ({ id, name, when })),
       };
     },
     async move(id: number, to: TicketMove): Promise<MovedTicket> {
       const team = (await teams()).find((t) => t.id === to.team);
-      const { levels = [], order = null } = team ? await setup(team.id) : {};
+      if (!team) throw new AdoError('There is no such board', 404);
+      const { levels, areas, order } = await setup(team.id);
       const level = levels.find((l) => l.name === to.level);
-      if (!team || !level) throw new AdoError('There is no such board', 404);
+      if (!level) throw new AdoError('There is no such board', 404);
       const key = `${team.id}/${level.id}`;
-      const [raw, board] = await Promise.all([layout(key), cards(`${key}/`)]);
+      const raw = await layout(key);
       const column = raw.columns.find((c) => c.id === to.column);
       const lane = lanesOf(raw).find((l) => l.id === to.lane);
       if (!column || !lane || (to.done && !column.isSplit))
         throw new AdoError('The board has no such place', 400);
-      if (!board.canMove) throw new AdoError('You cannot move tickets on this board', 403);
-      if (!board.columns.some((c) => c.groups.some((g) => g.cards.some((card) => card.id === id))))
-        throw new AdoError('This ticket is not on the board', 404);
       const read = async (...fields: string[]) => {
         const [item] = await ado.items([id], fields);
         if (!item) throw new AdoError('This ticket no longer exists', 404);
@@ -213,12 +240,25 @@ export function createBoards() {
       };
       const changed = () => new AdoError('This ticket was changed meanwhile, so it was not moved', 409);
       try {
-        const item = await read(...boardFields(raw, order));
+        const named = [id, to.after, to.before].filter((one) => one !== null);
+        const wiql = ticketQuery(id, raw, areas);
+        const [{ items }, fresh, found, known] = await Promise.all([
+          cards(`${key}/`),
+          ado.items([...new Set(named)], boardFields(raw, order)),
+          wiql ? ado.query(wiql, 1) : [],
+          types(),
+        ]);
+        const item = fresh.find((one) => one.id === id);
+        if (!item) throw new AdoError('This ticket no longer exists', 404);
+        if (found.length === 0 || !isPlaced(item, raw))
+          throw new AdoError('This ticket is not on the board', 404);
         if (item.rev !== to.rev) throw changed();
         const type = field(item, 'System.WorkItemType');
         if (!column.stateMappings[type])
           throw new AdoError(`${type} tickets do not go in ${column.name}`, 400);
-        const beside = order ? neighbours(board, id, to) : null;
+        const all = new Map([...items, ...fresh].map((one) => [one.id, one]));
+        const columns = boardColumns(raw, [...all.values()], known, { order, more: new Set() });
+        const beside = order ? neighbours(columns, id, to) : null;
         const rank = beside && rankBetween(beside);
         const changes = changesFor(item, raw, { column, lane, done: to.done });
         if (order && typeof rank === 'number') changes.push({ field: order, value: rank });
@@ -296,7 +336,7 @@ export function createBoards() {
       };
     },
     forget() {
-      for (const held of [teams, types, setup, layout, sprints, cards]) held.forget();
+      for (const held of [teams, types, setup, layout, tokens, sprints, cards]) held.forget();
       mayChange = null;
     },
   };

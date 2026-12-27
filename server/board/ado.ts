@@ -21,7 +21,6 @@ export type RawBoard = {
   name: string;
   columns: RawColumn[];
   rows?: { id: string; name: string | null }[];
-  canEdit?: boolean;
   fields: Record<'columnField' | 'rowField' | 'doneField', { referenceName: string }>;
 };
 type RawLevel = { id: string; name: string };
@@ -45,6 +44,7 @@ export type RawSprint = {
     timeFrame: 'past' | 'current' | 'future';
   };
 };
+export type RawArea = { identifier: string; name: string; children?: RawArea[] };
 export type RawWorkItem = {
   id: number;
   rev: number;
@@ -92,6 +92,12 @@ export const backlogs = (team: string) => ado<RawBacklogs>(`${work(team)}/backlo
 export const areas = (team: string) => ado<RawAreas>(`${work(team)}/teamsettings/teamfieldvalues`);
 export const sprints = async (team: string) =>
   (await ado<List<RawSprint>>(`${work(team)}/teamsettings/iterations`, { refusable: true })).value;
+
+export const areaTree = (depth: number) =>
+  ado<RawArea>(`${project}/_apis/wit/classificationnodes/areas`, {
+    query: { $depth: depth },
+    refusable: true,
+  });
 
 export async function query(wiql: string, top: number): Promise<number[]> {
   const { workItems } = await ado<{ workItems: { id: number }[] }>(`${project}/_apis/wit/wiql`, {

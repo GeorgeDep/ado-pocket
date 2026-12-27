@@ -1,7 +1,8 @@
 import { afterAll, beforeEach, expect, test } from 'bun:test';
+import { forgetPermissions } from '../server/ado/permissions';
 import type { Board, MovedTicket, TicketMove } from '../shared/types';
 import { ado } from './env';
-import { STOREFRONT } from './fake-boards';
+import { PAYMENTS, STOREFRONT } from './fake-boards';
 import { harness } from './harness';
 
 const { cookie, request, close } = harness('moving-data');
@@ -19,6 +20,9 @@ function reset() {
   for (const [id, ticket] of structuredClone(seeded)) boards.tickets.set(id, ticket);
   boards.state.access = 'full';
   boards.state.orderRefused = null;
+  ado.state.denied.clear();
+  ado.state.refused = null;
+  forgetPermissions();
   ado.state.writes.length = 0;
 }
 beforeEach(async () => {
@@ -30,15 +34,15 @@ afterAll(() => {
   close();
 });
 
-const board = async (level = 'Stories') =>
+const board = async (team = STOREFRONT) =>
   (
-    await request(`/api/board?${new URLSearchParams({ team: STOREFRONT, level })}`, { headers: { cookie } })
+    await request(`/api/board?${new URLSearchParams({ team })}`, { headers: { cookie } })
   ).json() as Promise<Board>;
 const cardsOf = (b: Board) => b.columns.flatMap((c) => c.groups.flatMap((g) => g.cards));
 
 type Place = Partial<Omit<TicketMove, 'column' | 'lane'>> & { column: string; lane?: string };
 async function placed(id: number, { column, lane = 'Default lane', ...rest }: Place): Promise<TicketMove> {
-  const b = await board();
+  const b = await board(rest.team);
   return {
     team: b.team,
     level: b.level,
@@ -193,18 +197,102 @@ test('a change between reading and writing is caught by Azure DevOps', async () 
   expect(boards.tickets.get(4325)?.state).toBe('New');
 });
 
-test('nobody moves tickets on a board they may not edit, or with a token that cannot write', async () => {
-  for (const access of ['locked', 'reader'] as const) {
-    boards.state.access = access;
+const EDIT_TICKETS = 32;
+const closeArea = (area: string) =>
+  ado.state.denied.add(`${EDIT_TICKETS} ${boards.areaToken(`Web Shop${area}`)}`);
+const signIn = async () => (await request('/api/session', { headers: { cookie } })).json();
+
+test('nobody moves tickets with a token that cannot write, or in areas they may not edit', async () => {
+  const lockedOut = [
+    () => (boards.state.access = 'reader'),
+    () => {
+      boards.state.access = 'full';
+      ado.state.denied.add(EDIT_TICKETS);
+    },
+  ];
+  for (const lock of lockedOut) {
+    lock();
     await post('/refresh');
     const b = await board();
     expect(b.canMove).toBe(false);
     expect(cardsOf(b).length).toBeGreaterThan(20);
     expect((await move(4325, { column: 'Testing' })).status).toBe(403);
   }
+  expect(boards.tickets.get(4325)).toMatchObject({ state: 'New' });
+  expect(await signIn()).toMatchObject({ azure: 'ok' });
+});
+
+test('one area that may be written is enough, and Azure DevOps refuses a ticket of another', async () => {
+  boards.change(4335, { area: '\\Payments\\Refunds' });
+  closeArea('');
+  closeArea('\\Payments');
+  closeArea('\\Platform');
+  await post('/refresh');
+  expect((await board()).canMove).toBe(true);
+  expect(await refusal(await move(4325, { column: 'Testing' }))).toEqual([
+    403,
+    'The current user does not have permissions to save work items under the specified area path.',
+  ]);
+  expect((await moved(4335, { column: 'Testing' })).rev).toBe(5);
+  closeArea('\\Payments\\Refunds');
+  forgetPermissions();
+  await post('/refresh');
+  expect((await board()).canMove).toBe(false);
+});
+
+test('offers moving when the permission cannot be read', async () => {
+  for (const unreadable of [/classificationnodes/, /permissionevaluationbatch/]) {
+    ado.state.refused = unreadable;
+    forgetPermissions();
+    await post('/refresh');
+    expect((await board()).canMove).toBe(true);
+    expect(await signIn()).toMatchObject({ azure: 'ok' });
+  }
+  expect((await moved(4325, { column: 'Testing' })).rev).toBe(4);
+});
+
+test('moves a ticket that is not among the loaded ones, next to others that are not', async () => {
+  const old = [4401, 4402].map((id) => ({
+    id,
+    type: 'User Story',
+    title: `Old ${id}`,
+    area: '\\Payments',
+    state: 'Closed',
+    changedHoursAgo: 400 * 24,
+    rank: id,
+  }));
+  boards.add(...old);
+  for (let id = 5000; id < 5205; id++)
+    boards.add({ id, type: 'User Story', title: `Idea ${id}`, state: 'New', area: '\\Payments', rank: id });
+  await post('/refresh');
+  const shown = cardsOf(await board(PAYMENTS)).map((c) => c.id);
+  for (const id of [4401, 5203, 5204]) expect(shown).not.toContain(id);
+
+  const to = { team: PAYMENTS, column: 'Backlog', rev: 3 };
+  await moved(4401, { ...to, after: 5203, before: 5204 });
+  expect(boards.tickets.get(4401)).toMatchObject({ state: 'New', rank: 5203.5 });
+  await moved(4402, { ...to, before: 5203 });
+  const rank = boards.tickets.get(4402)?.rank;
+  expect(rank).toBeLessThan(5203);
+  expect(rank).toBeGreaterThan(5190);
+});
+
+test('refuses a ticket of another area, project, type or column', async () => {
+  const to = { ...(await placed(4325, { column: 'Testing' })), rev: 3 };
+  const story = { type: 'User Story', title: 'Elsewhere', state: 'New' };
+  boards.add(
+    { ...story, id: 4501, project: 'Warehouse' },
+    { ...story, id: 4502, type: 'Task' },
+    { ...story, id: 4503, on: { [STOREFRONT]: { column: 'A column that is gone' } } },
+  );
+  for (const id of [4501, 4502, 4503])
+    expect([id, ...(await refusal(await post(`/tickets/${id}/move`, to)))]).toEqual([
+      id,
+      404,
+      'This ticket is not on the board',
+    ]);
+  expect((await move(4325, { team: PAYMENTS, column: 'Doing', rev: 3 })).status).toBe(404);
   expect(ado.state.writes).toEqual([]);
-  const session = await request('/api/session', { headers: { cookie } });
-  expect(await session.json()).toMatchObject({ azure: 'ok' });
 });
 
 test('takes only a ticket of the board, a place on it and a revision', async () => {

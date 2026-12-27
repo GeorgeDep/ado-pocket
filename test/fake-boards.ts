@@ -63,6 +63,7 @@ const LEVELS = [
 
 const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
 const guid = (n: number) => `77777777-7777-4777-8777-${String(n).padStart(12, '0')}`;
+const areaId = (path: string) => guid(Number(Bun.hash(path) % 1_000_000_000_000n));
 
 type ColumnSpec = [name: string, state: string, split?: 'split'];
 
@@ -217,6 +218,7 @@ function matcher(where: string, me: RawIdentity, project: string, isIteration: (
     if (token === '@project') return project;
     const [, days] = /^@today\s*-\s*(\d+)$/.exec(token) ?? [];
     if (days) return ago(Number(days) * DAY);
+    if (/^\d+$/.test(token)) return token;
     if (!token.startsWith("'")) throw new Error(`TF51006: ${token} is not a value.`);
     return token.slice(1, -1).replaceAll("''", "'");
   };
@@ -280,14 +282,15 @@ export function createFakeBoards(o: {
   lee: RawIdentity;
   picture: (label: string, color: string) => string;
   linkedPrs: (ticket: number) => string[];
+  mayEdit: (areaToken: string) => boolean;
 }) {
   const { me, ana, lee, project } = o;
   const priya: RawIdentity = { id: 'aaaaaaaa-0000-4000-8000-000000000004', displayName: 'Priya Shah - Acme' };
   const noah: RawIdentity = { id: 'aaaaaaaa-0000-4000-8000-000000000005', displayName: 'Noah Lind' };
   const tickets = new Map<number, Spec>();
-  /** A `reader` has an access token that cannot write tickets, and someone `locked` out may not edit the board. */
+  /** A `reader` has an access token that cannot write tickets. */
   const state = {
-    access: 'full' as 'full' | 'refused' | 'off' | 'reader' | 'locked',
+    access: 'full' as 'full' | 'refused' | 'off' | 'reader',
     asked: [] as string[],
     orderRefused: null as string | null,
     sprints: structuredClone(SPRINTS),
@@ -578,6 +581,25 @@ export function createFakeBoards(o: {
       (s) => iterationOf('path' in s ? s.path : s.sprint) === path,
     );
   const areaOf = (s: Spec) => `${project.name}${s.area ?? ''}`;
+  const uppers = (path: string) => path.split('\\').map((_, i, all) => all.slice(0, i + 1).join('\\'));
+  const areas = () => {
+    const used = [...Object.values(AREAS), ...tickets.values()].map(({ area = '' }) => project.name + area);
+    return [...new Set(used.flatMap(uppers))];
+  };
+  const areaToken = (path: string) =>
+    uppers(path)
+      .map((upper) => `vstfs:///Classification/Node/${areaId(upper)}`)
+      .join(':');
+  function areaTree(path: string, depth: number): object {
+    const inside = areas().filter((area) => uppers(area).at(-2) === path);
+    return {
+      identifier: areaId(path),
+      name: path.split('\\').at(-1),
+      structureType: 'area',
+      hasChildren: inside.length > 0,
+      ...(depth > 0 && inside.length > 0 && { children: inside.map((area) => areaTree(area, depth - 1)) }),
+    };
+  }
   const isOn = (s: Spec, board: BoardSpec) => {
     const area = `${project.name}${AREAS[board.team]?.area}`;
     const inArea = areaOf(s) === area || areaOf(s).startsWith(`${area}\\`);
@@ -695,7 +717,7 @@ export function createFakeBoards(o: {
     const found = ofTeam(c.req.param('team')).find((b) => b.id === board || b.name === board);
     if (!found) return c.json({ message: 'The board does not exist.' }, 404);
     const { team: _team, level: _level, ...raw } = found;
-    return c.json({ ...raw, revision: 3, isValid: true, canEdit: state.access !== 'locked' });
+    return c.json({ ...raw, revision: 3, isValid: true });
   });
   work.get('/backlogconfiguration', (c) => {
     const [epics, features, stories] = LEVELS.map(({ id, name }) => ({ id, name }));
@@ -823,12 +845,23 @@ export function createFakeBoards(o: {
     for (const name of fields.keys())
       if (!['System.State', ORDER].includes(name) && !/^WEF_/.test(name))
         return c.json({ message: `TF401326: Invalid field status 'ReadOnly' for field '${name}'.` }, 400);
+    if (!o.mayEdit(areaToken(areaOf(found))))
+      return c.json(
+        {
+          message:
+            'TF237111: The current user does not have permissions to save work items under the specified area path.',
+        },
+        403,
+      );
     const changed = written(found, fields);
     if (typeof changed === 'string') return c.json({ message: changed }, 400);
     if (c.req.query('validateOnly') !== 'true' && fields.size > 0) change(id, changed);
     const now = tickets.get(id) ?? found;
     return c.json({ id, rev: revOf(now), fields: fieldsOf(now) });
   });
+  api.get(`/${project.name}/_apis/wit/classificationnodes/areas`, (c) =>
+    c.json(areaTree(project.name, Number(c.req.query('$depth') ?? 0))),
+  );
   api.get(`/${project.name}/_apis/wit/workitemtypes`, (c) => c.json({ count: TYPES.length, value: TYPES }));
   api.get(`/${LOCKED_PROJECT}/*`, (c) => c.text('', 401));
   api.get('/_apis/wit/workitems/:id', (c) => {
@@ -891,6 +924,8 @@ export function createFakeBoards(o: {
       base = url;
       seed();
     },
+    areaToken,
+    isArea: (token: string) => areas().some((area) => areaToken(area) === token),
     summaryOf(id: number) {
       const found = tickets.get(id);
       return {
