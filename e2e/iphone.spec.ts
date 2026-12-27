@@ -692,6 +692,29 @@ test('a held card is carried to the next column without anything of Safari in th
   await expect(page).toHaveURL(/\/board$/);
 });
 
+test('a card lands also when Safari does not say that its flight is over', async ({ app }) => {
+  const page = await app.open('/board');
+  const card = here(page).locator('li[data-ticket="4331"] .card');
+  const send = await fingerOn(card);
+  const { x = 0, y = 0 } = (await card.boundingBox()) ?? {};
+  await page.evaluate(() => {
+    const { animate } = Element.prototype;
+    Element.prototype.animate = function (this: Element, ...how: Parameters<typeof animate>) {
+      const flight = animate.apply(this, how);
+      if (this.matches('.card-air')) Object.defineProperty(flight, 'onfinish', { set: () => {} });
+      return flight;
+    };
+  });
+  await send('touchstart', x + 100, y + 30);
+  await expect(page.locator('.card-air')).toBeVisible();
+  const name = await named(page, /^Ready/).boundingBox();
+  await send('touchmove', (name?.x ?? 0) + 20, (name?.y ?? 0) + 10);
+  await expect(page.locator('.board-names [data-named]')).toHaveText('Ready3');
+  await send('touchend', (name?.x ?? 0) + 20, (name?.y ?? 0) + 10);
+  await expect(page.locator('.card-air, .card-gap')).toHaveCount(0);
+  await expect(named(page, /^Ready/)).toHaveText('Ready4');
+});
+
 test('a mouse that is elsewhere does not steer a card that a finger holds', async ({ app }) => {
   const page = await app.open('/board');
   const card = here(page).locator('li[data-ticket="4331"] .card');
