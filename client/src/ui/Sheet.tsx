@@ -1,6 +1,7 @@
 import { XIcon } from '@primer/octicons-react';
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { coverStatusBar } from '../prefs';
 import { usePhone } from './hooks';
 
 const CLOSE_MS = 280;
@@ -38,6 +39,7 @@ export function Sheet({ title, onClose, children, footer, size = 'medium' }: Pro
     dialog.current?.showModal();
     (frame.current?.querySelector<HTMLElement>('[data-autofocus]') ?? frame.current)?.focus();
   }, []);
+  useEffect(() => coverStatusBar('sheet'), []);
   useEffect(() => {
     openSheets.push(close);
     return () => {

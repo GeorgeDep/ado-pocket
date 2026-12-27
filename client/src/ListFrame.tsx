@@ -126,24 +126,21 @@ export function ListFrame(props: FrameProps) {
   return (
     <section className="pane list-pane" aria-label={name} hidden={hidden}>
       {phone ? (
-        <>
-          <header className="nav-bar">
-            <Menu title="Repositories" items={filter.items} className="nav-title">
-              <RepoIcon />
-              <span>{filter.label}</span>
-              <ChevronDownIcon />
-            </Menu>
-            {onAdd && (
-              <button type="button" className="icon-button" aria-label={addLabel} onClick={onAdd}>
-                <PlusIcon size={20} />
-              </button>
-            )}
-            <button type="button" className="icon-button" aria-label="Settings" onClick={onSettings}>
-              <GearIcon size={20} />
+        <header className="nav-bar">
+          <Menu title="Repositories" items={filter.items} className="nav-title">
+            <RepoIcon />
+            <span>{filter.label}</span>
+            <ChevronDownIcon />
+          </Menu>
+          {onAdd && (
+            <button type="button" className="icon-button" aria-label={addLabel} onClick={onAdd}>
+              <PlusIcon size={20} />
             </button>
-          </header>
-          <div className="nav-tabs">{views}</div>
-        </>
+          )}
+          <button type="button" className="icon-button" aria-label="Settings" onClick={onSettings}>
+            <GearIcon size={20} />
+          </button>
+        </header>
       ) : (
         <div className="list-tools">
           {views}
@@ -158,7 +155,12 @@ export function ListFrame(props: FrameProps) {
         </div>
       )}
       <PullRefresh onRefresh={refreshLists}>
-        {phone && <div className="list-search">{search}</div>}
+        {phone && (
+          <>
+            <div className="nav-tools">{search}</div>
+            <div className="nav-tabs">{views}</div>
+          </>
+        )}
         {children}
       </PullRefresh>
     </section>

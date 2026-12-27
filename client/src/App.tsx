@@ -377,7 +377,18 @@ function PrScreen({ id, route, me, onNew, onDialog }: PrScreenProps) {
   ];
   return (
     <>
-      <NavBar title={pr?.title ?? `#${id}`} detail={pr && `#${id} ${pr.repo.short}`}>
+      <NavBar
+        title={pr?.title ?? `#${id}`}
+        detail={pr && `#${id} ${pr.repo.short}`}
+        tabs={
+          <Segmented
+            label="Section"
+            value={tab}
+            options={options}
+            onChange={(t) => navigate(paths.pr(id, t), { replace: true, animate: false })}
+          />
+        }
+      >
         {pr && <FollowPr pr={pr} />}
         {pr && (
           <PrMenu
@@ -387,14 +398,6 @@ function PrScreen({ id, route, me, onNew, onDialog }: PrScreenProps) {
           />
         )}
       </NavBar>
-      <div className="nav-tabs">
-        <Segmented
-          label="Section"
-          value={tab}
-          options={options}
-          onChange={(t) => navigate(paths.pr(id, t), { replace: true, animate: false })}
-        />
-      </div>
       {query.isError && !pr && <Failure error={query.error} onRetry={query.refetch} />}
       {!pr && !query.isError && <Bones rows={14} />}
       {pr && (

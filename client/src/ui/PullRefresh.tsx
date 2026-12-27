@@ -12,6 +12,8 @@ export function PullRefresh({ onRefresh, children, className = '' }: Props) {
 
   const pulled = () => Math.max(0, -(scroller.current?.scrollTop ?? 0));
   const follow = () => {
+    const el = scroller.current;
+    el?.toggleAttribute('data-scrolled', el.scrollTop > 0);
     if (busy) return;
     const progress = Math.min(1, pulled() / TRIGGER);
     spinner.current?.style.setProperty('--pull', String(progress));
