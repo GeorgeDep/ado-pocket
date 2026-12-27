@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { RunDetail } from '../../../shared/types';
 import { useRunAction } from '../api';
+import { useKept } from '../turning';
 import { dismissSheet, Sheet } from '../ui/Sheet';
 import { toast } from '../ui/Toast';
 import { type RunDialog, stageName } from './RunView';
@@ -9,7 +10,7 @@ type Props = { run: RunDetail; dialog: RunDialog; onClose: () => void };
 
 export function RunDialogs({ run, dialog, onClose }: Props) {
   const act = useRunAction(run.id);
-  const [comment, setComment] = useState('');
+  const [comment, setComment] = useKept(`run-comment/${run.id}`, '');
   const [busy, setBusy] = useState(false);
   const send = async (path: string, body: unknown, done: string) => {
     setBusy(true);

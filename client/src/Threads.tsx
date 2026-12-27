@@ -7,7 +7,6 @@ import {
   ThumbsupIcon,
 } from '@primer/octicons-react';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 import { suggestionsIn } from '../../shared/suggestions';
 import type { Comment, Draft, PrDetail, Thread, ThreadStatus } from '../../shared/types';
 import { call, fetchLines, queryClient, useFiles, usePrAction, useSuggestions } from './api';
@@ -18,6 +17,7 @@ import { newId } from './plain';
 import { Tokens } from './pr/Tokens';
 import { everything, navigate, paths } from './router';
 import { SuggestedIn } from './Suggestion';
+import { useKept } from './turning';
 import { Avatar } from './ui/bits';
 import { Menu, type MenuItem } from './ui/Menu';
 import { toast } from './ui/Toast';
@@ -42,8 +42,9 @@ type Props = { pr: PrDetail; thread: Thread; showPlace?: boolean };
 
 export function ThreadCard({ pr, thread, showPlace = false }: Props) {
   const act = usePrAction(pr.id);
-  const [open, setOpen] = useState(isOpen(thread) || thread.status === 'unknown');
-  const [replying, setReplying] = useState(false);
+  const own = `thread/${thread.id}/${showPlace}`;
+  const [open, setOpen] = useKept(`${own}/open`, isOpen(thread) || thread.status === 'unknown');
+  const [replying, setReplying] = useKept(`${own}/reply`, false);
   const first = thread.comments[0];
   if (!first) return null;
 
@@ -76,7 +77,14 @@ export function ThreadCard({ pr, thread, showPlace = false }: Props) {
       {showPlace && thread.anchor && <Place pr={pr} thread={thread} />}
       <div className="thread-comments">
         {thread.comments.map((c) => (
-          <CommentView key={c.id} pr={pr} thread={thread} comment={c} onApplied={() => setOpen(false)} />
+          <CommentView
+            key={c.id}
+            pr={pr}
+            thread={thread}
+            comment={c}
+            own={own}
+            onApplied={() => setOpen(false)}
+          />
         ))}
       </div>
       {replying ? (
@@ -193,11 +201,11 @@ function Place({ pr, thread }: { pr: PrDetail; thread: Thread }) {
   );
 }
 
-type CommentProps = { pr: PrDetail; thread: Thread; comment: Comment; onApplied: () => void };
+type CommentProps = { pr: PrDetail; thread: Thread; comment: Comment; own: string; onApplied: () => void };
 
-function CommentView({ pr, thread, comment, onApplied }: CommentProps) {
+function CommentView({ pr, thread, comment, own, onApplied }: CommentProps) {
   const act = usePrAction(pr.id);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useKept(`${own}/edit/${comment.id}`, false);
   const suggestions = useSuggestions(pr.id, suggestionsIn(comment.content).length > 0);
   const found = (suggestions.data ?? []).filter((s) => s.thread === thread.id && s.comment === comment.id);
   const path = `/threads/${thread.id}/comments/${comment.id}`;
@@ -301,7 +309,7 @@ function CommentView({ pr, thread, comment, onApplied }: CommentProps) {
 }
 
 export function DraftCard({ draft, pr }: { draft: Draft; pr: PrDetail }) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useKept(`draft/${draft.id}`, false);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['drafts', pr.id] });
   const remove = async () => {
     await call('DELETE', `/prs/${pr.id}/drafts/${draft.id}`).catch((e) => toast.error(e.message));

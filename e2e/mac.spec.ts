@@ -616,6 +616,10 @@ test('reads code around a diff and returns to the same place in it', async ({ ap
   await expect(code.locator('.ln[data-at="2500"]')).toBeInViewport();
   await expect(code.locator('.ln[data-at="2500"]')).toHaveAttribute('data-selected', 'true');
   await expect(page).toHaveURL(/code\/lib\/table\.ts\?line=2500$/);
+  await found.getByRole('searchbox').fill('value1500');
+  await found.getByRole('link', { name: /^1500/ }).click();
+  await expect(code.locator('.ln[data-at="1500"]')).toBeInViewport();
+  await found.getByRole('searchbox').fill('value100');
   await found.getByRole('region', { name: 'lib/table.min.js' }).getByRole('link').click();
   await expect(code.locator('.ln')).toHaveCount(1);
   await page.keyboard.press('Escape');

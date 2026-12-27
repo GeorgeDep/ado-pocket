@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { LogLine, RunDetail, RunState } from '../../../shared/types';
 import { isActive, useStepLog } from '../api';
 import { plural, took } from '../format';
+import { useKeptPlace } from '../turning';
 import { Bones, Failure, RunIcon } from '../ui/bits';
 import { useTick } from '../ui/hooks';
 
@@ -47,6 +48,8 @@ export function StepLog({ run, step: id }: { run: RunDetail; step: string }) {
     if (error) error.scrollIntoView({ block: 'center' });
     else el.scrollTop = el.scrollHeight;
   }, [loaded, failed]);
+
+  useKeptPlace(`log/${run.id}/${id}`, scroller, loaded);
 
   if (!step) return <p className="empty">This step is no longer part of the run</p>;
   if (step.log === null) return <p className="empty">{noLog[step.state] ?? 'No log'}</p>;

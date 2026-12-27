@@ -5,6 +5,7 @@ import { usePeople, usePrAction, usePrRuns } from '../api';
 import { TicketLink } from '../board/bits';
 import { StageIcons } from '../pipelines/RunList';
 import { paths } from '../router';
+import { useKept } from '../turning';
 import { Avatar, CheckIconFor, RunIcon, VoteIcon } from '../ui/bits';
 import { Link } from '../ui/Link';
 import { Menu } from '../ui/Menu';
@@ -43,7 +44,7 @@ type Adding = 'person' | 'item' | 'label' | null;
 
 export function Details({ pr }: { pr: PrDetail }) {
   const act = usePrAction(pr.id);
-  const [adding, setAdding] = useState<Adding>(null);
+  const [adding, setAdding] = useKept<Adding>(`adding/${pr.id}`, null);
   const runs = usePrRuns(pr.id).data ?? [];
   const open = pr.status === 'active';
   const close = () => setAdding(null);
@@ -200,7 +201,7 @@ type AskProps = {
 };
 
 function AskSheet({ title, label, numeric, onClose, onSubmit }: AskProps) {
-  const [value, setValue] = useState('');
+  const [value, setValue] = useKept(`ask/${title}`, '');
   const [busy, setBusy] = useState(false);
   const clean = numeric ? value.replace(/\D/g, '') : value.trim();
   const submit = async (e: FormEvent) => {

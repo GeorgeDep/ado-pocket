@@ -1,5 +1,5 @@
 import { KebabHorizontalIcon, ProjectIcon } from '@primer/octicons-react';
-import { useState } from 'react';
+import { useRef } from 'react';
 import type { Ticket, TicketComment, TicketRef } from '../../../shared/types';
 import { ago, fullDate } from '../format';
 import { Markdown } from '../Markdown';
@@ -7,6 +7,7 @@ import { copyText } from '../plain';
 import { Section } from '../pr/Details';
 import { prRowMenu } from '../pr/PrMenu';
 import { paths } from '../router';
+import { useKept, useKeptPlace } from '../turning';
 import { Avatar, PrIcon } from '../ui/bits';
 import { Link } from '../ui/Link';
 import { Menu } from '../ui/Menu';
@@ -15,7 +16,7 @@ import { TicketState, TypeIcon } from './bits';
 import { MoveSheet, useTicketBoard } from './MoveSheet';
 
 export function TicketMenu({ ticket }: { ticket: Ticket }) {
-  const [moving, setMoving] = useState(false);
+  const [moving, setMoving] = useKept(`moving/${ticket.id}`, false);
   const board = useTicketBoard(ticket.id);
   return (
     <>
@@ -44,8 +45,10 @@ export function TicketMenu({ ticket }: { ticket: Ticket }) {
 
 export function TicketView({ ticket }: { ticket: Ticket }) {
   const { column, assignee, texts, parent, children, prs, comments, mentions } = ticket;
+  const root = useRef<HTMLDivElement>(null);
+  useKeptPlace(`ticket/${ticket.id}`, root);
   return (
-    <div className="conversation ticket">
+    <div className="conversation ticket" ref={root}>
       <div className="conversation-main">
         <h1>{ticket.title}</h1>
         <div className="byline">

@@ -1,5 +1,5 @@
 import { DashIcon, PlusIcon } from '@primer/octicons-react';
-import { type MouseEvent, useState } from 'react';
+import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import { themes as colorThemes, type Palette, themeOf } from '../../../shared/themes';
 import type { Session } from '../../../shared/types';
 import { call, queryClient } from '../api';
@@ -111,6 +111,13 @@ export function Settings({ session, onClose }: { session: Session; onClose: () =
 
 function SizeRow({ size }: { size: number }) {
   const phone = usePhone();
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const sheet = row.current?.closest('dialog');
+    if (!sheet) return;
+    sheet.style.width = '';
+    sheet.style.height = '';
+  }, [phone]);
   const at = SIZES.indexOf(size);
   const step = (by: number) => (e: MouseEvent<HTMLElement>) => {
     const button = e.currentTarget;
@@ -128,7 +135,7 @@ function SizeRow({ size }: { size: number }) {
     sheet.style.height = `${height + moved * (phone ? 1 : 2)}px`;
   };
   return (
-    <div className="row">
+    <div className="row" ref={row}>
       <span>Text size</span>
       <div className="stepper" role="group" aria-label="Text size">
         <button type="button" aria-label="Smaller" disabled={at === 0} onClick={step(-1)}>

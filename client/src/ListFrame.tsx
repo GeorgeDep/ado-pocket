@@ -9,10 +9,11 @@ import {
   RocketIcon,
   SearchIcon,
 } from '@primer/octicons-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { call, queryClient, useRepos, useTeams } from './api';
 import { setPrefs, usePrefs } from './prefs';
 import { navigate, paths, type Section } from './router';
+import { useKeptPlace } from './turning';
 import { usePhone } from './ui/hooks';
 import { Link } from './ui/Link';
 import { Menu, type MenuItem, type rowMenu } from './ui/Menu';
@@ -122,6 +123,8 @@ export function ListFrame(props: FrameProps) {
   const { name, hidden, views, text, onText, addLabel, onAdd, onSettings, children } = props;
   const phone = usePhone();
   const filter = useRepoFilter();
+  const list = useRef<HTMLDivElement>(null);
+  useKeptPlace(`list/${name}`, list);
   const search = <Search name={name} text={text} onText={onText} />;
   return (
     <section className="pane list-pane" aria-label={name} hidden={hidden}>
@@ -161,7 +164,7 @@ export function ListFrame(props: FrameProps) {
             <div className="nav-tabs">{views}</div>
           </>
         )}
-        {children}
+        <div ref={list}>{children}</div>
       </PullRefresh>
     </section>
   );

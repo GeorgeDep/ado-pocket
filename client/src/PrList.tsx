@@ -9,6 +9,7 @@ import { ListFrame, ListRow } from './ListFrame';
 import { prRowMenu } from './pr/PrMenu';
 import { setPrefs, usePrefs } from './prefs';
 import { paths } from './router';
+import { useKept } from './turning';
 import { Avatar, Bones, Failure, LineCounts, PrIcon, Segmented, VoteIcon } from './ui/bits';
 import { useMinuteTick, usePhone, useSettled } from './ui/hooks';
 import { toast } from './ui/Toast';
@@ -39,8 +40,8 @@ type Props = {
 
 export function PrList({ me, hidden, selected, onNew, onSettings }: Props) {
   useMinuteTick();
-  const [status, setStatus] = useState<PrStatus>('active');
-  const [text, setText] = useState('');
+  const [status, setStatus] = useKept<PrStatus>('prs/status', 'active');
+  const [text, setText] = useKept('prs/text', '');
   const { repos, collapsed } = usePrefs();
   const query = usePrs(status);
   const [loadingMore, setLoadingMore] = useState(false);

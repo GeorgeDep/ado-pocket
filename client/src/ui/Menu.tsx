@@ -3,12 +3,14 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
 import { flushSync } from 'react-dom';
+import { safeInsets } from '../size';
 import { usePhone } from './hooks';
 import { dismissSheet, Sheet } from './Sheet';
 import { type Point, stillPress } from './stillPress';
@@ -90,6 +92,7 @@ export function RowMenu() {
     row?.setAttribute('data-menu-open', '');
     return () => row?.removeAttribute('data-menu-open');
   }, [row]);
+  useEffect(() => () => ask(null), [phone]);
   if (!menu) return null;
   if (phone) {
     return (
@@ -182,8 +185,10 @@ export function Popover({ anchor, at, align = 'start', onClose, children }: Popo
     const { offsetWidth: w, offsetHeight: h } = el;
     const left = align === 'end' ? from.right - w : from.left;
     const below = from.bottom + gap;
-    const top = below + h > window.innerHeight - 8 ? Math.max(8, from.top - h - gap) : below;
-    el.style.left = `${Math.min(Math.max(8, left), window.innerWidth - w - 8)}px`;
+    const safe = safeInsets();
+    const lowest = window.innerHeight - 8 - safe.bottom;
+    const top = below + h > lowest ? Math.max(8, from.top - h - gap) : below;
+    el.style.left = `${Math.min(Math.max(8 + safe.left, left), window.innerWidth - w - 8 - safe.right)}px`;
     el.style.top = `${top}px`;
   }, [anchor, at, align]);
   const step = (e: React.KeyboardEvent) => {

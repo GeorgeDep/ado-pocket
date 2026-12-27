@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import type { ChangedFile } from '../../../shared/types';
 import { openPictures } from '../images';
+import { useKept } from '../turning';
 import { Segmented } from '../ui/bits';
 
 type Mode = 'side' | 'swipe' | 'fade';
@@ -11,8 +12,8 @@ const modes: { value: Mode; label: string }[] = [
 ];
 
 export function ImageDiff({ repoId, file }: { repoId: string; file: ChangedFile }) {
-  const [mode, setMode] = useState<Mode>('side');
-  const [amount, setAmount] = useState(50);
+  const [mode, setMode] = useKept<Mode>(`image/${repoId}/${file.path}/mode`, 'side');
+  const [amount, setAmount] = useKept(`image/${repoId}/${file.path}/amount`, 50);
   const box = useRef<HTMLDivElement>(null);
   const url = (sha: string, path: string) =>
     `/api/repos/${repoId}/blob/${sha}?name=${encodeURIComponent(path)}`;

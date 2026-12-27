@@ -1,18 +1,22 @@
-import { Component, createRef, type ReactNode } from 'react';
+import { Component, type ReactNode, type RefObject } from 'react';
 
-type Props = { filter: string; loose: boolean; className: string; children: ReactNode };
+type Props = {
+  root: RefObject<HTMLDivElement | null>;
+  filter: string;
+  loose: boolean;
+  className: string;
+  children: ReactNode;
+};
 type Place = { id: string; top: number } | null;
 
 /** Holds the card at the top of a column still when tickets above it come or go, unless it is `loose`. */
 export class KeepPlace extends Component<Props> {
-  private root = createRef<HTMLDivElement>();
-
   override getSnapshotBeforeUpdate(before: Props): Place {
-    const scroller = this.root.current?.closest('.scroll');
+    const scroller = this.props.root.current?.closest('.scroll');
     if (before.loose || this.props.loose) return null;
     if (!scroller || before.filter !== this.props.filter || scroller.scrollTop <= 0) return null;
     const edge = scroller.getBoundingClientRect().top;
-    for (const card of this.root.current?.querySelectorAll<HTMLElement>('[data-ticket]') ?? []) {
+    for (const card of this.props.root.current?.querySelectorAll<HTMLElement>('[data-ticket]') ?? []) {
       const { top, bottom } = card.getBoundingClientRect();
       if (bottom > edge) return { id: card.dataset.ticket ?? '', top };
     }
@@ -20,16 +24,16 @@ export class KeepPlace extends Component<Props> {
   }
 
   override componentDidUpdate(before: Props, _state: unknown, place: Place) {
-    const scroller = this.root.current?.closest('.scroll');
+    const scroller = this.props.root.current?.closest('.scroll');
     if (scroller && before.filter !== this.props.filter) scroller.scrollTop = 0;
     if (!place || !scroller) return;
-    const card = this.root.current?.querySelector(`[data-ticket="${place.id}"]`);
+    const card = this.props.root.current?.querySelector(`[data-ticket="${place.id}"]`);
     if (card) scroller.scrollTop += card.getBoundingClientRect().top - place.top;
   }
 
   override render() {
     return (
-      <div ref={this.root} className={this.props.className}>
+      <div ref={this.props.root} className={this.props.className}>
         {this.props.children}
       </div>
     );

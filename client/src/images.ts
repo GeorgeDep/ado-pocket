@@ -3,6 +3,7 @@ import 'photoswipe/style.css';
 import { beside, type Size } from './arrange';
 import { openCompare } from './Compare';
 import { coverStatusBar } from './prefs';
+import { safeInsets } from './size';
 
 export type Picture = {
   src: string;
@@ -108,7 +109,7 @@ function createViewer(pictures: Picture[], sizes: Size[], index: number, swapped
     easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
     wheelToZoom: true,
     loop: false,
-    padding: { top: 0, bottom: 0, left: 0, right: 0 },
+    paddingFn: () => ({ top: 0, ...safeInsets() }),
     initialZoomLevel: 'fit',
     secondaryZoomLevel: (zoom) => {
       const fillsHeight = (zoom.panAreaSize?.y ?? 0) / (zoom.elementSize?.y ?? 1);

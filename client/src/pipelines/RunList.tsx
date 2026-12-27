@@ -8,6 +8,7 @@ import { ListFrame, ListRow } from '../ListFrame';
 import { prRowMenu } from '../pr/PrMenu';
 import { type Prefs, setPrefs, usePrefs } from '../prefs';
 import { paths } from '../router';
+import { useKept } from '../turning';
 import { Avatar, Bones, Failure, RunIcon, Segmented } from '../ui/bits';
 import { useMinuteTick, usePhone } from '../ui/hooks';
 import { toast } from '../ui/Toast';
@@ -23,7 +24,7 @@ type Props = { hidden: boolean; selected: number | null; onRun: () => void; onSe
 export function RunList({ hidden, selected, onRun, onSettings }: Props) {
   useMinuteTick();
   const { runsView, repos } = usePrefs();
-  const [text, setText] = useState('');
+  const [text, setText] = useKept('runs/text', '');
   const canRun = usePipelines().data?.some((p) => p.canRun) ?? true;
   return (
     <ListFrame
@@ -69,7 +70,10 @@ type ListProps = { repos: string[]; text: string; selected: number | null };
 
 function Runs({ kind, repos, text, selected }: ListProps & { kind: RunKind }) {
   const query = useRuns(kind, repos);
-  const [older, setOlder] = useState<{ runs: RunSummary[]; more: boolean } | null>(null);
+  const [older, setOlder] = useKept<{ runs: RunSummary[]; more: boolean } | null>(
+    `runs/${kind}/${repos.join()}`,
+    null,
+  );
   const [loading, setLoading] = useState(false);
   if (query.isError && !query.data) return <Failure error={query.error} onRetry={query.refetch} />;
   if (!query.data) return <Bones rows={12} />;
@@ -237,13 +241,13 @@ function DeploymentRows({
           </span>
         </ListRow>
       )}
-      {waiting.length > 0 && <Waiting changes={waiting} />}
+      {waiting.length > 0 && <Waiting id={`${pipeline.id}/${waiting[0]?.sha}`} changes={waiting} />}
     </>
   );
 }
 
-function Waiting({ changes }: { changes: RunChange[] }) {
-  const [open, setOpen] = useState(false);
+function Waiting({ id, changes }: { id: string; changes: RunChange[] }) {
+  const [open, setOpen] = useKept(`waiting/${id}`, false);
   return (
     <li className="waiting">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>

@@ -12,6 +12,7 @@ import { useDrafts } from '../api';
 import { ago, fullDate, plural } from '../format';
 import { Markdown } from '../Markdown';
 import { DraftCard, NewCommentBox, ThreadCard } from '../Threads';
+import { useKeptPlace } from '../turning';
 import { Avatar, PrIcon } from '../ui/bits';
 import { Details } from './Details';
 
@@ -45,6 +46,7 @@ export function Conversation({ pr, focus }: { pr: PrDetail; focus: number | null
     return all.sort((a, b) => a.at.localeCompare(b.at));
   }, [pr.threads, pr.timeline]);
 
+  useKeptPlace(`pr/${pr.id}`, root);
   useEffect(() => {
     if (focus === null) return;
     const target = root.current?.querySelector(`[data-thread="${focus}"]`);

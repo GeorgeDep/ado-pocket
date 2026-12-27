@@ -17,6 +17,7 @@ import { type FileSet, useFiles, useSetViewed } from '../api';
 import { plural, splitPath } from '../format';
 import { setPrefs, usePrefs } from '../prefs';
 import { type Compare, everything, navigate, paths } from '../router';
+import { useKeptPlace } from '../turning';
 import { Bones, Checkbox, Failure, LineCounts } from '../ui/bits';
 import { usePhone } from '../ui/hooks';
 import { Menu, type MenuItem } from '../ui/Menu';
@@ -92,6 +93,7 @@ export function FileList({ pr, compare, selected, onSearch }: Props) {
   const query = useFiles(pr, compare);
   const setViewed = useSetViewed(pr.id);
   const list = useRef<HTMLUListElement>(null);
+  useKeptPlace(`files/${pr.id}`, list, query.data !== undefined);
   useEffect(() => {
     if (selected) list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
   }, [selected]);
@@ -242,13 +244,13 @@ function WholeFile({ pr, set, file, diff }: WholeFileProps) {
 
 type PaneProps = { pr: PrDetail; set: FileSet; file: ChangedFile; onSearch: (text: string) => void };
 
-export function DiffPane({ pr, set, file, onSearch }: PaneProps) {
+export function DiffPane({ pr, set, file, onSearch, onTouch }: PaneProps & { onTouch: () => void }) {
   const pane = useRef<HTMLElement>(null);
   const setViewed = useSetViewed(pr.id);
   const [dir, name] = splitPath(file.path);
   const Icon = icons[file.status];
   return (
-    <section className="diff-pane" aria-label={file.path} ref={pane}>
+    <section className="diff-pane" aria-label={file.path} ref={pane} onPointerDown={onTouch}>
       <header className="diff-head">
         <span className="diff-title" title={file.path}>
           <span className="file-dir">{dir}</span>
@@ -386,8 +388,10 @@ export function DiffPager({ pr, set, compare, selected, review, onSearch }: Page
 }
 
 export function CommitList({ pr, selected }: { pr: PrDetail; selected: string | null }) {
+  const list = useRef<HTMLUListElement>(null);
+  useKeptPlace(`commits/${pr.id}`, list);
   return (
-    <ul className="commits">
+    <ul className="commits" ref={list}>
       {pr.commits.map((c) => {
         const to = paths.changes(pr.id, { commit: c.sha, since: null });
         return (
