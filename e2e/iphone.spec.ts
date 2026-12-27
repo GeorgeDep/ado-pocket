@@ -503,6 +503,34 @@ test('narrows the board to a sprint, and remembers it for the team', async ({ ap
   await expect(named(page, /^New/)).toHaveText('New1');
 });
 
+test('stays at the column it jumps to for a sprint', async ({ app }) => {
+  const page = await app.open('/board');
+  await named(page, /^Testing/).tap();
+  await expect(column(page, 'Testing')).toBeInViewport({ ratio: 1 });
+  await here(page).getByRole('button', { name: 'Choose a sprint' }).tap();
+  await page.evaluate(() => {
+    let measure = () => {};
+    const { scrollTo } = Element.prototype;
+    window.ResizeObserver = class extends ResizeObserver {
+      constructor(private report: ResizeObserverCallback) {
+        super(report);
+      }
+      override observe(el: Element) {
+        if (el.matches('.board-columns')) measure = () => this.report([], this);
+        else super.observe(el);
+      }
+    };
+    Element.prototype.scrollTo = function (this: Element, ...to: unknown[]) {
+      scrollTo.apply(this, to as never);
+      if (this.matches('.board-columns')) queueMicrotask(() => measure());
+    };
+  });
+  await page.getByRole('menuitemradio', { name: 'Sprint 25' }).tap();
+  await expect(named(page, /^New/)).toHaveText('New1');
+  await expect(named(page, /^New/)).toHaveAttribute('aria-selected', 'true');
+  await expect(column(page, 'New')).toBeInViewport({ ratio: 1 });
+});
+
 test('opens what a ticket refers to, and goes back through it', async ({ app }) => {
   const page = await app.open('/items/4321');
   await here(page).getByRole('link', { name: '#4318' }).tap();

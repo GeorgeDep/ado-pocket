@@ -219,6 +219,7 @@ function Columns({ sprints, board, columns, filter, filtered, selected }: Column
     const column = columnAt(i);
     if (!el || !column) return;
     heading.current = behavior === 'smooth';
+    place.current = i;
     settle();
     el.scrollTo({ left: column.offsetLeft - (el.clientWidth - column.offsetWidth) / 2, behavior });
     setAt(i);
