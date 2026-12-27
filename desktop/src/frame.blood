@@ -222,10 +222,11 @@ priv fn draw_menu(mut look: Look, mut v: ui.View<Msg>, menu: Menu) needs { Mac }
     let ticks = false
     for it in menu.items { match it { .Do { label, checked, .. } => { wide = std.num.max(wide, look.widths.of(label, regular(BODY))); tall += MENU_ROW; if checked is .Some(_) { ticks = true } }, .Line => tall += 9.0 } }
     wide = std.num.min(wide + (if ticks { 58.0 } else { 36.0 }), 420.0)
-    let most = std.num.max(v.height() - 24.0, 100.0)
-    let high = std.num.min(tall, most)
     let below = menu.at.y + menu.at.h + 4.0
-    let y = if below + high <= v.height() - 8.0 { below } else if menu.at.y - high - 4.0 >= 8.0 { menu.at.y - high - 4.0 } else { v.height() - high - 8.0 }
+    let (under, over) = (v.height() - 8.0 - below, menu.at.y - 12.0)
+    let drops = tall <= under || under >= over
+    let high = std.num.min(tall, std.num.max(if drops { under } else { over }, 100.0))
+    let y = if drops { below } else { menu.at.y - high - 4.0 }
     let x = if menu.at.x + wide <= v.width() - 8.0 { menu.at.x } else { std.num.max(menu.at.x + menu.at.w - wide, 8.0) }
     v.rect("menu-away", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(clear()), pressed_bg: .Some(clear()) }) })
     v.on_click(.CloseMenu)
