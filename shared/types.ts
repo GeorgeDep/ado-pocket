@@ -169,6 +169,8 @@ export type ServerEvent =
   | { type: 'azure' }
   | { type: 'alert'; about: string; title: string; body: string; path: string };
 
+export type SentAlert = { tag: string; title: string; path: string };
+
 export type RunState =
   'queued' | 'waiting' | 'running' | 'passed' | 'warning' | 'failed' | 'canceled' | 'skipped';
 export type RunKind = 'deployments' | 'all';

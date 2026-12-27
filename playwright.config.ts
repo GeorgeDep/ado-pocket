@@ -17,7 +17,7 @@ export default defineConfig({
     },
     {
       name: 'touch',
-      testMatch: ['touch.spec.ts', 'sideways.spec.ts'],
+      testMatch: ['touch.spec.ts', 'sideways.spec.ts', 'taps.spec.ts'],
       use: { ...devices['Pixel 7'], channel: 'chromium' },
     },
     {

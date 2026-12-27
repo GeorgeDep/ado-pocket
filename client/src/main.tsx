@@ -6,9 +6,9 @@ import { createRoot } from 'react-dom/client';
 import type { Session } from '../../shared/types';
 import { App } from './App';
 import { queryClient } from './api';
+import { followTaps } from './notifications';
 import { applyTheme } from './prefs';
 import './styles.css';
-import { navigate } from './router';
 import { trackKeyboard } from './ui/hooks';
 
 const DAY = 24 * 3600_000;
@@ -41,9 +41,7 @@ trackKeyboard();
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
-  navigator.serviceWorker.addEventListener('message', (e) => {
-    if (typeof e.data?.path === 'string') navigate(e.data.path);
-  });
+  followTaps();
 }
 
 const root = document.getElementById('root');

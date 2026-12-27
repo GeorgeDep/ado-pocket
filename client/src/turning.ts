@@ -129,9 +129,15 @@ function goTo(place: Place, root: Element, scroller: Element) {
   if (Math.abs(by) >= 1) scroller.scrollTop += by;
 }
 
-/** Keeps what is at the top of the scroller around `root` there when the phone is turned, in both layouts. */
+type Move = () => void;
+
+/**
+ * Keeps what is at the top of the scroller around `root` there when the phone is turned, in both layouts.
+ * A move to another place goes through the ref it returns, or a turn just before would undo it.
+ */
 export function useKeptPlace(key: string, root: RefObject<HTMLElement | null>, ready = true) {
   const [onPhone] = useState(isPhone);
+  const mover = useRef((move: Move) => move());
   useLayoutEffect(() => {
     const content = ready ? root.current : null;
     const scroller = content?.closest<HTMLElement>('.scroll, .diff-scroll');
@@ -167,6 +173,11 @@ export function useKeptPlace(key: string, root: RefObject<HTMLElement | null>, r
     });
     if (due && width > 0) hold();
     observer.observe(scroller);
+    mover.current = (move) => {
+      release();
+      move();
+      remember();
+    };
 
     const quiet = new AbortController();
     const { signal } = quiet;
@@ -178,6 +189,7 @@ export function useKeptPlace(key: string, root: RefObject<HTMLElement | null>, r
     for (const type of ['touchstart', 'wheel', 'pointerdown'])
       scroller.addEventListener(type, () => release(), { passive: true, signal });
     return () => {
+      mover.current = (move) => move();
       release();
       quiet.abort();
       observer.disconnect();
@@ -185,4 +197,5 @@ export function useKeptPlace(key: string, root: RefObject<HTMLElement | null>, r
       if (place && isPhone() !== onPhone) kept.set(key, { onPhone, held: { current: place } });
     };
   }, [key, onPhone, root, ready]);
+  return mover;
 }
