@@ -41,7 +41,6 @@ export function find(columns: BoardColumn[], id: number): { card: Card; place: P
   return null;
 }
 
-/** Where a card goes among the others of a group; without a neighbour to go by, its rank decides. */
 export function indexIn(column: BoardColumn, others: Card[], card: Card, { after, before }: Place): number {
   if (column.latestFirst) return 0;
   const above = others.findIndex((c) => c.id === after);

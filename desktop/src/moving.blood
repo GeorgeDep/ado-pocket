@@ -59,7 +59,6 @@ priv fn before_in_rank(a: Card, b: Card) -> bool {
 
 priv fn halves(split: bool) -> Vec<bool> { if split { [false, true] } else { [false] } }
 
-/// The parts of a column in the order of the board: those with cards, or `every` one.
 pub fn arranged(c: BoardColumn, lanes: [BoardLane], every: bool) -> Vec<CardGroup> {
     let usual = usual_lane(lanes)
     let uses = false
@@ -235,7 +234,6 @@ pub fn State.haul(mut s: State) {
     if c.landing is .Some(at) { if s.still || s.clock.now - at >= LAND { s.carry = .None } }
 }
 
-/// Where the card in the air is, given where it lands.
 pub fn State.air(s: State, c: Carry, lands_x: f32, lands_y: f32) -> (f32, f32) {
     let (x, y) = (c.left + c.x - c.from_x, c.top + c.y - c.from_y)
     let .Some(at) = c.landing else { return (x, y) }

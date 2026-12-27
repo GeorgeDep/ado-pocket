@@ -24,7 +24,6 @@ type Spec = {
   project?: string;
   rev?: number;
   rank?: number | null;
-  /** The field that has to be filled in before the ticket can go to this state. */
   needs?: { state: string; field: string };
 };
 type BoardSpec = RawBoard & { team: string; level: string };
@@ -626,7 +625,6 @@ export function createFakeBoards(o: {
     if (found) tickets.set(id, { ...found, changedHoursAgo: 0, ...fields, rev: revOf(found) + 1 });
   }
 
-  /** What a ticket becomes when these fields are written, or why Azure DevOps refuses them. */
   function written(s: Spec, fields: Map<string, unknown>): Spec | string {
     const next = { ...s, on: { ...s.on } };
     const wanted = fields.get('System.State');
