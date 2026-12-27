@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import type { BoardColumn, Card } from '../../../shared/types';
 import { type Point, watchPress } from '../ui/stillPress';
-import { airborne, gliding, still } from './glide';
+import { airborne, gliding, still, whenOver } from './glide';
 import { accepts, find, type Place, samePlace } from './places';
 
 const PRESS_MS = 400;
@@ -233,11 +233,13 @@ export function useCarry(options: Options) {
         ? `translate(${(target?.left ?? 0) + (target?.width ?? 0) / 2 - rect.left - rect.width / 2}px, ${(target?.top ?? 0) + (target?.height ?? 0) / 2 - rect.top - rect.height / 2}px) scale(0.2)`
         : target && `translate(${target.left - rect.left}px, ${target.top - rect.top}px)`;
       air.classList.remove('up', 'over-names');
+      const durationMs = still() ? 1 : LAND_MS;
       const flying = air.animate(
         [{ transform: air.style.transform || 'none' }, { transform: end ?? 'none', opacity: name ? 0 : 1 }],
-        { duration: still() ? 1 : LAND_MS, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' },
+        { duration: durationMs, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' },
       );
-      flying.onfinish = () => {
+      whenOver(flying, durationMs, () => {
+        if (!landing) return;
         const top = gapIn(track)?.getBoundingClientRect().top;
         gliding(() => show(null), {
           carried: card.id,
@@ -247,7 +249,7 @@ export function useCarry(options: Options) {
           },
         });
         finish();
-      };
+      });
     };
     const finish = () => {
       flight?.air.remove();

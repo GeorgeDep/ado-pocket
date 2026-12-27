@@ -1,6 +1,7 @@
 import { flushSync } from 'react-dom';
 
 const GLIDE_MS = 240;
+const LATE_MS = 400;
 const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
 
 export const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -30,6 +31,19 @@ export function airborne(card: HTMLElement, at: DOMRect): HTMLElement {
   air.append(copy);
   document.body.append(air);
   return air;
+}
+
+/** Safari can end an animation without saying so, and the board must not wait for it. */
+export function whenOver(flight: Animation, durationMs: number, done: () => void) {
+  let over = false;
+  const end = () => {
+    if (over) return;
+    over = true;
+    window.clearTimeout(late);
+    done();
+  };
+  const late = window.setTimeout(end, durationMs + LATE_MS);
+  flight.onfinish = end;
 }
 
 type Except = { carried?: number; settle?: () => void };
@@ -74,9 +88,9 @@ export function gliding(change: () => void, { carried, settle }: Except = {}) {
     const card = li.firstElementChild as HTMLElement;
     const air = airborne(card, to);
     li.style.visibility = 'hidden';
-    air.animate(path, timing).onfinish = () => {
+    whenOver(air.animate(path, timing), GLIDE_MS, () => {
       li.style.visibility = '';
       air.remove();
-    };
+    });
   }
 }
