@@ -1,8 +1,9 @@
 import { arranged, byOrder, usualLane } from '../../shared/board';
 import type { Board, Lane, Person, Sprint, TicketIcon, TicketRef, TicketType } from '../../shared/types';
 import { person } from '../ado/map';
+import { areaToken } from '../ado/permissions';
 import type { RawIdentity } from '../ado/raw';
-import type { RawAreas, RawBoard, RawColumn, RawItemType, RawSprint, RawWorkItem } from './ado';
+import type { RawArea, RawAreas, RawBoard, RawColumn, RawItemType, RawSprint, RawWorkItem } from './ado';
 
 export const RECENT_DAYS = 183;
 const NEUTRAL = '#6e7781';
@@ -113,6 +114,18 @@ export function sprintList(all: RawSprint[]): (Sprint & { path: string })[] {
   ];
 }
 
+export function areaTokens(root: RawArea): Map<string, string> {
+  const tokens = new Map<string, string>();
+  const add = ({ identifier, name, children = [] }: RawArea, path: string[], above: string[]) => {
+    const here = [...path, name];
+    const identifiers = [...above, identifier];
+    tokens.set(here.join('\\'), areaToken(identifiers));
+    for (const child of children) add(child, here, identifiers);
+  };
+  add(root, [], []);
+  return tokens;
+}
+
 type Phase = RawColumn['columnType'];
 
 /** A state that columns of several phases share belongs to the middle of the board, which is loaded in full. */
@@ -160,12 +173,25 @@ export function boardQuery(
   return `SELECT [System.Id] FROM WorkItems WHERE ${where.join(' AND ')} ORDER BY ${by}`;
 }
 
+export function ticketQuery(id: number, board: RawBoard, areas: RawAreas): string | null {
+  const types = new Set(board.columns.flatMap((c) => Object.keys(c.stateMappings)));
+  if (types.size === 0 || areas.values.length === 0) return null;
+  const where = [
+    `[System.Id] = ${id}`,
+    '[System.TeamProject] = @project',
+    inAreas(areas),
+    `[System.WorkItemType] IN (${[...types].map(quoted).join(', ')})`,
+  ];
+  return `SELECT [System.Id] FROM WorkItems WHERE ${where.join(' AND ')} ORDER BY [System.Id] ASC`;
+}
+
 export const boardFields = (board: RawBoard, order: string | null) => [
   'System.Title',
   'System.WorkItemType',
   'System.State',
   'System.AssignedTo',
   'System.ChangedDate',
+  'System.AreaPath',
   board.fields.columnField.referenceName,
   board.fields.rowField.referenceName,
   board.fields.doneField.referenceName,
@@ -192,6 +218,12 @@ function placeByState(item: RawWorkItem, board: RawBoard): Place | null {
   const column = board.columns.find((c) => c.stateMappings[type] === state);
   return column ? { column, lane: '', done: false } : null;
 }
+
+export const isPlaced = (item: RawWorkItem, board: RawBoard) =>
+  (item.fields[board.fields.columnField.referenceName] === undefined ? placeByState : placeOf)(
+    item,
+    board,
+  ) !== null;
 
 const half = (place: Place) => (place.done ? 'Done' : 'Doing');
 

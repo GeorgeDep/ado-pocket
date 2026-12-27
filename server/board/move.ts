@@ -7,10 +7,10 @@ import { field, laneOf, lanesOf, placeOf } from './map';
 type Neighbours = Partial<Record<'self' | 'above' | 'below' | 'previous' | 'next', Card>>;
 
 /** Rank is one order across all columns, so a ticket lands right after the one above it, ahead of other columns. */
-export function neighbours(board: Board, id: number, to: TicketMove): Neighbours | null {
-  const column = board.columns.find((c) => c.id === to.column);
+export function neighbours(columns: Board['columns'], id: number, to: TicketMove): Neighbours | null {
+  const column = columns.find((c) => c.id === to.column);
   if (!column || column.latestFirst) return null;
-  const all = board.columns.flatMap((c) => c.groups.flatMap((g) => g.cards)).sort(byOrder);
+  const all = columns.flatMap((c) => c.groups.flatMap((g) => g.cards)).sort(byOrder);
   const others = all.filter((c) => c.id !== id);
   const group = column.groups.find((g) => g.lane === to.lane && g.done === to.done);
   const inGroup = (group?.cards ?? []).filter((c) => c.id !== id);

@@ -17,6 +17,7 @@ import { buildApiFixture, buildFixture, commitFiles } from './fixture-repo';
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 export const OTHER_PROJECT = '55555555-5555-4555-8555-555555555555';
 export const PROJECT_NAME = 'Web Shop';
+const AREAS = '83e28ad4-2d72-4ceb-97b0-c7726d5502c3';
 export const ASKED_AT = 'x-asked-at';
 export const REPO = '22222222-2222-4222-8222-222222222222';
 export const LOCKED_REPO = '33333333-3333-4333-8333-333333333333';
@@ -136,6 +137,7 @@ export function createFakeAdo(root: string, port = 0) {
     ana,
     lee,
     picture,
+    mayEdit: (areaToken) => !state.denied.has(32) && !state.denied.has(`32 ${areaToken}`),
     linkedPrs: (ticket) =>
       [...state.workItems]
         .filter(([, items]) => items.includes(ticket))
@@ -369,11 +371,16 @@ export function createFakeAdo(root: string, port = 0) {
   app.get('/_apis/teams', (c) => c.json({ value: [] }));
   app.get('/_apis/GraphProfile/MemberAvatars/:id', (c) => c.json(missing('no avatar'), 404));
   app.post('/_apis/security/permissionevaluationbatch', async (c) => {
-    const { evaluations } = await c.req.json<{ evaluations: { permissions: number; token: string }[] }>();
+    const { evaluations } = await c.req.json<{
+      evaluations: { securityNamespaceId: string; permissions: number; token: string }[];
+    }>();
     return c.json({
       evaluations: evaluations.map((e) => ({
         ...e,
-        value: !state.denied.has(e.permissions) && !state.denied.has(`${e.permissions} ${e.token}`),
+        value:
+          !state.denied.has(e.permissions) &&
+          !state.denied.has(`${e.permissions} ${e.token}`) &&
+          (e.securityNamespaceId !== AREAS || boards.isArea(e.token)),
       })),
     });
   });

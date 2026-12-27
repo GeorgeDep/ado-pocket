@@ -362,11 +362,11 @@ test('a card goes back when Azure DevOps refuses the move, with its reason', asy
   await expect.poll(() => idsIn(page, 'Review')).toContain(4317);
 });
 
-for (const access of ['locked', 'reader'] as const) {
-  test(`nothing lifts on a board that is ${access === 'locked' ? 'locked' : 'open with a token to read'}`, async ({
+for (const access of ['reader', 'denied'] as const) {
+  test(`nothing lifts on a board that is ${access === 'reader' ? 'open with a token to read' : 'in areas that are closed'}`, async ({
     app,
   }) => {
-    await app.boardAccess(access);
+    await (access === 'reader' ? app.boardAccess(access) : app.deny(32));
     const page = await app.open('/board');
     const touch = await finger(page);
     await touch.down(await middle(cardOf(page, 4331)));
