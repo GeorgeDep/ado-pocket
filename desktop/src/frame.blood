@@ -246,6 +246,7 @@ priv fn draw_menu(mut look: Look, mut v: ui.View<Msg>, menu: Menu) needs { Mac }
                             if ticks { if checked == .Some(true) { symbol(mut v, "tick", "check", 14.0, ink) } else { v.spacer("tick", .Fixed(16.0), .Fixed(14.0)) } }
                             fit(mut v, "label", look.widths.cut(label, regular(BODY), wide - (if ticks { 56.0 } else { 32.0 })), regular(BODY), ink)
                         }
+                        v.on_input { move e => match e.kind { .Down { button: .Right, .. } => .Send(.Choose { at: i }), _ => .Pass } }
                         v.describe(if off { ui.DISABLED } else if checked == .Some(true) { ui.CHECKED } else { 0u8 }, label)
                     }
                 }

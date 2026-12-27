@@ -55,7 +55,7 @@ function run([side, right, down, how]) {
     : [$.kCGEventMouseMoved, $.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp];
   for (const kind of kinds) {
     const event = $.CGEventCreateMouseEvent(null, kind, at, second ? 1 : 0);
-    if (how === 'control') $.CGEventSetFlags(event, $.kCGEventFlagMaskControl);
+    $.CGEventSetFlags(event, how === 'control' ? $.kCGEventFlagMaskControl : 0);
     $.CGEventPost($.kCGHIDEventTap, event);
     delay(0.2);
   }
@@ -129,12 +129,18 @@ copied() { [[ "$(pbpaste)" == */pullrequest/"$1" ]]; }
 press left 120 385 right
 sleep 1
 picture row-menu
+dark_mode() { osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $1"; }
+dark_mode true
+sleep 2
+picture row-menu-dark
+dark_mode false
+sleep 2
 press left 150 409
 within 5 copied 102
 press left 120 330 control
 sleep 1
 picture row-menu-control
-press left 150 354
+press left 150 354 control
 within 5 copied 104
 press left 120 385 right
 press left 150 437

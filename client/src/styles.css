@@ -3433,9 +3433,11 @@ select:focus-visible {
   .pr-row:hover {
     background: var(--bg);
   }
-  .pr-row:active,
-  .pr-row[data-menu-open] {
+  .pr-row:is(:active, [data-held], [data-menu-open]) {
     background: var(--selected);
+  }
+  .pr-row:is(:active, [data-held], [data-menu-open]) .avatar {
+    background: var(--bg);
   }
   .pr-lead {
     width: 32px;
