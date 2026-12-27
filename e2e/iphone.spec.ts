@@ -491,6 +491,11 @@ test('opens what a ticket refers to, and goes back through it', async ({ app }) 
   expect(await app.writes()).toEqual([]);
 });
 
+test('opens a ticket that links to an address with a stray percent sign', async ({ app }) => {
+  const page = await app.open('/items/4322');
+  await expect(here(page).getByRole('heading', { level: 1 })).toHaveText('Pay with a saved card');
+});
+
 test('remembers the chosen team and level', async ({ app }) => {
   const page = await app.open('/board');
   for (const name of ['Payments', 'Features']) {

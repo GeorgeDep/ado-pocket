@@ -333,6 +333,7 @@ export function createFakeAdo(root: string, port = 0) {
   app.use(async (c, next) => {
     if (state.signedOut) return c.text('<html>sign in</html>', 203 as 200);
     if (c.req.header('authorization') !== 'Bearer fake') return c.text('', 401);
+    if (/%(?![0-9a-f]{2})/i.test(c.req.url)) return c.text('Bad Request', 400);
     const path = new URL(c.req.url).pathname;
     if (state.refused?.test(path)) return c.text('', 401);
     if (c.req.method !== 'GET') {

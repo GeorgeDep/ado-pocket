@@ -31,7 +31,8 @@ const TEXTS = [
   ['Acceptance criteria', 'Microsoft.VSTS.Common.AcceptanceCriteria'],
 ] as const;
 const REF_FIELDS = ['System.Title', 'System.WorkItemType', 'System.State'];
-const PR_LINK = /^vstfs:\/\/\/Git\/PullRequestId\/([^/]+)\/[^/]+\/(\d+)$/i;
+const PR_LINK =
+  /^vstfs:\/\/\/Git\/PullRequestId\/([0-9a-f-]{36})(?:%2F|\/)[0-9a-f-]{36}(?:%2F|\/)(\d{1,9})$/i;
 
 function remembered<T>(maxAgeMs: number, load: (key: string) => Promise<T>) {
   const all = new Map<string, ReturnType<typeof cached<T>>>();
@@ -123,7 +124,7 @@ export function createBoards() {
   async function linkedPrs(item: ado.RawWorkItem): Promise<TicketPr[]> {
     const own = await projectId();
     const links = (item.relations ?? []).flatMap((r) => {
-      const [, owner, id] = PR_LINK.exec(decodeURIComponent(r.url)) ?? [];
+      const [, owner, id] = PR_LINK.exec(r.url) ?? [];
       return owner && id ? [{ owner, id }] : [];
     });
     const found = await mapLimited(links.slice(-LINKED_PRS), CONCURRENCY, ({ owner, id }) =>
