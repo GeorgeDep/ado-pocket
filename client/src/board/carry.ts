@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import type { BoardColumn, Card } from '../../../shared/types';
+import { scaled } from '../size';
 import { type Point, watchPress } from '../ui/stillPress';
 import { airborne, gliding, still, whenOver } from './glide';
 import { accepts, find, type Place, samePlace } from './places';
@@ -10,6 +11,7 @@ const LAND_MS = 220;
 const SCROLL_ZONE = 64;
 const SCROLL_SPEED = 0.9;
 const EDGE = 34;
+const GAP = 8;
 const EDGE_HOLD_MS = 420;
 const NEXT_EDGE_HOLD_MS = 750;
 const NAME_HOLD_MS = 650;
@@ -136,7 +138,7 @@ export function useCarry(options: Options) {
       const sections = [...track.children] as HTMLElement[];
       const index = sections.findIndex((s) => {
         const { left, right } = s.getBoundingClientRect();
-        return at.x >= left - 8 && at.x < right;
+        return at.x >= left - scaled(GAP) && at.x < right;
       });
       const column = columns[index];
       const scroller = sections[index]?.querySelector<HTMLElement>('.scroll');
@@ -190,7 +192,7 @@ export function useCarry(options: Options) {
       air.classList.toggle('over-names', overNames.current);
       if (strip && overNames.current) {
         const { left, right } = strip.getBoundingClientRect();
-        strip.scrollLeft += pull(at.x, left, right, SCROLL_ZONE) * passed;
+        strip.scrollLeft += pull(at.x, left, right, scaled(SCROLL_ZONE)) * passed;
         const named = nameUnder(strip, at);
         const column = columns[named];
         if (!column) aim(null);
@@ -199,8 +201,9 @@ export function useCarry(options: Options) {
         else aim({ column: column.id, lane: from.lane, done: false, after: null, before: null }, named);
         if (column && held(column.id, now, NAME_HOLD_MS, Number.POSITIVE_INFINITY)) go(named, behavior);
       } else {
-        const side = at.x < area.left + EDGE ? -1 : at.x > area.right - EDGE ? 1 : 0;
-        if (!phone) track.scrollLeft += pull(at.x, area.left, area.right, SCROLL_ZONE) * passed;
+        const edge = scaled(EDGE);
+        const side = at.x < area.left + edge ? -1 : at.x > area.right - edge ? 1 : 0;
+        if (!phone) track.scrollLeft += pull(at.x, area.left, area.right, scaled(SCROLL_ZONE)) * passed;
         else if (side === 0) flight.hold = null;
         else if (held(`${side}`, now, EDGE_HOLD_MS, NEXT_EDGE_HOLD_MS) && columns[shown + side])
           go(shown + side, behavior);
@@ -208,7 +211,7 @@ export function useCarry(options: Options) {
         const scroller = under?.querySelector<HTMLElement>('.scroll');
         if (scroller) {
           const { top, bottom } = scroller.getBoundingClientRect();
-          const by = pull(at.y, top, bottom, SCROLL_ZONE) * passed;
+          const by = pull(at.y, top, bottom, scaled(SCROLL_ZONE)) * passed;
           const most = scroller.scrollHeight - scroller.clientHeight;
           if (by !== 0) scroller.scrollTop = Math.max(0, Math.min(most, scroller.scrollTop + by));
         }

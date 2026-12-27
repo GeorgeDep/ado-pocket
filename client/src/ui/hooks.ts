@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { usePrefs } from '../prefs';
 
 function useMedia(query: string): boolean {
   const subscribe = useCallback(
@@ -13,7 +14,7 @@ function useMedia(query: string): boolean {
 }
 
 export const usePhone = () => useMedia('(max-width: 760px)');
-export const useRoomy = () => useMedia('(min-width: 1100px)');
+export const useRoomy = () => useMedia(`(min-width: ${11 * usePrefs().size}px)`);
 export const useTouch = () => useMedia('(hover: none)');
 
 export function useTick(running: boolean, everyMs = 1000) {

@@ -231,6 +231,59 @@ test('shows the status bar a new colour in front of an open sheet', async ({ app
   await painted(/^true color\(srgb 0\.048\d* 0\.056\d* 0\.062/);
   await page.getByRole('button', { name: 'Close' }).tap();
   await painted(/^true rgb\(31, 36, 40\)/);
+  await here(page).getByRole('button', { name: 'Settings' }).tap();
+  await painted(/^true color\(srgb 0\.048\d* 0\.056\d* 0\.062/);
+  await page.getByRole('button', { name: 'Larger' }).tap();
+  await painted(/^true rgb\(31, 36, 40\)/);
+});
+
+test('shows more or less at another text size, and keeps it on this phone', async ({ app }) => {
+  const page = await app.open('/');
+  const sizes = () =>
+    here(page).evaluate((screen) => {
+      const height = (selector: string) =>
+        screen.querySelector(selector)?.getBoundingClientRect().height ?? 0;
+      const field = screen.querySelector('input') as HTMLElement;
+      return {
+        row: height('.pr-row'),
+        heading: height('.group h2 button'),
+        gear: height('[aria-label="Settings"]'),
+        field: Number.parseFloat(getComputedStyle(field).fontSize),
+        across: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+  await expect(here(page).locator('.pr-row').first()).toBeVisible();
+  const usual = await sizes();
+  await here(page).getByRole('button', { name: 'Settings' }).tap();
+  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  const smaller = sheet.getByRole('button', { name: 'Smaller' });
+  await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  const before = await smaller.boundingBox();
+  await smaller.tap();
+  await expect(sheet.getByText('85%')).toBeVisible();
+  const after = await smaller.boundingBox();
+  expect(Math.abs((after?.y ?? 0) - (before?.y ?? 0))).toBeLessThan(2);
+  await smaller.tap();
+  await expect(smaller).toBeDisabled();
+  await sheet.getByRole('button', { name: 'Close' }).tap();
+  await page.reload();
+  await expect(here(page).locator('.pr-row').first()).toBeVisible();
+  const small = await sizes();
+  expect(small.row).toBeLessThan(usual.row * 0.8);
+  expect(small).toMatchObject({ heading: 40, gear: 40, field: 16, across: 0 });
+});
+
+test('goes to a line of a long file at every text size', async ({ app }) => {
+  const page = await app.open('/');
+  for (const size of [75, 130]) {
+    await page.evaluate((size) => localStorage.setItem('prefs', JSON.stringify({ size, wrap: false })), size);
+    await page.goto(`${app.url}/pr/101/code/lib/table.ts?line=2500`);
+    const line = here(page).locator('.ln[data-at="2500"]');
+    await expect(line).toHaveText(/longest table/);
+    await expect(line).toBeInViewport();
+    const top = await line.evaluate((el) => (el as HTMLElement).offsetTop);
+    expect(top).toBeCloseTo((2499 * 20 * size) / 100, 0);
+  }
 });
 
 test('edits a reply', async ({ app }) => {

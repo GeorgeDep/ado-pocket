@@ -18,6 +18,7 @@ import {
 import { type ReactNode, useState } from 'react';
 import type { CheckState, LineTotal, Person, PrSummary, RunState, Vote } from '../../../shared/types';
 import { checkLabel, lines, runLabel, voteLabel } from '../format';
+import { rem } from '../size';
 
 export function Avatar({ person, size = 20 }: { person: Person; size?: number }) {
   const [failed, setFailed] = useState(false);
@@ -27,7 +28,11 @@ export function Avatar({ person, size = 20 }: { person: Person; size?: number })
     .map((w) => w[0])
     .join('');
   return (
-    <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.4 }} title={person.name}>
+    <span
+      className="avatar"
+      style={{ width: rem(size), height: rem(size), fontSize: rem(size * 0.4) }}
+      title={person.name}
+    >
       {failed ? (
         initials
       ) : (

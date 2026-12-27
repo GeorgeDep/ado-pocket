@@ -12,6 +12,7 @@ import type {
 } from '../../../shared/types';
 import { type FileSet, fetchLines, useDiff, useDrafts } from '../api';
 import { usePrefs } from '../prefs';
+import { rem } from '../size';
 import { DraftCard, NewCommentBox, ThreadCard } from '../Threads';
 import { Bones, Failure } from '../ui/bits';
 import { usePhone, useTouch } from '../ui/hooks';
@@ -237,7 +238,7 @@ function TextDiff({ pr, set, file, onSearch, diff }: Props & { diff: TextFileDif
     button.style.top = `${hit.el.offsetTop}px`;
     const code = hit.el.querySelector<HTMLElement>('.c');
     const sticky = (scroller.current?.scrollLeft ?? 0) * (split ? 0 : 1);
-    button.style.left = `${(split ? hit.el.offsetLeft : 0) + (code?.offsetLeft ?? 0) - (split ? hit.el.offsetLeft : 0) + sticky - 12}px`;
+    button.style.left = `${(split ? hit.el.offsetLeft : 0) + (code?.offsetLeft ?? 0) - (split ? hit.el.offsetLeft : 0) + sticky}px`;
   };
   const startDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -451,7 +452,7 @@ export function Lazy({
     return () => observer.disconnect();
   }, [shown, root]);
   return (
-    <div ref={box} className="chunk" style={shown ? undefined : { height: lines * LINE_HEIGHT }}>
+    <div ref={box} className="chunk" style={shown ? undefined : { height: rem(lines * LINE_HEIGHT) }}>
       {shown && children}
     </div>
   );

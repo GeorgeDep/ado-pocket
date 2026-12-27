@@ -518,3 +518,39 @@ for (const access of ['reader', 'denied'] as const) {
     await touch.up();
   });
 }
+
+for (const size of [75, 130]) {
+  test(`the edges and the names take a card at a text size of ${size} %`, async ({ app, page }) => {
+    await page.addInitScript(
+      (size) => localStorage.setItem('prefs', JSON.stringify({ size, boardSprints: {} })),
+      size,
+    );
+    await app.open('/board');
+    const touch = await finger(page);
+    const { width = 0 } = page.viewportSize() ?? {};
+    const card = await cardOf(page, 4331).boundingBox();
+    const edge = (34 * size) / 100;
+    await touch.down(await middle(cardOf(page, 4331)));
+    await expect(page.locator('.card-air')).toBeVisible();
+    await touch.move({ x: width - edge - 5 });
+    await page.waitForTimeout(700);
+    await expect(chosen(page)).toHaveText(/New/);
+    await touch.move({ x: width - edge + 5 });
+    await reached(page, 'Ready');
+    await touch.move({ x: width / 2 });
+
+    const name = await middle(onBoard(page).getByRole('tab', { name: /Ready/ }));
+    await touch.move(name);
+    await expect(page.locator('.board-names [data-named]')).toHaveText('Ready3');
+    const small = { width: 0.55 * (card?.width ?? 0), height: 0.55 * (card?.height ?? 0) };
+    const top = name.y - small.height / 2 + (52 * size) / 100;
+    await expect
+      .poll(async () => {
+        const air = await page.locator('.card-air .card').boundingBox();
+        return Math.max(Math.abs((air?.width ?? 0) - small.width), Math.abs((air?.y ?? 0) - top));
+      })
+      .toBeLessThan(1);
+    await touch.up();
+    await expect(page.getByText('Moved to Ready')).toBeVisible();
+  });
+}

@@ -1,10 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import { type ThemeId, TOKENS, themeOf } from '../../shared/themes';
+import { applySize, keepingPlaces } from './size';
 
 export type Theme = 'system' | 'light' | 'dark';
 export type Prefs = {
   theme: Theme;
   colors: ThemeId;
+  size: number;
   wrap: boolean;
   split: boolean;
   ignoreSpace: boolean;
@@ -27,6 +29,7 @@ const phoneSized = window.matchMedia('(max-width: 760px)');
 const defaults: Prefs = {
   theme: 'system',
   colors: 'github',
+  size: 100,
   wrap: phoneSized.matches,
   split: false,
   ignoreSpace: false,
@@ -53,6 +56,7 @@ function load(): Prefs {
 }
 
 let prefs = load();
+applySize(prefs.size);
 const listeners = new Set<() => void>();
 
 export const isDark = () =>
@@ -101,10 +105,19 @@ function paintStatusBar() {
 }
 
 export function setPrefs(change: Partial<Prefs>) {
+  const resized = change.size !== undefined && change.size !== prefs.size;
   prefs = { ...prefs, ...change };
   localStorage.setItem(KEY, JSON.stringify(prefs));
   applyTheme();
-  for (const fn of listeners) fn();
+  const tell = () => {
+    for (const fn of listeners) fn();
+  };
+  if (!resized) return tell();
+  keepingPlaces(() => {
+    applySize(prefs.size);
+    tell();
+    paintStatusBar();
+  });
 }
 
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);

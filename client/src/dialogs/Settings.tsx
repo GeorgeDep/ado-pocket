@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { DashIcon, PlusIcon } from '@primer/octicons-react';
+import { type MouseEvent, useState } from 'react';
 import { themes as colorThemes, type Palette, themeOf } from '../../../shared/themes';
 import type { Session } from '../../../shared/types';
 import { call, queryClient } from '../api';
 import { addPasskey } from '../auth';
 import { needsInstall, useNotifications } from '../notifications';
 import { isDark, setPrefs, type Theme, usePrefs } from '../prefs';
+import { SIZES } from '../size';
 import { Segmented, Switch } from '../ui/bits';
 import { usePhone } from '../ui/hooks';
 import { Sheet } from '../ui/Sheet';
@@ -60,6 +62,7 @@ export function Settings({ session, onClose }: { session: Session; onClose: () =
         </div>
       )}
       <div className="rows">
+        <SizeRow size={prefs.size} />
         <div className="row">
           <span>Appearance</span>
           <Segmented
@@ -103,6 +106,40 @@ export function Settings({ session, onClose }: { session: Session; onClose: () =
         </button>
       </div>
     </Sheet>
+  );
+}
+
+function SizeRow({ size }: { size: number }) {
+  const phone = usePhone();
+  const at = SIZES.indexOf(size);
+  const step = (by: number) => (e: MouseEvent<HTMLElement>) => {
+    const button = e.currentTarget;
+    const next = SIZES[at + by];
+    const sheet = button.closest('dialog');
+    if (!next || !sheet) return;
+    const { width, height } = sheet.getBoundingClientRect();
+    const { top } = button.getBoundingClientRect();
+    if (!phone) sheet.style.width = `${width}px`;
+    sheet.style.height = `${height}px`;
+    sheet.dataset.sizing = '';
+    setPrefs({ size: next });
+    // Keeps the button under the finger. The sheet grows from the bottom on a phone, and from its middle elsewhere.
+    const moved = button.getBoundingClientRect().top - top;
+    sheet.style.height = `${height + moved * (phone ? 1 : 2)}px`;
+  };
+  return (
+    <div className="row">
+      <span>Text size</span>
+      <div className="stepper" role="group" aria-label="Text size">
+        <button type="button" aria-label="Smaller" disabled={at === 0} onClick={step(-1)}>
+          <DashIcon />
+        </button>
+        <output>{size}%</output>
+        <button type="button" aria-label="Larger" disabled={at === SIZES.length - 1} onClick={step(1)}>
+          <PlusIcon />
+        </button>
+      </div>
+    </div>
   );
 }
 

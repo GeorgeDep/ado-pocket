@@ -3,6 +3,7 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { suggestionBlock, suggestionsIn } from '../../shared/suggestions';
 import type { Person } from '../../shared/types';
 import { call, usePeople } from './api';
+import { usePrefs } from './prefs';
 import { Avatar } from './ui/bits';
 import { toast } from './ui/Toast';
 
@@ -65,6 +66,7 @@ export function Composer(props: Props) {
   const [query, setQuery] = useState<string | null>(null);
   const picked = useRef<Person[]>([]);
   const area = useRef<HTMLTextAreaElement>(null);
+  const { size } = usePrefs();
   const picker = useRef<HTMLInputElement>(null);
 
   const update = (value: string) => {
@@ -76,7 +78,7 @@ export function Composer(props: Props) {
     if (!el) return;
     el.style.height = 'auto';
     if (text) el.style.height = `${el.scrollHeight + 2}px`;
-  }, [text]);
+  }, [text, size]);
 
   const insert = (piece: string) => {
     const el = area.current;

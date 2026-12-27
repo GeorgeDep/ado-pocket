@@ -6,6 +6,7 @@ import { splitPath } from '../format';
 import { openPictures } from '../images';
 import { usePrefs } from '../prefs';
 import { goUp, navigate, paths, type Reading } from '../router';
+import { rem, scaled } from '../size';
 import { Bones, Failure } from '../ui/bits';
 import { usePhone, useSettled } from '../ui/hooks';
 import { NavBar } from '../ui/NavBar';
@@ -131,7 +132,7 @@ function CodeLines({ repoId, path, file, line, top, onSearch }: LinesProps) {
           data-wrap={wrap || undefined}
           style={
             {
-              '--gutter': `max(38px, calc(${digits}ch + 16px))`,
+              '--gutter': `max(${rem(38)}, calc(${digits}ch + 1rem))`,
               minWidth: wrap ? undefined : `calc(${file.longest + 2}ch + var(--gutters))`,
             } as React.CSSProperties
           }
@@ -175,7 +176,7 @@ function usePlace(
     const topOf = (line: number) => {
       const page = pages[Math.floor((line - 1) / PAGE)];
       const row = page?.querySelector<HTMLElement>(`[data-at="${line}"]`);
-      return row ? row.offsetTop : (page?.offsetTop ?? 0) + ((line - 1) % PAGE) * LINE_HEIGHT;
+      return row ? row.offsetTop : (page?.offsetTop ?? 0) + ((line - 1) % PAGE) * scaled(LINE_HEIGHT);
     };
     const restore = () => {
       const to = topOf(held.line) - held.below;
@@ -187,7 +188,7 @@ function usePlace(
       while (i > 0 && (pages[i]?.offsetTop ?? 0) > y) i--;
       const rows = [...(pages[i]?.querySelectorAll<HTMLElement>('.ln') ?? [])];
       const row = rows.findLast((r) => r.offsetTop <= y);
-      const guess = Math.floor((y - (pages[i]?.offsetTop ?? 0)) / LINE_HEIGHT);
+      const guess = Math.floor((y - (pages[i]?.offsetTop ?? 0)) / scaled(LINE_HEIGHT));
       const line = row ? Number(row.dataset.at) : i * PAGE + 1 + Math.min(Math.max(guess, 0), PAGE - 1);
       held = { line, below: topOf(line) - y };
     };
@@ -214,7 +215,7 @@ type PageProps = {
 const Page = memo(function Page({ repoId, path, sha, from, to, marked }: PageProps) {
   const query = useLines(repoId, path, sha, from, to);
   if (query.isError) return <Failure error={query.error} onRetry={query.refetch} />;
-  if (!query.data) return <div style={{ height: (to - from + 1) * LINE_HEIGHT }} />;
+  if (!query.data) return <div style={{ height: rem((to - from + 1) * LINE_HEIGHT) }} />;
   return query.data.map((tokens, i) => (
     <Row key={from + i} n={from + i} tokens={tokens} marked={from + i === marked} />
   ));
