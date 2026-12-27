@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import type { BoardColumn, Card } from '../../../shared/types';
-import { scaled } from '../size';
+import { safeInsets, scaled } from '../size';
 import { type Point, watchPress } from '../ui/stillPress';
 import { airborne, gliding, still, whenOver } from './glide';
 import { accepts, find, type Place, samePlace } from './places';
@@ -186,13 +186,16 @@ export function useCarry(options: Options) {
       air.style.transform = `translate3d(${at.x - start.x}px, ${at.y - start.y}px, 0)`;
       const { names, columns, phone, go, at: shown } = latest.current;
       const area = track.getBoundingClientRect();
+      const safe = safeInsets();
+      const [first, last] = [area.left + safe.left, area.right - safe.right];
       const behavior = still() ? 'instant' : 'smooth';
       const strip = names.current;
       overNames.current = strip !== null && at.y < area.top;
       air.classList.toggle('over-names', overNames.current);
       if (strip && overNames.current) {
         const { left, right } = strip.getBoundingClientRect();
-        strip.scrollLeft += pull(at.x, left, right, scaled(SCROLL_ZONE)) * passed;
+        strip.scrollLeft +=
+          pull(at.x, Math.max(left, first), Math.min(right, last), scaled(SCROLL_ZONE)) * passed;
         const named = nameUnder(strip, at);
         const column = columns[named];
         if (!column) aim(null);
@@ -202,8 +205,8 @@ export function useCarry(options: Options) {
         if (column && held(column.id, now, NAME_HOLD_MS, Number.POSITIVE_INFINITY)) go(named, behavior);
       } else {
         const edge = scaled(EDGE);
-        const side = at.x < area.left + edge ? -1 : at.x > area.right - edge ? 1 : 0;
-        if (!phone) track.scrollLeft += pull(at.x, area.left, area.right, scaled(SCROLL_ZONE)) * passed;
+        const side = at.x < first + edge ? -1 : at.x > last - edge ? 1 : 0;
+        if (!phone) track.scrollLeft += pull(at.x, first, last, scaled(SCROLL_ZONE)) * passed;
         else if (side === 0) flight.hold = null;
         else if (held(`${side}`, now, EDGE_HOLD_MS, NEXT_EDGE_HOLD_MS) && columns[shown + side])
           go(shown + side, behavior);
@@ -211,7 +214,7 @@ export function useCarry(options: Options) {
         const scroller = under?.querySelector<HTMLElement>('.scroll');
         if (scroller) {
           const { top, bottom } = scroller.getBoundingClientRect();
-          const by = pull(at.y, top, bottom, scaled(SCROLL_ZONE)) * passed;
+          const by = pull(at.y, top, bottom - safe.bottom, scaled(SCROLL_ZONE)) * passed;
           const most = scroller.scrollHeight - scroller.clientHeight;
           if (by !== 0) scroller.scrollTop = Math.max(0, Math.min(most, scroller.scrollTop + by));
         }

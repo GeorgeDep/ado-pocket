@@ -7,6 +7,7 @@ import { openPictures } from '../images';
 import { usePrefs } from '../prefs';
 import { goUp, navigate, paths, type Reading } from '../router';
 import { rem, scaled } from '../size';
+import { useKept, useKeptPlace, useKeptRef } from '../turning';
 import { Bones, Failure } from '../ui/bits';
 import { usePhone, useSettled } from '../ui/hooks';
 import { NavBar } from '../ui/NavBar';
@@ -120,8 +121,11 @@ function CodeLines({ repoId, path, file, line, top, onSearch }: LinesProps) {
   const { wrap } = usePrefs();
   const scroller = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const first = Math.min(line ?? top ?? 1, file.total);
-  usePlace(scroller, body, first, line !== null);
+  const held = useKeptRef<Held | null>(`code/${repoId}/${path}/${file.sha}`, null);
+  const [turned] = useState({ line, place: held.current });
+  const start = turned.line === line ? turned.place : null;
+  const first = Math.min(start?.line ?? line ?? top ?? 1, file.total);
+  usePlace(scroller, body, first, line !== null, start, held);
   const digits = `${file.total}`.length;
   return (
     <>
@@ -160,19 +164,24 @@ function CodeLines({ repoId, path, file, line, top, onSearch }: LinesProps) {
   );
 }
 
+type Held = { line: number; below: number };
+
 /** Keeps the same line in place while pages around it load and wrap, which Safari does not do by itself. */
 function usePlace(
   scroller: React.RefObject<HTMLDivElement | null>,
   body: React.RefObject<HTMLDivElement | null>,
   first: number,
   centred: boolean,
+  start: Held | null,
+  kept: React.RefObject<Held | null>,
 ) {
   useLayoutEffect(() => {
     const view = scroller.current;
     const box = body.current;
     if (!view || !box) return;
     const pages = box.children as HTMLCollectionOf<HTMLElement>;
-    let held = { line: first, below: centred ? view.clientHeight / 3 : 0 };
+    let held = start ?? { line: first, below: centred ? view.clientHeight / 3 : 0 };
+    let width = view.clientWidth;
     const topOf = (line: number) => {
       const page = pages[Math.floor((line - 1) / PAGE)];
       const row = page?.querySelector<HTMLElement>(`[data-at="${line}"]`);
@@ -183,6 +192,7 @@ function usePlace(
       if (Math.abs(view.scrollTop - to) >= 1) view.scrollTop = to;
     };
     const remember = () => {
+      if (view.clientWidth !== width) return;
       const y = view.scrollTop;
       let i = pages.length - 1;
       while (i > 0 && (pages[i]?.offsetTop ?? 0) > y) i--;
@@ -191,16 +201,21 @@ function usePlace(
       const guess = Math.floor((y - (pages[i]?.offsetTop ?? 0)) / scaled(LINE_HEIGHT));
       const line = row ? Number(row.dataset.at) : i * PAGE + 1 + Math.min(Math.max(guess, 0), PAGE - 1);
       held = { line, below: topOf(line) - y };
+      kept.current = held;
     };
     restore();
-    const observer = new ResizeObserver(restore);
+    const observer = new ResizeObserver(() => {
+      width = view.clientWidth;
+      restore();
+    });
     observer.observe(box);
+    observer.observe(view);
     view.addEventListener('scroll', remember, { passive: true });
     return () => {
       observer.disconnect();
       view.removeEventListener('scroll', remember);
     };
-  }, [scroller, body, first, centred]);
+  }, [scroller, body, first, centred, start, kept]);
 }
 
 type PageProps = {
@@ -328,7 +343,11 @@ function Results({ pr, text, reading }: { pr: PrDetail; text: string; reading: R
   const wanted = useSettled(text, SETTLED_MS);
   const files = useFoundFiles(pr.repo.id, pr.headSha, wanted);
   const code = useFoundCode(pr.repo.id, pr.headSha, wanted);
-  const [unfolded, setUnfolded] = useState('');
+  const [unfolded, setUnfolded] = useKept(`found/${pr.id}/all`, '');
+  const root = useRef<HTMLDivElement>(null);
+  const searched = wanted.trim().length >= SHORTEST_SEARCH;
+  const waiting = !files.data || (searched && !code.data);
+  useKeptPlace(`found/${pr.id}/${wanted}`, root, !waiting);
   if (!text.trim() || !wanted.trim()) return null;
   const error = files.error ?? code.error;
   if (error) {
@@ -338,8 +357,7 @@ function Results({ pr, text, reading }: { pr: PrDetail; text: string; reading: R
     };
     return <Failure error={error} onRetry={retry} />;
   }
-  const searched = wanted.trim().length >= SHORTEST_SEARCH;
-  if (!files.data || (searched && !code.data)) return <Bones rows={10} />;
+  if (!files.data || waiting) return <Bones rows={10} />;
   const found = files.data.paths;
   const groups = (searched && code.data?.files) || [];
   if (found.length === 0 && groups.length === 0) return <p className="empty">Nothing found</p>;
@@ -359,7 +377,7 @@ function Results({ pr, text, reading }: { pr: PrDetail; text: string; reading: R
     };
   };
   return (
-    <div className="found" data-settled={settled || undefined}>
+    <div className="found" ref={root} data-settled={settled || undefined}>
       {found.length > 0 && (
         <ul>
           {(all ? found : found.slice(0, FILES_FIRST)).map((path) => (

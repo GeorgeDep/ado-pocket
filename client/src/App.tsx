@@ -11,7 +11,7 @@ import {
   TagIcon,
   XIcon,
 } from '@primer/octicons-react';
-import { type PointerEvent, useEffect, useRef, useState } from 'react';
+import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { inRepos } from '../../shared/search';
 import type { Person, PrDetail, RunDetail, Session } from '../../shared/types';
 import { AzureBanner } from './AzureBanner';
@@ -79,8 +79,9 @@ import {
 } from './router';
 import { Connect, Connected, Join, SignIn } from './SignIn';
 import { rem, scaled } from './size';
+import { takeKept, useKept, useKeptPlace, useKeptRef } from './turning';
 import { Bones, Failure, RunIcon, Segmented } from './ui/bits';
-import { useMinuteTick, usePhone, useRoomy } from './ui/hooks';
+import { useLow, useMinuteTick, usePhone, useRoomy } from './ui/hooks';
 import { Menu, RowMenu } from './ui/Menu';
 import { NavBar } from './ui/NavBar';
 import { PullRefresh } from './ui/PullRefresh';
@@ -236,7 +237,23 @@ function Lists({ section, route, me, waiting, onSettings, onNew, onRun }: ListsP
   );
 }
 
+/** Returns to the screen of the phone that matches what the wide layout showed when the phone was turned. */
+function useReturn({ pr, tab }: Route) {
+  useLayoutEffect(() => {
+    const search = takeKept<OpenSearch | null>('search');
+    const unasked = takeKept<Unasked | null>('unasked');
+    if (search && search.pr === pr) {
+      navigate(paths.search(search.pr, search.text), { over: true, animate: false });
+    } else if (unasked && tab === 'changes' && unasked.file === window.location.pathname) {
+      navigate(unasked.list, { replace: true, animate: false });
+    }
+  }, []);
+}
+
 function Phone({ trail, animate, ...shell }: ShellProps & { trail: string[]; animate: boolean }) {
+  useReturn(shell.route);
+  const sideTab = useKeptRef('side-tab', 'changes');
+  sideTab.current = shell.route.tab === 'commits' ? 'commits' : 'changes';
   const { route } = shell;
   const screens = [...trail.map(parsePath), route];
   const depth = trail.length;
@@ -305,7 +322,9 @@ function TicketScreen({ id }: { id: number }) {
 function RunScreen({ id, here, onRun }: { id: number; here: boolean; onRun: ShellProps['onRun'] }) {
   const query = useRun(id, here);
   const run = query.data;
-  const [dialog, setDialog] = useState<RunDialog | null>(null);
+  const [dialog, setDialog] = useKept<RunDialog | null>(`run-dialog/${id}`, null);
+  const summary = useRef<HTMLDivElement>(null);
+  useKeptPlace(`run/${id}`, summary, run !== undefined);
   return (
     <>
       <NavBar title={run?.pipeline.name ?? `Run ${id}`} detail={run?.number}>
@@ -317,7 +336,7 @@ function RunScreen({ id, here, onRun }: { id: number; here: boolean; onRun: Shel
       {run && (
         <>
           <PullRefresh onRefresh={query.refetch}>
-            <div className="run-summary">
+            <div className="run-summary" ref={summary}>
               <RunHead run={run} />
               <RunErrors run={run} />
               <FailedTests run={run} watching={here} />
@@ -421,7 +440,7 @@ function PrScreen({ id, route, me, onNew, onDialog }: PrScreenProps) {
           </div>
         </div>
       )}
-      {pr?.status === 'active' && <PrActions pr={pr} me={me} onDialog={onDialog} />}
+      {pr?.status === 'active' && <PrActions pr={pr} me={me} className="action-bar" onDialog={onDialog} />}
     </>
   );
 }
@@ -435,7 +454,10 @@ function TabLabel({ text, count }: { text: string; count: number | undefined }) 
   );
 }
 
-function PrActions({ pr, me, onDialog }: { pr: PrDetail; me: Person; onDialog: (d: PrDialog) => void }) {
+type ActionsProps = { pr: PrDetail; me: Person; className: string; onDialog: (d: PrDialog) => void };
+
+function PrActions({ pr, me, className, onDialog }: ActionsProps) {
+  const button = usePhone() ? 'button big' : 'button';
   const act = usePrAction(pr.id);
   const drafts = useDrafts(pr.id).data?.length ?? 0;
   const mine = pr.group === 'mine';
@@ -447,7 +469,7 @@ function PrActions({ pr, me, onDialog }: { pr: PrDetail; me: Person; onDialog: (
     <button
       key="review"
       type="button"
-      className={`button big ${mergeFirst && drafts === 0 ? '' : 'primary'}`}
+      className={`${button} ${mergeFirst && drafts === 0 ? '' : 'primary'}`}
       onClick={() => onDialog('review')}
     >
       {reviewLabel}
@@ -459,7 +481,7 @@ function PrActions({ pr, me, onDialog }: { pr: PrDetail; me: Person; onDialog: (
         <button
           key="publish"
           type="button"
-          className="button big primary"
+          className={`${button} primary`}
           onClick={() => act('PATCH', '', { isDraft: false })}
         >
           Publish
@@ -469,14 +491,14 @@ function PrActions({ pr, me, onDialog }: { pr: PrDetail; me: Person; onDialog: (
         <button
           key="merge"
           type="button"
-          className={`button big ${mergeFirst && drafts === 0 ? 'primary' : ''}`}
+          className={`${button} ${mergeFirst && drafts === 0 ? 'primary' : ''}`}
           onClick={() => onDialog('merge')}
         >
           {pr.autoComplete ? 'Auto-complete on' : 'Merge'}
         </button>
       );
   if (!review && !merge) return null;
-  return <footer className="action-bar">{mergeFirst ? [review, merge] : [merge, review]}</footer>;
+  return <footer className={className}>{mergeFirst ? [review, merge] : [merge, review]}</footer>;
 }
 
 type FileScreenProps = { id: number; file: string; compare: Compare; onDialog: (d: PrDialog) => void };
@@ -551,7 +573,10 @@ function useResize(name: 'listWidth' | 'filesWidth') {
       { once: true },
     );
   };
-  return { width: rem(width), handle: <div className="resizer" onPointerDown={start} aria-hidden="true" /> };
+  return {
+    width: `calc(${rem(width)} + var(--left))`,
+    handle: <div className="resizer" onPointerDown={start} aria-hidden="true" />,
+  };
 }
 
 function useFileKeys(pr: PrDetail | undefined, route: Route) {
@@ -578,9 +603,13 @@ function useFileKeys(pr: PrDetail | undefined, route: Route) {
   }, [pr, set, route, setViewed]);
 }
 
+type OpenSearch = { pr: number; text: string };
+
 function useCodeSearch(route: Route) {
-  const [text, setText] = useState<string | null>(null);
   const { pr, reading } = route;
+  const [text, setText] = useState<string | null>(null);
+  const open = useKeptRef<OpenSearch | null>('search', null);
+  open.current = pr !== null && text !== null && !reading ? { pr, text } : null;
   const asked = reading && reading.path === null ? reading.text : null;
   useEffect(() => setText(null), [pr]);
   useEffect(() => {
@@ -608,7 +637,8 @@ function Desktop({ trail, ...shell }: ShellProps & { trail: string[] }) {
   const under = beneath(route, trail);
   const search = useCodeSearch(route);
   useMinuteTick();
-  const roomy = useRoomy();
+  const bar = useRef<HTMLElement>(null);
+  const roomy = useRoomy(bar);
   const { listOpen } = usePrefs();
   const [peek, setPeek] = useState(false);
   const list = useResize('listWidth');
@@ -640,7 +670,7 @@ function Desktop({ trail, ...shell }: ShellProps & { trail: string[] }) {
 
   return (
     <div className="desktop">
-      <header className="toolbar">
+      <header className="toolbar" ref={bar}>
         <div className="toolbar-end">
           <button
             type="button"
@@ -827,7 +857,10 @@ type RunColumnsProps = {
 };
 
 function RunColumns({ run, step, test, onRun, width, handle, onTouchMain }: RunColumnsProps) {
-  const [dialog, setDialog] = useState<RunDialog | null>(null);
+  const [dialog, setDialog] = useKept<RunDialog | null>(`run-dialog/${run.id}`, null);
+  const summary = useRef<HTMLDivElement>(null);
+  const inSummary = test === null && step === null;
+  useKeptPlace(`run/${run.id}`, summary, inSummary);
   return (
     <>
       <div className="column" style={{ width }}>
@@ -870,7 +903,7 @@ function RunColumns({ run, step, test, onRun, width, handle, onTouchMain }: RunC
               <FollowRun run={run} />
               <RunMenu run={run} onDialog={setDialog} onRunAgain={onRun} />
             </div>
-            <div className="run-summary">
+            <div className="run-summary" ref={summary}>
               <RunHead run={run} />
               <RunErrors run={run} />
               <FailedTests run={run} />
@@ -895,10 +928,16 @@ function Sidebar({ pr, me, route, covered, onDialog, onSearch }: SidebarProps) {
   const compare = compareOf(route);
   const files = useFiles(pr, compare).data?.files.length;
   const drafts = useDrafts(pr.id).data?.length ?? 0;
-  const [tab, setTab] = useState<'changes' | 'commits'>('changes');
-  useEffect(() => setTab('changes'), [route.commit, pr.id]);
+  const [tab, setTab] = useKept<'changes' | 'commits'>('side-tab', 'changes');
+  const shown = useRef(`${route.commit} ${pr.id}`);
+  useEffect(() => {
+    const next = `${route.commit} ${pr.id}`;
+    if (shown.current !== next) setTab('changes');
+    shown.current = next;
+  }, [route.commit, pr.id]);
   const mine = pr.group === 'mine';
   const talking = route.tab === 'conversation';
+  const low = useLow();
   return (
     <section className="pane" aria-label="Files" inert={covered}>
       <div className="side-tabs" role="tablist">
@@ -926,7 +965,10 @@ function Sidebar({ pr, me, route, covered, onDialog, onSearch }: SidebarProps) {
           <CommitList pr={pr} selected={route.commit} />
         )}
       </div>
-      {pr.status === 'active' && (pr.canEdit || pr.canMerge) && (
+      {pr.status === 'active' && low && (
+        <PrActions pr={pr} me={me} className="side-foot side-pair" onDialog={onDialog} />
+      )}
+      {pr.status === 'active' && !low && (pr.canEdit || pr.canMerge) && (
         <footer className="side-foot">
           {pr.canEdit && (!mine || drafts > 0) && (
             <ReviewForm key={`${pr.id}${pr.isDraft}`} pr={pr} myVote={myVote(pr, me)} />
@@ -966,13 +1008,18 @@ type MainProps = Pick<ShellProps, 'route' | 'onDialog' | 'onNew'> & {
   onSearch: (text: string) => void;
 };
 
+/** A file that was opened because there is room for it next to the list. */
+type Unasked = { file: string; list: string };
+
 function MainPane({ pr, route, covered, onDialog, onNew, onSearch }: MainProps) {
   const compare = compareOf(route);
   const set = useFiles(pr, compare);
   const first = set.data?.files[0]?.path;
+  const unasked = useKeptRef<Unasked | null>('unasked', null);
   useEffect(() => {
     if (!covered && route.tab === 'changes' && !route.file && first && !set.isPlaceholderData) {
       navigate(paths.file(pr.id, first, compare), { replace: true });
+      unasked.current = { file: window.location.pathname, list: paths.changes(pr.id, compare) };
     }
   });
   if (route.tab !== 'changes') {
@@ -1000,5 +1047,15 @@ function MainPane({ pr, route, covered, onDialog, onNew, onSearch }: MainProps) 
       <p className="empty">This file is no longer part of the pull request</p>
     );
   }
-  return <DiffPane pr={pr} set={set.data} file={file} onSearch={onSearch} />;
+  return (
+    <DiffPane
+      pr={pr}
+      set={set.data}
+      file={file}
+      onSearch={onSearch}
+      onTouch={() => {
+        unasked.current = null;
+      }}
+    />
+  );
 }

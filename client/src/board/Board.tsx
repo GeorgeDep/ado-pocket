@@ -6,6 +6,8 @@ import { useBoard, useTeams } from '../api';
 import { refreshLists, Search } from '../ListFrame';
 import { setPrefs, usePrefs } from '../prefs';
 import { paths } from '../router';
+import { safeInsets } from '../size';
+import { useKept, useKeptPlace, useKeptRef } from '../turning';
 import { Avatar, Bones, Failure, Segmented } from '../ui/bits';
 import { usePhone, useTabInView } from '../ui/hooks';
 import { Link } from '../ui/Link';
@@ -130,7 +132,7 @@ export function BoardPane({ me, hidden, selected, tabs, onSettings }: Props) {
   const phone = usePhone();
   const { boardMine } = usePrefs();
   const { query, team, choice, sprint } = useChosenBoard(!hidden);
-  const [text, setText] = useState('');
+  const [text, setText] = useKept('board/text', '');
   const board = useMoved(query.data);
   const filter = `${boardMine} ${text.trim()}`;
   const columns = useMemo(
@@ -218,6 +220,11 @@ export function BoardPane({ me, hidden, selected, tabs, onSettings }: Props) {
   );
 }
 
+/** The middle of what a strip shows next to the corners and the camera, from its left edge. */
+const middleOf = (el: HTMLElement) => {
+  const { left, right } = safeInsets();
+  return (left + el.clientWidth - right) / 2;
+};
 const countOf = (column: BoardColumn) => `${cardsOf(column).length}${column.more ? '+' : ''}`;
 
 type ColumnsProps = {
@@ -234,11 +241,13 @@ function Columns({ board, columns: current, filter, filtered, selected }: Column
   const names = useRef<HTMLDivElement>(null);
   const heading = useRef(false);
   const still = useRef(0);
+  const byHand = useRef(false);
   const [at, setAt] = useState(() => {
     const known = current.findIndex((c) => c.id === sessionStorage.getItem(PLACE));
     return Math.max(0, known);
   });
 
+  const turnedAt = useKeptRef<string | null>('board/column', null);
   const place = useRef(at);
   place.current = at;
 
@@ -250,7 +259,7 @@ function Columns({ board, columns: current, filter, filtered, selected }: Column
     heading.current = behavior === 'smooth';
     place.current = i;
     settle();
-    el.scrollTo({ left: column.offsetLeft - (el.clientWidth - column.offsetWidth) / 2, behavior });
+    el.scrollTo({ left: column.offsetLeft + column.offsetWidth / 2 - middleOf(el), behavior });
     setAt(i);
   };
   const settle = () => {
@@ -263,7 +272,7 @@ function Columns({ board, columns: current, filter, filtered, selected }: Column
   const follow = () => {
     const el = track.current;
     if (!phone || !el || el.clientWidth === 0 || heading.current) return;
-    const middle = el.scrollLeft + el.clientWidth / 2;
+    const middle = el.scrollLeft + middleOf(el);
     const gaps = [...el.children].map((c) => {
       const { offsetLeft, offsetWidth } = c as HTMLElement;
       return Math.abs(offsetLeft + offsetWidth / 2 - middle);
@@ -305,8 +314,27 @@ function Columns({ board, columns: current, filter, filtered, selected }: Column
 
   const id = columns[at]?.id;
   useEffect(() => {
-    if (id && phone) sessionStorage.setItem(PLACE, id);
+    if (!id || !phone) return;
+    sessionStorage.setItem(PLACE, id);
+    turnedAt.current = id;
   }, [id, phone]);
+  useLayoutEffect(() => {
+    const el = track.current;
+    const column = columnAt(current.findIndex((c) => c.id === turnedAt.current));
+    if (phone || !el || !column) return;
+    el.scrollLeft = column.offsetLeft - safeInsets().left;
+  }, []);
+  const noteFirst = () => {
+    const el = track.current;
+    if (phone || !el) return;
+    const from = el.scrollLeft + safeInsets().left;
+    const first = [...el.children].findIndex((c) => {
+      const { offsetLeft, offsetWidth } = c as HTMLElement;
+      return offsetLeft + offsetWidth / 2 > from;
+    });
+    const shown = current[first]?.id;
+    if (shown) sessionStorage.setItem(PLACE, shown);
+  };
   useTabInView(names, id, overNames);
 
   // Follows the filter alone: a refresh must never move someone to another column
@@ -348,9 +376,16 @@ function Columns({ board, columns: current, filter, filtered, selected }: Column
         className="board-columns"
         data-movable={board.canMove || undefined}
         ref={track}
+        onPointerDown={() => {
+          byHand.current = true;
+        }}
+        onWheel={() => {
+          byHand.current = true;
+        }}
         onScroll={() => {
           settle();
           follow();
+          if (byHand.current) noteFirst();
         }}
       >
         {shown.map((column, i) => (
@@ -407,9 +442,11 @@ const ColumnCards = memo(function ColumnCards(props: CardsProps) {
     const home = place === carried.from ? group.cards.findIndex((c) => c.id === carried.card.id) : -1;
     return others[home >= 0 ? home : indexIn(column, others, carried.card, place)] ?? null;
   };
+  const root = useRef<HTMLDivElement>(null);
+  useKeptPlace(`column/${column.id}`, root);
   const gap = <li key="gap" className="card-gap" style={{ height: carried?.height }} />;
   return (
-    <KeepPlace filter={filter} loose={loose} className="board-cards">
+    <KeepPlace root={root} filter={filter} loose={loose} className="board-cards">
       {column.groups.length === 0 && empty && <p className="empty">{empty}</p>}
       {column.groups.map((group) => {
         const next = gapBefore(group);

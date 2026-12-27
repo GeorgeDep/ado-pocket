@@ -8,6 +8,13 @@ export const rem = (px: number) => `${px / 16}rem`;
 /** What `px` at the usual size comes to at the chosen one. */
 export const scaled = (px: number) => (px * percent) / 100;
 
+/** How much of the screen its corners and camera take, and below a phone held sideways its home indicator. */
+export function safeInsets() {
+  const style = getComputedStyle(document.documentElement);
+  const side = (name: string) => Number.parseFloat(style.getPropertyValue(name)) || 0;
+  return { left: side('--safe-left'), right: side('--safe-right'), bottom: side('--foot') };
+}
+
 export function applySize(next: number) {
   percent = SIZES.includes(next) ? next : USUAL;
   document.documentElement.style.fontSize = `${(16 * percent) / 100}px`;
@@ -21,7 +28,7 @@ const isStuck = (el: Element) => {
 };
 
 /** The smallest thing at the top edge of the scroller. */
-function firstShown(scroller: Element, edge: number): Element | null {
+export function firstShown(scroller: Element, edge: number): Element | null {
   let found: Element | null = null;
   let within: Element | undefined = scroller;
   while (within) {
@@ -75,7 +82,27 @@ function holdAcross(scroller: Element): Hold | null {
   };
 }
 
-let round = 0;
+/** Does it again on every frame for a while, or until the function it returns is called. */
+export function holdWhile(again: () => void, done = () => {}): () => void {
+  let on = true;
+  const until = performance.now() + HOLD_MS;
+  const stop = () => {
+    if (!on) return;
+    on = false;
+    done();
+  };
+  const hold = () => {
+    if (!on) return;
+    again();
+    // Lines that come into reach are only drawn, and wrapped, some frames later.
+    if (performance.now() < until) requestAnimationFrame(hold);
+    else stop();
+  };
+  hold();
+  return stop;
+}
+
+let release = () => {};
 
 /** Makes a change to the size, and keeps what is at the edge of everything that scrolls where it is. */
 export function keepingPlaces(change: () => void) {
@@ -83,14 +110,9 @@ export function keepingPlaces(change: () => void) {
     if (el.scrollTop <= 0 && el.scrollLeft <= 0) return [];
     return [holdDown(el), holdAcross(el)].filter((hold) => hold !== null);
   });
+  release();
   change();
-  const mine = ++round;
-  const until = performance.now() + HOLD_MS;
-  const hold = () => {
-    if (mine !== round) return;
+  release = holdWhile(() => {
     for (const again of holds) again();
-    // Lines that come into reach are only drawn, and wrapped, some frames later.
-    if (performance.now() < until) requestAnimationFrame(hold);
-  };
-  hold();
+  });
 }

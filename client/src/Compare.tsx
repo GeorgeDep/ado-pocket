@@ -74,7 +74,11 @@ function Compare({ pictures, sizes, first, onSingle, onClose }: Props) {
     dialog.current?.focus();
     const el = stage.current;
     if (!el) return;
-    const observer = new ResizeObserver(() => setBox({ width: el.clientWidth, height: el.clientHeight }));
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      setBox({ width: Math.floor(width), height: Math.floor(height) });
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);

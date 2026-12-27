@@ -1,0 +1,188 @@
+import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { firstShown, holdWhile } from './size';
+import { isPhone } from './ui/hooks';
+
+const SETTLED_MS = 80;
+
+type Kept = { onPhone: boolean; held: RefObject<unknown> };
+
+const kept = new Map<string, Kept>();
+
+/**
+ * A value that survives turning a phone, which can swap the layout for the other one: what a component holds
+ * under `key` then is where its counterpart starts. It is forgotten when it goes for any other reason.
+ */
+export function useKeptRef<T>(key: string, initial: T): RefObject<T> {
+  const [onPhone] = useState(isPhone);
+  const [first] = useState<T>(() => {
+    const left = kept.get(key);
+    return left && left.onPhone !== onPhone ? (left.held.current as T) : initial;
+  });
+  const held = useRef(first);
+  useLayoutEffect(() => {
+    // The counterpart is rendered while this one is still there, so it has to be able to look in here.
+    kept.set(key, { onPhone, held });
+    return () => {
+      if (kept.get(key)?.held === held && isPhone() === onPhone) kept.delete(key);
+    };
+  }, [key, onPhone]);
+  return held;
+}
+
+export function useKept<T>(key: string, initial: T) {
+  const held = useKeptRef(key, initial);
+  const [value, setValue] = useState(held.current);
+  held.current = value;
+  return [value, setValue] as const;
+}
+
+/** What the other layout held under `key` when the phone was turned, once. */
+export function takeKept<T>(key: string): T | undefined {
+  const left = kept.get(key);
+  if (!left || left.onPhone === isPhone()) return undefined;
+  kept.delete(key);
+  return left.held.current as T;
+}
+
+type Place = { mark: string | null; path: number[]; passed: number; letter: number | null } | 'end' | null;
+
+const MARKS = ['data-ticket', 'data-thread', 'data-at', 'href'];
+
+function markOf(el: Element, root: Element): { mark: string; marked: Element } | null {
+  for (let at: Element | null = el; at && at !== root; at = at.parentElement) {
+    const name = MARKS.find((m) => at?.hasAttribute(m));
+    if (!name) continue;
+    const side = at.getAttribute('data-side');
+    const mark = `[${name}="${CSS.escape(at.getAttribute(name) ?? '')}"]${side ? `[data-side="${side}"]` : ''}`;
+    return root.querySelector(mark) === at ? { mark, marked: at } : null;
+  }
+  return null;
+}
+
+const textIn = (el: Element) =>
+  el.childNodes.length === 1 && el.firstChild instanceof Text ? el.firstChild : null;
+
+function letterBox(text: Text, at: number): DOMRect {
+  const range = document.createRange();
+  range.setStart(text, at);
+  range.setEnd(text, Math.min(at + 1, text.length));
+  return range.getBoundingClientRect();
+}
+
+/** The first letter at the edge, because a long text wraps elsewhere at another width. */
+function letterAt(text: Text, edge: number): number {
+  let [low, high] = [0, text.length - 1];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (letterBox(text, middle).bottom > edge) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
+
+const edgeOf = (scroller: Element) => scroller.getBoundingClientRect().top + scroller.clientTop;
+
+function placeIn(root: Element, scroller: Element): Place {
+  const edge = edgeOf(scroller);
+  const { top, bottom } = root.getBoundingClientRect();
+  if (scroller.scrollTop <= 0 || top >= edge || bottom <= edge) return null;
+  if (scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 1) return 'end';
+  const shown = firstShown(root, edge);
+  if (!shown) return null;
+  const { mark = null, marked = root } = markOf(shown, root) ?? {};
+  const path: number[] = [];
+  for (let at = shown; at !== marked && at.parentElement; at = at.parentElement)
+    path.unshift([...at.parentElement.children].indexOf(at));
+  const box = shown.getBoundingClientRect();
+  const text = textIn(shown);
+  return {
+    mark,
+    path,
+    passed: (edge - box.top) / box.height,
+    letter: text && box.top < edge ? letterAt(text, edge) : null,
+  };
+}
+
+function goTo(place: Place, root: Element, scroller: Element) {
+  if (!place) return;
+  if (place === 'end') {
+    scroller.scrollTop = scroller.scrollHeight;
+    return;
+  }
+  let el = place.mark ? root.querySelector(place.mark) : root;
+  let whole = el !== null;
+  for (const at of place.path) {
+    const next: Element | undefined = el?.children[at];
+    if (!next) {
+      whole = false;
+      break;
+    }
+    el = next;
+  }
+  if (!el || el === root) return;
+  const { top, height } = el.getBoundingClientRect();
+  const text = whole && place.letter !== null ? textIn(el) : null;
+  const to = text
+    ? letterBox(text, Math.min(place.letter ?? 0, text.length - 1)).top
+    : top + (whole ? place.passed * height : 0);
+  const by = to - edgeOf(scroller);
+  if (Math.abs(by) >= 1) scroller.scrollTop += by;
+}
+
+/** Keeps what is at the top of the scroller around `root` there when the phone is turned, in both layouts. */
+export function useKeptPlace(key: string, root: RefObject<HTMLElement | null>, ready = true) {
+  const [onPhone] = useState(isPhone);
+  useLayoutEffect(() => {
+    const content = ready ? root.current : null;
+    const scroller = content?.closest<HTMLElement>('.scroll, .diff-scroll');
+    if (!content || !scroller) return;
+    let place = takeKept<Place>(key) ?? null;
+    let due = place !== null;
+    let { clientWidth: width } = scroller;
+    let { innerWidth: across } = window;
+    let settled = 0;
+    let holding = false;
+    let release = () => {};
+
+    const hold = () => {
+      release();
+      due = false;
+      holding = true;
+      release = holdWhile(
+        () => goTo(place, content, scroller),
+        () => {
+          holding = false;
+        },
+      );
+    };
+    const remember = () => {
+      if (!holding && !due && scroller.clientWidth === width && width > 0) place = placeIn(content, scroller);
+    };
+    const observer = new ResizeObserver(() => {
+      if (scroller.clientWidth === width) return;
+      const turned = width > 0 && window.innerWidth !== across;
+      width = scroller.clientWidth;
+      across = window.innerWidth;
+      if (width > 0 && place && (due || turned)) hold();
+    });
+    if (due && width > 0) hold();
+    observer.observe(scroller);
+
+    const quiet = new AbortController();
+    const { signal } = quiet;
+    const onScroll = () => {
+      window.clearTimeout(settled);
+      settled = window.setTimeout(remember, SETTLED_MS);
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true, signal });
+    for (const type of ['touchstart', 'wheel', 'pointerdown'])
+      scroller.addEventListener(type, () => release(), { passive: true, signal });
+    return () => {
+      release();
+      quiet.abort();
+      observer.disconnect();
+      window.clearTimeout(settled);
+      if (place && isPhone() !== onPhone) kept.set(key, { onPhone, held: { current: place } });
+    };
+  }, [key, onPhone, root, ready]);
+}

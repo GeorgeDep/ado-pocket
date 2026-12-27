@@ -5,7 +5,7 @@ import {
   StopwatchIcon,
   TagIcon,
 } from '@primer/octicons-react';
-import { useState } from 'react';
+import { useRef } from 'react';
 import type { Job, RunDetail, Stage, Step } from '../../../shared/types';
 import { isActive } from '../api';
 import { fullDate, runLabel, since, took } from '../format';
@@ -13,6 +13,7 @@ import { copyText } from '../plain';
 import { Section } from '../pr/Details';
 import { prRowMenu } from '../pr/PrMenu';
 import { paths } from '../router';
+import { useKept, useKeptPlace } from '../turning';
 import { Avatar, RunIcon } from '../ui/bits';
 import { usePhone, useTick } from '../ui/hooks';
 import { Link } from '../ui/Link';
@@ -210,16 +211,22 @@ type TreeProps = { run: RunDetail; selected: string | null };
 
 export function StageTree({ run, selected }: TreeProps) {
   useTick(isActive(run.state));
+  const stages = useRef<HTMLDivElement>(null);
+  useKeptPlace(`stages/${run.id}`, stages);
   if (run.stages.length === 0) return <p className="empty">{runLabel[run.state]}</p>;
-  return run.stages.map((stage) => (
-    <StageBlock key={stage.ref} run={run} stage={stage} selected={selected} />
-  ));
+  return (
+    <div className="stages" ref={stages}>
+      {run.stages.map((stage) => (
+        <StageBlock key={stage.ref} run={run} stage={stage} selected={selected} />
+      ))}
+    </div>
+  );
 }
 
 const isQuiet = ({ state }: Stage | Job) => state === 'passed' || state === 'canceled' || state === 'skipped';
 
 function StageBlock({ run, stage, selected }: TreeProps & { stage: Stage }) {
-  const [toggled, setToggled] = useState<boolean | null>(null);
+  const [toggled, setToggled] = useKept<boolean | null>(`stage/${run.id}/${stage.ref}`, null);
   const jobs = stage.jobs.filter((j) => j.steps.length > 0 || stage.jobs.length > 1);
   const holdsSelected = jobs.some((j) => j.steps.some((s) => s.id === selected));
   const open = jobs.length > 0 && (toggled ?? (holdsSelected || !isQuiet(stage) || run.stages.length === 1));
@@ -248,7 +255,7 @@ function StageBlock({ run, stage, selected }: TreeProps & { stage: Stage }) {
 }
 
 function JobRows({ run, job, named, selected }: TreeProps & { job: Job; named: boolean }) {
-  const [toggled, setToggled] = useState<boolean | null>(null);
+  const [toggled, setToggled] = useKept<boolean | null>(`job/${run.id}/${job.id}`, null);
   const holdsSelected = job.steps.some((s) => s.id === selected);
   const open = job.steps.length > 0 && (!named || (toggled ?? (holdsSelected || !isQuiet(job))));
   return (

@@ -14,6 +14,7 @@ import { type FileSet, fetchLines, useDiff, useDrafts } from '../api';
 import { usePrefs } from '../prefs';
 import { rem } from '../size';
 import { DraftCard, NewCommentBox, ThreadCard } from '../Threads';
+import { useKept, useKeptPlace } from '../turning';
 import { Bones, Failure } from '../ui/bits';
 import { usePhone, useTouch } from '../ui/hooks';
 import { dismissSheet, Sheet } from '../ui/Sheet';
@@ -42,7 +43,7 @@ type Props = { pr: PrDetail; set: FileSet; file: ChangedFile; onSearch: (text: s
 export function DiffView({ pr, set, file, onSearch }: Props) {
   const { ignoreSpace } = usePrefs();
   const diff = useDiff(pr.repo.id, set, file, ignoreSpace);
-  const [accepted, setAccepted] = useState(false);
+  const [accepted, setAccepted] = useKept(`accepted/${pr.id}/${file.path}`, false);
   if (diff.isPending) {
     return (
       <div className="diff-scroll">
@@ -150,8 +151,11 @@ function TextDiff({ pr, set, file, onSearch, diff }: Props & { diff: TextFileDif
   const scroller = useRef<HTMLDivElement>(null);
   const adder = useRef<HTMLButtonElement>(null);
   const hadText = useRef(false);
-  const [extra, setExtra] = useState(new Map<number, DiffLine>());
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const own = `diff/${set.base}${set.head}${file.path}`;
+  const body = useRef<HTMLDivElement>(null);
+  useKeptPlace(own, body);
+  const [extra, setExtra] = useKept(`${own}/lines`, new Map<number, DiffLine>());
+  const [selection, setSelection] = useKept<Selection | null>(`${own}/selection`, null);
 
   const sides = { right: set.head === pr.headSha, left: set.base === pr.baseSha };
   const blocks = useMemo(() => buildBlocks(diff, extra), [diff, extra]);
@@ -307,6 +311,7 @@ function TextDiff({ pr, set, file, onSearch, diff }: Props & { diff: TextFileDif
         )}
         <div
           className="diff"
+          ref={body}
           data-wrap={wrap || columns || undefined}
           data-split={columns || undefined}
           style={{ '--digits': digits, minWidth: width } as React.CSSProperties}

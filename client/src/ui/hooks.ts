@@ -1,5 +1,6 @@
 import { type RefObject, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { usePrefs } from '../prefs';
+import { safeInsets } from '../size';
 
 function useMedia(query: string): boolean {
   const subscribe = useCallback(
@@ -13,8 +14,29 @@ function useMedia(query: string): boolean {
   return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches);
 }
 
-export const usePhone = () => useMedia('(max-width: 760px)');
-export const useRoomy = () => useMedia(`(min-width: ${11 * usePrefs().size}px)`);
+const PHONE = '(max-width: 760px)';
+export const isPhone = () => window.matchMedia(PHONE).matches;
+export const usePhone = () => useMedia(PHONE);
+/** A phone held sideways that is wide enough for the layout of a computer. */
+export const useLow = () => useMedia('(hover: none) and (max-height: 500px) and (min-width: 761px)');
+
+const usableWidth = () => {
+  const { left, right } = safeInsets();
+  return window.innerWidth - left - right;
+};
+/** Whether there is room for both lists next to `bar`, which spans the window. */
+export function useRoomy(bar: RefObject<HTMLElement | null>) {
+  const { size } = usePrefs();
+  const subscribe = useCallback(
+    (fn: () => void) => {
+      const observer = new ResizeObserver(fn);
+      if (bar.current) observer.observe(bar.current);
+      return () => observer.disconnect();
+    },
+    [bar],
+  );
+  return useSyncExternalStore(subscribe, () => usableWidth() >= 11 * size);
+}
 export const useTouch = () => useMedia('(hover: none)');
 
 export function useTick(running: boolean, everyMs = 1000) {
