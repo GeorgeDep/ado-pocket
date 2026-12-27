@@ -230,20 +230,24 @@ test('shows a pushed notification', async ({ app, context }) => {
   await context.grantPermissions(['notifications'], { origin: app.url });
   const page = await app.open('/');
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
-  const worker = context.serviceWorkers()[0];
-  await worker?.evaluate(
-    (data) => {
-      const PushEventInWorker = (globalThis as unknown as { PushEvent: new (t: string, o: object) => Event })
-        .PushEvent;
-      globalThis.dispatchEvent(new PushEventInWorker('push', { data }));
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+  // Chromium drops a notification that is asked for while it is still being shown.
+  await worker.evaluate(
+    async (data) => {
+      const { PushEvent } = globalThis as unknown as { PushEvent: new (t: string, o: object) => Event };
+      let handled: Promise<unknown> | undefined;
+      const waitUntil = (work: Promise<unknown>) => {
+        handled = work;
+      };
+      globalThis.dispatchEvent(Object.assign(new PushEvent('push', { data }), { waitUntil }));
+      await handled;
     },
     JSON.stringify({ title: 'Ana Torres commented', body: '!102', path: '/pr/102', badge: 1, tag: 'x' }),
   );
-  const shown = () =>
-    page.evaluate(async () =>
-      (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.title, n.data.path]),
-    );
-  await expect.poll(shown).toEqual([['Ana Torres commented', '/pr/102']]);
+  const shown = await page.evaluate(async () =>
+    (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.title, n.data.path]),
+  );
+  expect(shown).toEqual([['Ana Torres commented', '/pr/102']]);
 });
 
 test('opens from cache when the server cannot be reached', async ({ app, context }) => {
