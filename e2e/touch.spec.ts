@@ -424,6 +424,26 @@ test('a card that moves within a sprint keeps it, and lands beside the cards tha
   expect(await idsIn(page, 'Ready')).toEqual([4325, 4331, 4326, 4327]);
 });
 
+test('undoing a move within a sprint puts the ticket back among those of other sprints', async ({ app }) => {
+  const page = await app.open('/board');
+  await expect(cardOf(page, 4331)).toBeVisible();
+  const before = await idsIn(page, 'New');
+  expect(before.slice(0, 4)).toEqual([4330, 4331, 4332, 4333]);
+  await narrow(page, 'Sprint 24');
+  const touch = await finger(page);
+  await touch.down(await middle(cardOf(page, 4331)));
+  await expect(page.locator('.card-air')).toBeVisible();
+  await touch.move({ y: (await middle(cardOf(page, 4333))).y + 30 });
+  await touch.up();
+  await expect.poll(() => idsIn(page, 'New')).toEqual([4333, 4331]);
+  await page.getByRole('button', { name: 'Undo' }).tap();
+  await expect(page.getByText('Moved back to New')).toBeVisible();
+  await expect.poll(() => idsIn(page, 'New')).toEqual([4331, 4333]);
+  await onBoard(page).getByRole('button', { name: 'Choose a sprint' }).tap();
+  await page.getByRole('menuitemradio', { name: 'All sprints' }).tap();
+  await expect.poll(() => idsIn(page, 'New')).toEqual(before);
+});
+
 test('a card over the sprint button is over no column, not over a name behind the button', async ({
   app,
 }) => {

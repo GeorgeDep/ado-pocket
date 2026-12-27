@@ -1,16 +1,25 @@
 import { byOrder } from '../../shared/board';
-import type { Board, Card, TicketMove } from '../../shared/types';
+import type { Board, Card, MovedTicket, TicketMove } from '../../shared/types';
 import type { RawBoard, RawColumn, RawWorkItem } from './ado';
 import { field, laneOf, lanesOf, placeOf } from './map';
 
 /** `above` and `below` are next to the place in the whole backlog, `previous` and `next` in its own column. */
 type Neighbours = Partial<Record<'self' | 'above' | 'below' | 'previous' | 'next', Card>>;
 
+const ranked = (columns: Board['columns']) =>
+  columns.flatMap((c) => c.groups.flatMap((g) => g.cards)).sort(byOrder);
+
+export function besides(columns: Board['columns'], id: number): MovedTicket['from'] {
+  const all = ranked(columns);
+  const at = all.findIndex((c) => c.id === id);
+  return { after: all[at - 1]?.id ?? null, before: all[at + 1]?.id ?? null };
+}
+
 /** Rank is one order across all columns, so a ticket lands right after the one above it, ahead of other columns. */
 export function neighbours(columns: Board['columns'], id: number, to: TicketMove): Neighbours | null {
   const column = columns.find((c) => c.id === to.column);
   if (!column || column.latestFirst) return null;
-  const all = columns.flatMap((c) => c.groups.flatMap((g) => g.cards)).sort(byOrder);
+  const all = ranked(columns);
   const others = all.filter((c) => c.id !== id);
   const group = column.groups.find((g) => g.lane === to.lane && g.done === to.done);
   const inGroup = (group?.cards ?? []).filter((c) => c.id !== id);
