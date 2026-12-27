@@ -8,7 +8,10 @@ priv const LAND: i64 = 200
 pub struct Place { pub column: str, pub lane: str, pub done: bool = false, pub after: Option<u64> = .None, pub before: Option<u64> = .None }
 
 @derive(std.Json)
-pub struct MovedTicket { pub rev: u64, pub unordered: Option<str> = .None }
+pub struct Beside { pub after: Option<u64> = .None, pub before: Option<u64> = .None }
+
+@derive(std.Json)
+pub struct MovedTicket { pub rev: u64, pub unordered: Option<str> = .None, pub from: Beside }
 
 /// A move this app made. It stands until the board that comes from the server has the ticket at `rev` or later.
 pub struct Made {
@@ -21,10 +24,11 @@ pub struct Made {
     pub rev: Option<u64> = .None
     /// The same ticket is still being moved, so this one goes out once that is answered.
     pub waits: bool = false
-    pub undoes: bool = false
+    /// The place an undone move goes back to, between tickets that the board may not show.
+    pub undoes: Option<Beside> = .None
 }
 
-pub struct Undo { pub id: u64, pub team: str, pub level: str, pub to: Place, pub from: Place, pub rev: u64 }
+pub struct Undo { pub id: u64, pub team: str, pub level: str, pub to: Place, pub from: Place, pub beside: Beside, pub rev: u64 }
 
 /// A card pressed with the mouse, in the air once it is `lifted`. Everything is measured in the window.
 pub struct Carry {
@@ -135,7 +139,8 @@ pub fn State.put_moves(mut s: State) {
 priv fn near(id: Option<u64>) -> str { match id { .Some(x) => "$x", .None => "null" } }
 
 priv fn State.send_move(mut s: State, m: Made, rev: u64) {
-    let body = object([("team", quoted(m.team)), ("level", quoted(m.level)), ("column", quoted(m.to.column)), ("lane", quoted(m.to.lane)), ("done", "${m.to.done}"), ("after", near(m.to.after)), ("before", near(m.to.before)), ("rev", "$rev")])
+    let beside = m.undoes.clone() ?? Beside { after: m.to.after, before: m.to.before }
+    let body = object([("team", quoted(m.team)), ("level", quoted(m.level)), ("column", quoted(m.to.column)), ("lane", quoted(m.to.lane)), ("done", "${m.to.done}"), ("after", near(beside.after)), ("before", near(beside.before)), ("rev", "$rev")])
     s.net.ask(.Moved { n: m.n }, "POST", "/api/tickets/${m.id}/move", .Json { text: body })
 }
 
@@ -165,7 +170,7 @@ pub fn State.forget_undo(mut s: State) { s.undo = .None; s.toasts.retain({ t => 
 pub fn State.undo_move(mut s: State) {
     let .Some(u) = s.undo.clone() else { return }
     s.forget_undo()
-    s.make(Made { n: 0, id: u.id, team: u.team.clone(), level: u.level.clone(), to: u.to.clone(), from: u.from.clone(), undoes: true }, u.rev)
+    s.make(Made { n: 0, id: u.id, team: u.team.clone(), level: u.level.clone(), to: u.to.clone(), from: u.from.clone(), undoes: .Some(u.beside.clone()) }, u.rev)
 }
 
 pub fn State.place_name(s: State, to: Place) -> str {
@@ -193,8 +198,8 @@ pub fn move_came(mut s: State, n: u64, status: i32, body: [u8]) {
                 s.say(why, true)
             } else {
                 let name = s.place_name(m.to)
-                if m.undoes { s.say("Moved back to $name") } else {
-                    s.undo = .Some(Undo { id: m.id, team: m.team.clone(), level: m.level.clone(), to: m.from.clone(), from: m.to.clone(), rev: x.rev })
+                if m.undoes is .Some(_) { s.say("Moved back to $name") } else {
+                    s.undo = .Some(Undo { id: m.id, team: m.team.clone(), level: m.level.clone(), to: m.from.clone(), from: m.to.clone(), beside: x.from.clone(), rev: x.rev })
                     s.toasts.push(Toast { text: "Moved to $name", at: s.clock.now, undo: true })
                 }
             }

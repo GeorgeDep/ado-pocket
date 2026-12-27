@@ -9,7 +9,7 @@ import { find, type Place, put } from './places';
 type Move = { team: string; level: string; place: Place; rev: number | null };
 
 let moves: ReadonlyMap<number, Move> = new Map();
-const sent = new Map<number, Promise<number | null>>();
+const sent = new Map<number, Promise<MovedTicket | null>>();
 const listeners = new Set<() => void>();
 
 function set(id: number, move: Move | null) {
@@ -47,20 +47,26 @@ const nameOf = (board: Board, { column, done }: Place) => {
   return found?.split ? `${found.name} · ${done ? 'Done' : 'Doing'}` : (found?.name ?? '');
 };
 
-async function send(board: Board, id: number, place: Place, known: number): Promise<number | null> {
+async function send(
+  board: Board,
+  id: number,
+  place: Place,
+  known: number,
+  between: MovedTicket['from'] = { after: place.after, before: place.before },
+): Promise<MovedTicket | null> {
   const { team, level } = board;
   const mine: Move = { team, level, place, rev: null };
   const earlier = sent.get(id);
   set(id, mine);
   const isLatest = () => moves.get(id) === mine;
   const job = (async () => {
-    const rev = earlier ? await earlier : known;
-    if (rev === null) {
+    const rev = earlier ? (await earlier)?.rev : known;
+    if (rev === undefined) {
       if (isLatest()) set(id, null);
       return null;
     }
     try {
-      const body: TicketMove = { team, level, ...place, rev };
+      const body: TicketMove = { team, level, ...place, ...between, rev };
       const moved = await call<MovedTicket>('POST', `/tickets/${id}/move`, body);
       if (isLatest())
         set(id, {
@@ -69,7 +75,7 @@ async function send(board: Board, id: number, place: Place, known: number): Prom
           ...(moved.unordered !== null && { place: { ...place, after: null, before: null } }),
         });
       if (moved.unordered !== null) toast.error(moved.unordered);
-      return moved.unordered === null ? moved.rev : null;
+      return moved.unordered === null ? moved : null;
     } catch (e) {
       if (isLatest()) set(id, null);
       toast.error((e as Error).message);
@@ -77,11 +83,11 @@ async function send(board: Board, id: number, place: Place, known: number): Prom
     }
   })();
   sent.set(id, job);
-  const rev = await job;
+  const moved = await job;
   if (sent.get(id) === job) sent.delete(id);
   queryClient.invalidateQueries({ queryKey: ['board'] });
   queryClient.invalidateQueries({ queryKey: ['ticket', id] });
-  return rev;
+  return moved;
 }
 
 export async function moveTicket(board: Board, id: number, place: Place) {
@@ -90,12 +96,12 @@ export async function moveTicket(board: Board, id: number, place: Place) {
   const made = moves.get(id);
   const known = Math.max(from.card.rev, made?.rev ?? 0);
   toast.dismiss();
-  const rev = await send(board, id, place, known);
-  if (rev === null) return;
+  const moved = await send(board, id, place, known);
+  if (!moved) return;
   const back = () => {
     toast.dismiss();
-    send(put(board, id, place), id, from.place, rev).then((undone) => {
-      if (undone !== null) toast.success(`Moved back to ${nameOf(board, from.place)}`);
+    send(put(board, id, place), id, from.place, moved.rev, moved.from).then((undone) => {
+      if (undone) toast.success(`Moved back to ${nameOf(board, from.place)}`);
     });
   };
   toast.success(`Moved to ${nameOf(board, place)}`, { label: 'Undo', onSelect: back });

@@ -23,7 +23,7 @@ import {
   ticketQuery,
   ticketRef,
 } from './map';
-import { changesFor, neighbours, rankBetween } from './move';
+import { besides, changesFor, neighbours, rankBetween } from './move';
 import { htmlToMarkdown } from './text';
 
 const SETUP_MS = 10 * 60_000;
@@ -260,6 +260,7 @@ export function createBoards() {
         const columns = boardColumns(raw, [...all.values()], known, { order, more: new Set() });
         const beside = order ? neighbours(columns, id, to) : null;
         const rank = beside && rankBetween(beside);
+        const from = beside && rank !== null ? besides(columns, id) : { after: null, before: null };
         const changes = changesFor(item, raw, { column, lane, done: to.done });
         if (order && typeof rank === 'number') changes.push({ field: order, value: rank });
         let { rev } = item;
@@ -271,7 +272,7 @@ export function createBoards() {
             throw now.rev === item.rev ? e : changed();
           }
         }
-        if (!beside || rank !== 'unranked') return { rev, unordered: null };
+        if (!beside || rank !== 'unranked') return { rev, unordered: null, from };
         const parent = (await read('System.Parent')).fields['System.Parent'];
         const unordered = await ado
           .reorder(team.id, {
@@ -284,7 +285,7 @@ export function createBoards() {
             () => null,
             (e: Error) => e.message,
           );
-        return { rev: (await read('System.Id')).rev, unordered };
+        return { rev: (await read('System.Id')).rev, unordered, from };
       } finally {
         cards.forget();
       }

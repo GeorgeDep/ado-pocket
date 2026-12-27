@@ -155,6 +155,7 @@ test('says when a ticket moved but could not be ordered', async () => {
   boards.state.orderRefused = 'TF400: Reordering is not for stakeholders.';
   await post('/refresh');
   expect(await moved(4325, { column: 'New', after: 4331 })).toEqual({
+    from: { after: 4323, before: 4326 },
     rev: 4,
     unordered: 'Reordering is not for stakeholders.',
   });
@@ -315,6 +316,21 @@ test('lands next to the tickets of its sprint, whatever other sprints have betwe
   ]);
   expect(sprint).toMatch(/Sprint 24$/);
   expect(boards.tickets.get(4326)?.sprint).toBe(sprint);
+});
+
+test('says between which tickets it was, those of other sprints too, so that a move can be undone', async () => {
+  const before = await idsIn('New');
+  const { from } = await moved(4331, { column: 'Ready', after: 4325, before: 4326 });
+  expect(from).toEqual({ after: 4330, before: 4332 });
+  await moved(4331, { column: 'New', ...from });
+  expect(await idsIn('New')).toEqual(before);
+
+  ado.state.writes.length = 0;
+  const { from: kept } = await moved(4331, { column: 'Ready' });
+  expect(kept).toEqual({ after: null, before: null });
+  await moved(4331, { column: 'New', ...kept });
+  expect(await idsIn('New')).toEqual(before);
+  expect(written().map(([, path]) => path)).not.toContain('/fields/Microsoft.VSTS.Common.StackRank');
 });
 
 test('refuses a ticket of another area, project, type or column', async () => {

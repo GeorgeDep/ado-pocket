@@ -321,8 +321,15 @@ export type TicketMove = {
   before: number | null;
   rev: number;
 };
-/** `unordered` says why the ticket did move, but not to its place between the others. */
-export type MovedTicket = { rev: number; unordered: string | null };
+/**
+ * `unordered` says why the ticket did move, but not to its place between the others.
+ * `from` takes it back there, next to tickets that the board may not show. A ticket that kept its rank needs neither.
+ */
+export type MovedTicket = {
+  rev: number;
+  unordered: string | null;
+  from: Pick<TicketMove, 'after' | 'before'>;
+};
 
 export type TicketRef = {
   id: number;
