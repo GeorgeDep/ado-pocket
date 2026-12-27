@@ -1492,7 +1492,7 @@ button.failed-tests-more:hover {
 }
 
 .diff {
-  --gutter: 46px;
+  --gutter: max(46px, calc(var(--digits) * 1ch + 12px));
   --gutters: calc(var(--gutter) * 2 + 18px);
   position: relative;
   font: var(--text-caption) / 20px var(--mono);
@@ -3237,7 +3237,7 @@ select:focus-visible {
   }
 
   .diff {
-    --gutter: 38px;
+    --gutter: max(38px, calc(var(--digits) * 1ch + 10px));
     --gutters: calc(var(--gutter) + 14px);
   }
   .g {

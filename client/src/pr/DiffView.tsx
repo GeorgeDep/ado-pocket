@@ -72,7 +72,18 @@ export function DiffView({ pr, set, file, onSearch }: Props) {
   return <TextDiff pr={pr} set={set} file={file} onSearch={onSearch} diff={diff.data} />;
 }
 
-function buildBlocks(diff: Extract<FileDiff, { kind: 'text' }>, extra: Map<number, DiffLine>): Block[] {
+type TextFileDiff = Extract<FileDiff, { kind: 'text' }>;
+
+function lastNumber(diff: TextFileDiff) {
+  let oldTotal = diff.newTotal;
+  for (const { t } of diff.hunks.flatMap((h) => h.lines)) {
+    if (t === '+') oldTotal--;
+    if (t === '-') oldTotal++;
+  }
+  return Math.max(diff.newTotal, oldTotal);
+}
+
+function buildBlocks(diff: TextFileDiff, extra: Map<number, DiffLine>): Block[] {
   const blocks: Block[] = [];
   let run: DiffLine[] = [];
   const flush = () => {
@@ -130,7 +141,7 @@ function pairUp(lines: DiffLine[]): Pair[] {
   return pairs;
 }
 
-function TextDiff({ pr, set, file, onSearch, diff }: Props & { diff: Extract<FileDiff, { kind: 'text' }> }) {
+function TextDiff({ pr, set, file, onSearch, diff }: Props & { diff: TextFileDiff }) {
   const { wrap, split } = usePrefs();
   const phone = usePhone();
   const touch = useTouch();
@@ -281,6 +292,7 @@ function TextDiff({ pr, set, file, onSearch, diff }: Props & { diff: Extract<Fil
       : `Lines ${selection.start}-${selection.end}`);
   const columns = split && !phone;
   const width = wrap || columns ? undefined : `calc(${diff.longest + 2}ch + var(--gutters))`;
+  const digits = useMemo(() => `${lastNumber(diff)}`.length, [diff]);
 
   return (
     <>
@@ -296,7 +308,7 @@ function TextDiff({ pr, set, file, onSearch, diff }: Props & { diff: Extract<Fil
           className="diff"
           data-wrap={wrap || columns || undefined}
           data-split={columns || undefined}
-          style={{ minWidth: width }}
+          style={{ '--digits': digits, minWidth: width } as React.CSSProperties}
           onPointerDown={() => {
             hadText.current = window.getSelection()?.isCollapsed === false;
           }}
