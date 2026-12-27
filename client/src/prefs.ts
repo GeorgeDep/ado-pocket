@@ -16,6 +16,8 @@ export type Prefs = {
   collapsed: string[];
   boardTeam: string;
   boardLevel: string;
+  /** What each team is narrowed to: the id of a sprint, or `current`. */
+  boardSprints: Record<string, string>;
   boardMine: boolean;
   askedAboutNotifications: boolean;
 };
@@ -36,6 +38,7 @@ const defaults: Prefs = {
   collapsed: [],
   boardTeam: '',
   boardLevel: '',
+  boardSprints: {},
   boardMine: false,
   askedAboutNotifications: false,
 };

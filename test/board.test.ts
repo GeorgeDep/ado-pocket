@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, test } from 'bun:test';
-import type { Board, BoardColumn, Team, Ticket } from '../shared/types';
+import { createBoards } from '../server/board/service';
+import type { Board, BoardColumn, Sprint, Team, Ticket } from '../shared/types';
 import { ado } from './env';
 import { ana, me } from './fake-ado';
 import { PAYMENTS, PLATFORM, STOREFRONT } from './fake-boards';
@@ -18,6 +19,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   boards.state.access = 'full';
+  boards.state.sprintsFail = false;
 });
 
 async function ok<T>(path: string): Promise<T> {
@@ -25,8 +27,8 @@ async function ok<T>(path: string): Promise<T> {
   if (res.status !== 200) throw new Error(`${path}: ${res.status} ${await res.text()}`);
   return res.json() as Promise<T>;
 }
-const board = (team = STOREFRONT, level = 'Stories') =>
-  ok<Board>(`/board?${new URLSearchParams({ team, level })}`);
+const board = (team = STOREFRONT, level = 'Stories', sprint = '') =>
+  ok<Board>(`/board?${new URLSearchParams({ team, level, sprint })}`);
 const column = (b: Board, name: string) => b.columns.find((c) => c.name === name) as BoardColumn;
 const ids = (c: BoardColumn) => c.groups.flatMap((g) => g.cards.map((card) => card.id));
 
@@ -101,6 +103,116 @@ test('asks Azure DevOps once for people who look at the same board', async () =>
   await board();
   expect(boards.state.asked).toEqual(asked);
   expect(asked.filter((a) => a.endsWith('/wiql'))).toHaveLength(3);
+});
+
+const sprintNames = (b: Board, when: Sprint['when']) =>
+  b.sprints.filter((s) => s.when === when).map((s) => s.name);
+const sprintNamed = (b: Board, name: string) => b.sprints.find((s) => s.name === name)?.id ?? '';
+const shown = (b: Board) => b.columns.map((c) => [c.name, ids(c)] as const).filter(([, c]) => c.length > 0);
+
+test('lists the sprints of the team, the nearest first', async () => {
+  const b = await board();
+  expect(sprintNames(b, 'current')).toEqual(['Sprint 24']);
+  expect(sprintNames(b, 'future')).toEqual([
+    'Release 4',
+    'Sprint 25',
+    'Getting ready for the busiest weeks of the whole year, with every team',
+    'Sprint 27',
+    'Someday',
+  ]);
+  expect(sprintNames(b, 'past').slice(0, 3)).toEqual(['Sprint 23', "Priya's 100% tidy-up", 'Sprint 21']);
+  expect(sprintNames(b, 'past')).toHaveLength(23);
+});
+
+test('narrows every column to the current sprint', async () => {
+  const b = await board(STOREFRONT, 'Stories', 'current');
+  expect(shown(b).slice(0, 5)).toEqual([
+    ['New', [4331, 4333]],
+    ['Ready', [4325, 4326]],
+    ['In progress', [4321, 4323, 4318]],
+    ['Review', [4319]],
+    ['Testing', [4315]],
+  ]);
+});
+
+test('the last column holds all that was finished in a sprint, however long ago', async () => {
+  const all = await board();
+  const first = sprintNamed(all, 'Sprint 1');
+  const many = Array.from({ length: 60 }, (_, i) => 6000 + i);
+  boards.add(
+    ...many.map((id) => ({
+      id,
+      type: 'Bug',
+      title: 'Long ago',
+      state: 'Closed',
+      sprint: 'Release 1\\Sprint 1',
+      changedHoursAgo: 9000,
+    })),
+  );
+  const closed = column(await board(STOREFRONT, 'Stories', first), 'Closed');
+  for (const id of many) boards.tickets.delete(id);
+  expect(ids(closed)).toHaveLength(61);
+  expect(ids(closed)).toContain(3000);
+  expect(closed.more).toBe(false);
+});
+
+test('a sprint finds only what is in it, not what is in its release or the other way round', async () => {
+  const features = async (name: string) => {
+    const sprint = sprintNamed(await board(), name);
+    return shown(await board(STOREFRONT, 'Features', sprint)).flatMap(([, found]) => found);
+  };
+  expect(await features('Sprint 24')).toEqual([4211]);
+  expect(await features('Release 4')).toEqual([4210]);
+});
+
+test('finds the tickets of a sprint whatever its name', async () => {
+  const sprint = sprintNamed(await board(), "Priya's 100% tidy-up");
+  const b = await board(STOREFRONT, 'Stories', sprint);
+  expect(ids(column(b, 'Review'))).toEqual([4317]);
+});
+
+test('between two sprints the last one stays the current one until the next begins', async () => {
+  const b = await board(PAYMENTS, 'Stories', 'current');
+  expect(b.sprints.map((s) => [s.when, s.name])).toEqual([
+    ['current', 'Sprint 2'],
+    ['future', 'Payments 2\\Sprint 1'],
+    ['past', 'Payments 1\\Sprint 1'],
+  ]);
+  expect(shown(b)).toEqual([
+    ['Doing', [4322]],
+    ['Checking', [4314]],
+  ]);
+  const { [PAYMENTS]: before = [] } = boards.state.sprints;
+  boards.state.sprints[PAYMENTS] = before.map((s) => ({
+    ...s,
+    from: (s.from ?? 0) - 3,
+    to: (s.to ?? 0) - 3,
+  }));
+  await refresh();
+  const next = await board(PAYMENTS, 'Stories', 'current');
+  boards.state.sprints[PAYMENTS] = before;
+  expect(sprintNames(next, 'current')).toEqual(['Payments 2\\Sprint 1']);
+  expect(shown(next)).toEqual([['Backlog', [4335]]]);
+});
+
+test('a sprint the team does not have shows the whole board', async () => {
+  const whole = await board(PAYMENTS);
+  const other = sprintNamed(await board(), 'Sprint 25');
+  expect(await board(PAYMENTS, 'Stories', other)).toEqual(whole);
+  const none = await board(PLATFORM, 'Stories', 'current');
+  expect(none.sprints).toEqual([]);
+  expect(shown(none)).toHaveLength(3);
+});
+
+test('the board stays when the sprints cannot be read', async () => {
+  boards.state.sprintsFail = true;
+  await refresh();
+  const known = await board(STOREFRONT, 'Stories', 'current');
+  expect(sprintNames(known, 'current')).toEqual(['Sprint 24']);
+  expect(shown(known).slice(0, 1)).toEqual([['New', [4331, 4333]]]);
+  const unread = await createBoards().board(STOREFRONT, 'Stories', 'current');
+  expect(unread.sprints).toEqual([]);
+  expect(shown(unread).length).toBeGreaterThan(5);
 });
 
 test('there is no board without access to boards, and the sign-in stays valid', async () => {

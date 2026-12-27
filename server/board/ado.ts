@@ -34,6 +34,16 @@ export type RawAreas = {
   field: { referenceName: string };
   values: { value: string; includeChildren: boolean }[];
 };
+export type RawSprint = {
+  id: string;
+  name: string;
+  path: string;
+  attributes: {
+    startDate?: string | null;
+    finishDate?: string | null;
+    timeFrame: 'past' | 'current' | 'future';
+  };
+};
 export type RawWorkItem = {
   id: number;
   fields: Record<string, unknown>;
@@ -78,6 +88,8 @@ export const boards = async (team: string) =>
 export const board = (team: string, id: string) => ado<RawBoard>(`${work(team)}/boards/${id}`);
 export const backlogs = (team: string) => ado<RawBacklogs>(`${work(team)}/backlogconfiguration`);
 export const areas = (team: string) => ado<RawAreas>(`${work(team)}/teamsettings/teamfieldvalues`);
+export const sprints = async (team: string) =>
+  (await ado<List<RawSprint>>(`${work(team)}/teamsettings/iterations`, { refusable: true })).value;
 
 export async function query(wiql: string, top: number): Promise<number[]> {
   const { workItems } = await ado<{ workItems: { id: number }[] }>(`${project}/_apis/wit/wiql`, {

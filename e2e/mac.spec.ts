@@ -450,6 +450,20 @@ test('opens a ticket beside the board and keeps the board where it was', async (
   expect(await columns.evaluate((el) => el.scrollLeft)).toBe(1200);
 });
 
+test('narrows the board to a sprint', async ({ app }) => {
+  const page = await app.open('/board');
+  const sprint = page.getByRole('button', { name: 'Choose a sprint' });
+  await expect(sprint).toHaveText('All sprints');
+  await sprint.click();
+  await page.getByRole('menuitemradio', { name: "Priya's 100% tidy-up" }).click();
+  await expect(sprint).toHaveText("Priya's 100% tidy-up");
+  await expect(page.getByRole('region', { name: 'Review' }).getByRole('link')).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'New' }).getByRole('link')).toHaveCount(0);
+  await page.getByLabel('Filter board').fill('nothing like this');
+  await expect(page.locator('.card')).toHaveCount(0);
+  expect(await app.writes()).toEqual([]);
+});
+
 test('opens the ticket a pull request mentions', async ({ app }) => {
   const page = await app.open('/pr/101');
   await page.getByRole('link', { name: '#4321', exact: true }).click();

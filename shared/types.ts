@@ -276,7 +276,15 @@ export type Team = { id: string; name: string };
 export type Card = { id: number; title: string; type: TicketType; assignee: Person | null };
 export type CardGroup = { name: string; cards: Card[] };
 export type BoardColumn = { id: string; name: string; groups: CardGroup[]; more: boolean };
-export type Board = { team: string; level: string; levels: string[]; columns: BoardColumn[] };
+/** The sprint that ended last stays the current one until the next begins. */
+export type Sprint = { id: string; name: string; when: 'current' | 'future' | 'past' };
+export type Board = {
+  team: string;
+  level: string;
+  levels: string[];
+  sprints: Sprint[];
+  columns: BoardColumn[];
+};
 
 export type TicketRef = {
   id: number;

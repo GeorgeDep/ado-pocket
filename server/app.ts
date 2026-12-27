@@ -453,7 +453,9 @@ export function createApp(deps: Deps) {
   });
 
   app.get('/api/boards', async (c) => c.json(await boards.teams()));
-  app.get('/api/board', async (c) => c.json(await boards.board(c.req.query('team'), c.req.query('level'))));
+  app.get('/api/board', async (c) =>
+    c.json(await boards.board(c.req.query('team'), c.req.query('level'), c.req.query('sprint'))),
+  );
   app.get('/api/tickets/:id', async (c) => {
     const id = Number(c.req.param('id'));
     if (!Number.isInteger(id) || id <= 0) throw bad('That is not a ticket');

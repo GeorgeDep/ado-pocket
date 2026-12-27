@@ -1225,6 +1225,7 @@ button.failed-tests-more:hover {
 }
 .board-head .search {
   flex: 0 1 260px;
+  min-width: 92px;
   height: 26px;
 }
 .board-tools .segmented {
@@ -1232,6 +1233,29 @@ button.failed-tests-more:hover {
 }
 .board-head .segmented button {
   min-height: 22px;
+}
+.sprint-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+}
+.sprint-pick svg {
+  flex: none;
+}
+.sprint-pick.on {
+  color: var(--link);
+  font-weight: 600;
+}
+.board-head .sprint-pick {
+  margin-right: auto;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+.board-head .sprint-pick:hover {
+  background: var(--hover);
 }
 .board-columns {
   position: relative;
@@ -3338,16 +3362,27 @@ select:focus-visible {
   .nav-tabs .search ::placeholder {
     color: var(--bar-muted);
   }
-  .board-names {
-    position: relative;
+  .board-strip {
     display: flex;
     flex: none;
     height: 42px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
+  }
+  .board-strip .sprint-pick {
+    flex: none;
+    max-width: 42%;
+    padding: 0 10px 0 var(--edge);
+    border-right: 1px solid var(--line);
+  }
+  .board-names {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
     padding: 0 calc(var(--edge) - 10px);
     overflow-x: auto;
     scrollbar-width: none;
-    border-bottom: 1px solid var(--line);
-    background: var(--bg);
   }
   .board-names::-webkit-scrollbar {
     display: none;
