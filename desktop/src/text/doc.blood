@@ -205,7 +205,7 @@ priv fn draw_block(look: Look, mut v: ui.View<Msg>, p: Placed) {
         }
         .Picture { url, w, h, here } => {
             let frame = v.style(ui.Style { bg: .Some(look.p.alt), border: .Some(look.p.field_line), border_w: 1.0, radius: 6.0 })
-            if here { if look.shots.get_view_str(url) is .Some(s) { v.image_styled("picture", ui.Size { w, h }, s.at(w), frame) } }
+            if here { if look.shots.get_view_str(url) is .Some(s) { v.image_styled("picture", ui.Size { w, h }, s.at(w, look.zoom), frame) } }
             else { v.row("picture", ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center, style: frame }) { mut v => if look.shots.contains_str(url) { symbol(mut v, "missing", "image", 18.0, look.p.faint) } } }
             if here { v.on_click(.Open { sheet: .Picture { url: url.clone() } }) }
         }

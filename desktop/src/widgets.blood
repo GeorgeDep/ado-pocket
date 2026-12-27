@@ -155,7 +155,7 @@ pub fn avatar(mut look: Look, mut v: ui.View<Msg>, key: str, person: Person, siz
     let shot: Option<Shot> = if person.id.is_empty() { .None } else { look.shot("/api/avatars/${person.id}") }
     let style = ui.Style { bg: .Some(look.p.selected), radius: size / 2.0, clip_children: true }
     match shot {
-        .Some(s) => v.image_styled(key, ui.Size { w: size, h: size }, s.at(size), v.style(style))
+        .Some(s) => v.image_styled(key, ui.Size { w: size, h: size }, s.at(size, look.zoom), v.style(style))
         .None => v.row(key, ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style: v.style(style) }) { mut v => say(mut v, "initials", initials(person.name), semibold(std.f32.round(size * 0.4)), look.p.muted) }
     }
     v.decorative()
@@ -170,6 +170,17 @@ pub fn switch_row(look: Look, mut v: ui.View<Msg>, key: str, label: str, on: boo
         v.row("track", ui.Box { w: .Fixed(34.0), h: .Fixed(20.0), align: .Center, pad: inset(2.0 + slide * 14.0, 0.0, 0.0, 0.0), style: v.style(ui.Style { bg: .Some(if on { p.accent } else { p.faint }), corners: .Capsule }) }) { mut v => v.rect("knob", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: v.style(ui.Style { bg: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 1.0)), radius: 8.0 }) }) }
     }
     v.describe(if on { ui.CHECKED } else { 0u8 }, label)
+}
+
+pub fn stepper(mut look: Look, mut v: ui.View<Msg>, size: u32) {
+    let p = look.p
+    v.row("stepper", ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, style: v.style(ui.Style { bg: .Some(p.press), radius: 7.0 }) }) { mut v =>
+        for (key, icon, name, by) in [("smaller", "dash", "Smaller", -1i64), ("larger", "plus", "Larger", 1i64)] {
+            if by > 0 { v.text_box("size", "$size%", .Fixed(44.0), .Fixed(line_of(regular(BODY))), v.style(ui.Style { font: ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center), color: .Some(p.text) })) }
+            look.spots.insert(key.clone(), v.scope_id().child(key))
+            icon_button(look, mut v, key, icon, name, .Resize { by, button: .Some(key.clone()) }, 28.0, false, next_size(size, by) == size)
+        }
+    }
 }
 
 pub fn segments(look: Look, mut v: ui.View<Msg>, key: str, labels: [str], picked: u64, choose: |u64| -> Msg) {

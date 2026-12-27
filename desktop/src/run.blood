@@ -10,6 +10,8 @@ priv const PICTURE_GAP: f32 = 10.0
 pub struct LogLook {
     priv key: str = ""
     priv rows: Vec<LogLine> = []
+    /// The row each line of the log starts at.
+    priv starts: Vec<u64> = []
     priv reel: Reel
     priv jumps: u64 = 0
     priv first_picture_row: u64 = 0
@@ -285,7 +287,7 @@ priv fn thumbnail(look: Look, mut v: ui.View<Msg>, n: u64, url: str, name: str) 
             if x.failed { symbol(mut v, "missing", "image", 18.0, q.faint); return }
             v.on_click(.Open { sheet: .Picture { url: url.clone() } })
             let scale = std.num.min(std.num.min(PICTURE_W / x.w, PICTURE_H / x.h), 1.0)
-            v.image_styled("picture", ui.Size { w: x.w * scale, h: x.h * scale }, x.at(x.w * scale), v.style(ui.Style { radius: 6.0 }))
+            v.image_styled("picture", ui.Size { w: x.w * scale, h: x.h * scale }, x.at(x.w * scale, look.zoom), v.style(ui.Style { radius: 6.0 }))
         }
     }
     v.describe(0u8, name)
@@ -345,9 +347,13 @@ priv fn lay_log(mut look: Look, l: StepLog, room: f32) needs { Mac } {
     let most = letters_across(mut look, room)
     let rows: Vec<LogLine> = [log_gap()]
     if l.skipped > 0 { rows.push(LogLine { text: "${plural(l.skipped, "earlier line")} not shown", kind: 'm' }) }
-    for line in l.lines { break_line(line.text, line.kind, most, mut rows) }
+    let starts: Vec<u64> = [0]
+    for line in l.lines { starts.push(rows.len()); break_line(line.text, line.kind, most, mut rows) }
     rows.push(log_gap())
+    let place = look.log.reel.place(look.log.starts)
     look.log.reel.fill([log_tall(row.kind) for row in rows])
+    if look.log.starts.len() <= starts.len() { look.log.reel.go_back(place, starts) }
+    look.log.starts = move starts
     look.log.rows = move rows
 }
 
@@ -355,6 +361,7 @@ priv fn lay_test(mut look: Look, x: TestFailure, room: f32) needs { Mac } {
     let most = letters_across(mut look, room)
     let rows: Vec<LogLine> = [log_gap()]
     if !x.message.is_empty() { for line in x.message.split("\n") { break_line(line, 'e', most, mut rows) } }
+    look.log.starts = []
     look.log.first_picture_row = rows.len()
     look.log.pictures_per_row = std.num.max(std.f32.floor((room + PICTURE_GAP) / (PICTURE_W + PICTURE_GAP)).to_u64(), 1)
     for _i in 0..(x.pictures.len() + look.log.pictures_per_row - 1) / look.log.pictures_per_row { rows.push(LogLine { text: "", kind: 'p' }) }

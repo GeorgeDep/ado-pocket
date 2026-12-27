@@ -23,6 +23,28 @@ pub fn Reel.top(r: Reel, row: u64) -> f32 { r.tops[std.num.min(row, r.len())] }
 
 pub fn Reel.go(mut r: Reel, y: f32) { r.y = std.num.clamp(y, 0.0, std.num.max(r.tall() - r.view, 0.0)) }
 
+/// The part of the content at the top, and how far into it, for when everything gets other heights.
+@derive(Copy)
+pub struct ReelPlace { part: u64, share: f32, ended: bool }
+
+priv fn Reel.span(r: Reel, starts: [u64], part: u64) -> (f32, f32) {
+    if starts.is_empty() { return (r.top(part), r.top(part + 1)) }
+    (r.top(starts[part]), if part + 1 < starts.len() { r.top(starts[part + 1]) } else { r.tall() })
+}
+
+pub fn Reel.place(r: Reel, starts: [u64]) -> ReelPlace {
+    let row = r.at(0.0)
+    let part = row
+    if !starts.is_empty() { part = 0; while part + 1 < starts.len() && starts[part + 1] <= row { part += 1 } }
+    let (top, end) = r.span(starts, part)
+    ReelPlace { part, share: if end > top { (r.y - top) / (end - top) } else { 0.0 }, ended: r.y > 0.0 && r.y >= r.tall() - r.view - 1.0 }
+}
+
+pub fn Reel.go_back(mut r: Reel, place: ReelPlace, starts: [u64]) {
+    let (top, end) = r.span(starts, place.part)
+    r.y = if place.ended { r.tall() } else { top + place.share * (end - top) }
+}
+
 pub fn Reel.follow(mut r: Reel, wheel: Wheel, view: f32) {
     r.view = view
     let y = r.y + wheel.y - r.followed

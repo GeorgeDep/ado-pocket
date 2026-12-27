@@ -219,6 +219,50 @@ test "a long column draws only what is on screen and stops at its ends" {
     assert r.y == 1890.0
 }
 
+test "a column whose rows change height keeps the row at its top, and its end" {
+    let r = Reel.new()
+    let each: Vec<u64> = []
+    r.fill([20.0 for _ in 0..100])
+    r.follow(Wheel { y: 210.0 }, 100.0)
+    let place = r.place(each)
+    r.fill([40.0 for _ in 0..100])
+    r.go_back(place, each)
+    assert r.at(0.0) == 10 && r.y == 420.0
+    r.follow(Wheel { y: 90000.0 }, 100.0)
+    let end = r.place(each)
+    r.fill([30.0 for _ in 0..100])
+    r.go_back(end, each)
+    r.follow(Wheel { y: 90000.0 }, 100.0)
+    assert r.y == 2900.0
+}
+
+test "a log that breaks its lines elsewhere keeps the line at its top" {
+    let r = Reel.new()
+    r.fill([20.0 for _ in 0..40])
+    r.follow(Wheel { y: 220.0 }, 100.0)
+    let place = r.place([0, 1, 11, 21, 31])
+    r.fill([20.0 for _ in 0..80])
+    r.go_back(place, [0, 1, 21, 41, 61])
+    assert r.at(0.0) == 21
+}
+
+test "a click on the screen is found at every size" {
+    let s = State { net: Net.new() }
+    assert s.unzoomed(1600) == 1600
+    s.prefs.size = 130
+    assert s.unzoomed(1600) == 1231
+    s.prefs.size = 75
+    assert s.unzoomed(1600) == 2133
+}
+
+test "a size keeps the title bar as tall as the Mac's" {
+    let s = on_server()
+    handle(mut s, .Resize { by: 1, button: .None })
+    assert s.prefs.size == 115 && std.f32.abs(s.bar_tall() * s.zoom() - BAR) < 0.01
+    handle(mut s, .Resize { by: 0, button: .None })
+    assert s.prefs.size == 100 && s.bar_tall() == BAR
+}
+
 test "only a secure address, or this computer, can be a server" {
     assert server_address("pocket.example.com") == .Some("https://pocket.example.com")
     assert server_address("https://pocket.example.com/") == .Some("https://pocket.example.com")

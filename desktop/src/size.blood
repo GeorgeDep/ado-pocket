@@ -1,0 +1,117 @@
+namespace pocket
+
+pub const SIZES: Vec<u32> = [75, 85, 100, 115, 130]
+pub const USUAL: u32 = 100
+
+/// The settings sheet while its size buttons are used: where the pressed one stays, in points of the screen, and how far into the sheet it is.
+@derive(Copy)
+pub struct Pin { pub x: f32, pub y: f32, pub from_left: f32, pub from_top: f32 }
+
+/// What a list the toolkit scrolls had at its top; without `row` it was at its end.
+priv struct Spot { list: ui.Id, row: Option<ui.Id>, share: f32 }
+
+pub struct Fitting {
+    pub size: u32 = USUAL
+    priv spots: Vec<Spot> = []
+    priv frames: u64 = 0
+}
+
+pub fn State.zoom(s: State) -> f32 { s.prefs.size.to_f32() / 100.0 }
+
+/// Where something on the screen is in the window's own points, which the size makes smaller or larger.
+pub fn State.unzoomed(s: State, at: i64) -> i64 { std.f32.round(at.to_f32() / s.zoom()).to_i64() }
+
+/// The title bar belongs to the Mac and keeps its height at every size.
+pub fn State.bar_tall(s: State) -> f32 { BAR / s.zoom() }
+
+pub fn next_size(size: u32, by: i64) -> u32 {
+    if by == 0 { return USUAL }
+    let at = (SIZES.find_index({ x => x == size }) ?? 2).to_i64() + by
+    if at < 0 || at >= SIZES.len().to_i64() { size } else { SIZES[at.to_u64()] }
+}
+
+pub fn open_window(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, look: Look, mut g: Rig) needs { ui.WindowHost } {
+    r.sh.clear()
+    declare(s, g, mut r.sh)
+    r.reconcile_windows()
+    fit_size(mut r, mut s, look, mut g)
+}
+
+/// Runs between two frames, so none is drawn with one half at the old size.
+pub fn fit_size(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, look: Look, mut g: Rig) needs { ui.WindowHost } {
+    if g.fit.size == s.prefs.size && g.fit.spots.is_empty() { return }
+    let .Some(at) = r.find_slot(ui.app.MAIN) else { return }
+    let taken = r.take_slot(at)
+    let .Some(w) = move taken else { return }
+    if g.fit.size == s.prefs.size {
+        if w.session.scene.frames != g.fit.frames { put_back(mut w.session.scene, mut g.fit.spots); w.session.invalidate() }
+    } else {
+        let (before, after) = (g.fit.size.to_f32() / 100.0, s.zoom())
+        if g.fit.spots.is_empty() { g.fit.spots = spots_of(w.session.scene) }
+        if s.pinned is .Some(name) { s.pin = pin_of(w.session.scene, look, name, before) }
+        if w.sh.set_ui_scale(s.prefs.size.to_u64() * 10) {
+            let _ = w.sh.set_min_size(LEAST_WIDE, LEAST_TALL)
+            let (wide, tall) = (std.num.max(w.session.scene.slab.v.vw * before / after, LEAST_WIDE), std.num.max(w.session.scene.slab.v.vh * before / after, LEAST_TALL))
+            w.session.scene.slab.v.vw = wide
+            w.session.scene.slab.v.vh = tall
+            // A window that grew to its new least size does not say so, and the size it had is still on its way.
+            let _ = w.sh.post_event(ui.engine.EV_RESIZE, 0u32, std.f32.round(wide * 16.0).to_i32(), std.f32.round(tall * 16.0).to_i32())
+            if !g.live { w.sh.set_logical_size(std.f32.round(wide).to_u32(), std.f32.round(tall).to_u32()) }
+        }
+        g.fit.size = s.prefs.size
+        g.fit.frames = w.session.scene.frames
+        w.session.invalidate()
+    }
+    r.restore_slot(at, move w)
+    r.wake_now()
+}
+
+priv fn node_of(scene: ui.Scene<Msg>, id: ui.Id) -> Option<u64> { scene.slab.v.decl.id.find_index({ x => x == id }) }
+
+priv fn pin_of(scene: ui.Scene<Msg>, look: Look, name: str, zoom: f32) -> Option<Pin> {
+    let sheet = scene.slab.laid.target[node_of(scene, look.spots.lookup_str("sheet")?)?]
+    let button = scene.slab.laid.target[node_of(scene, look.spots.lookup_str(name)?)?]
+    let (x, y) = (button.x + button.w / 2.0, button.y + button.h / 2.0)
+    .Some(Pin { x: x * zoom, y: y * zoom, from_left: x - sheet.x, from_top: y - sheet.y })
+}
+
+priv fn spots_of(scene: ui.Scene<Msg>) -> Vec<Spot> {
+    let out: Vec<Spot> = []
+    for i in 0..scene.slab.v.decl.len() {
+        if !(scene.slab.v.decl.kind[i] is .Scroll) { continue }
+        let list = scene.slab.v.decl.id[i]
+        let y = scene.eph.scroll_of(list)
+        if y <= 0.0 { continue }
+        let frame = scene.slab.laid.target[i]
+        if y >= ui.engine.content_h_laid(scene.slab.v.decl, i, scene.slab.laid.target) - ui.engine.scroll_viewport_h(scene.slab.v.decl, i, frame) - 1.0 { out.push(Spot { list, row: .None, share: 0.0 }); continue }
+        let found: Option<Spot> = .None
+        for j in i + 1..scene.slab.v.decl.end[i].to_u64() {
+            let row = scene.slab.laid.target[j]
+            let into = frame.y + y - row.y
+            if into >= 0.0 && into < row.h && row.x < frame.x + frame.w / 2.0 { found = .Some(Spot { list, row: .Some(scene.slab.v.decl.id[j]), share: into / row.h }) }
+        }
+        if found is .Some(spot) { out.push(spot) }
+    }
+    out
+}
+
+priv fn put_back(mut scene: ui.Scene<Msg>, mut spots: Vec<Spot>) {
+    for spot in spots {
+        let .Some(i) = node_of(scene, spot.list) else { continue }
+        let frame = scene.slab.laid.target[i]
+        let most = std.num.max(ui.engine.content_h_laid(scene.slab.v.decl, i, scene.slab.laid.target) - ui.engine.scroll_viewport_h(scene.slab.v.decl, i, frame), 0.0)
+        let to = match spot.row {
+            .Some(id) => match node_of(scene, id) { .Some(j) => scene.slab.laid.target[j].y + spot.share * scene.slab.laid.target[j].h - frame.y, .None => continue }
+            .None => most
+        }
+        let _ = scene.eph.scroll_by(spot.list, to - scene.eph.scroll_of(spot.list), most, scene.now_ns)
+        scene.scroll_moved = true
+    }
+    spots = []
+}
+
+test "sizes go one step at a time and stop at both ends" {
+    assert next_size(100, 1) == 115 && next_size(100, -1) == 85
+    assert next_size(130, 1) == 130 && next_size(75, -1) == 75
+    assert next_size(130, 0) == 100
+}

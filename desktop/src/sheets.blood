@@ -14,12 +14,16 @@ pub fn draw_sheets(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } 
     let (title, wide) = s.heading(sheet)
     let foot = !(sheet is .Settings | .Phone | .People { .. })
     v.stack("sheet$i", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        let dim = ui.Color.srgb(0u8, 0u8, 0u8, 0.5)
+        let pin: Option<Pin> = if sheet is .Settings { s.pin } else { .None }
+        let dim = ui.Color.srgb(0u8, 0u8, 0u8, if pin is .Some(_) { 0.0 } else { 0.5 })
         v.rect("away", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(dim), hover_bg: .Some(dim), pressed_bg: .Some(dim) }) })
         v.on_click(.Close)
         v.describe(0u8, "Close")
-        let most = v.height() - 60.0
-        v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        let (left, top): (f32, f32) = match pin { .Some(x) => (std.num.clamp(x.x / s.zoom() - x.from_left, 0.0, v.width() - wide), std.num.max(x.y / s.zoom() - x.from_top, 8.0)), .None => (0.0, 0.0) }
+        let most = v.height() - std.num.max(60.0, top + 8.0)
+        let place = if pin is .Some(_) { ui.Box { w: .Fill, h: .Fill, pad: inset(left, top, 0.0, 0.0), style: v.style(ui.Style { blocks_input: false }) } } else { ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { blocks_input: false }) } }
+        v.col("place", place) { mut v =>
+            look.spots.insert("sheet", v.scope_id().child("sheet"))
             v.col("sheet", ui.Box { w: .Fixed(wide), h: .Hug, max_h: most, style: v.style(ui.Style { bg: .Some(q.bg), border: .Some(q.field_line), border_w: 1.0, radius: 12.0, clip_children: true, shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.45 }) }) { mut v =>
                 v.row("head", ui.Box { w: .Fill, h: .Fixed(46.0), align: .Center, pad: inset(SHEET_EDGE, 0.0, 10.0, 0.0) }) { mut v =>
                     fit(mut v, "title", title, semibold(HEADING), q.text)
@@ -63,7 +67,7 @@ priv fn State.open_run(s: State) -> Option<RunDetail> { match s.run { .Some(r) =
 
 priv fn sheet_body(mut look: Look, mut v: ui.View<Msg>, s: State, sheet: Sheet, room: f32) needs { Mac } {
     match sheet {
-        .Settings => settings(look, mut v, s, room)
+        .Settings => settings(mut look, mut v, s, room)
         .Phone => phone_sheet(mut look, mut v, s)
         .Merge { strategy, delete_source, transition, .. } => merge_form(mut look, mut v, s, strategy, delete_source, transition, room)
         .EditPr { .. } => {
@@ -261,12 +265,17 @@ priv fn parameter(look: Look, mut v: ui.View<Msg>, s: State, q: Parameter, value
     }
 }
 
-priv fn settings(look: Look, mut v: ui.View<Msg>, s: State, room: f32) {
+priv fn settings(mut look: Look, mut v: ui.View<Msg>, s: State, room: f32) {
     let p = look.p
     let was = s.prefs.clone()
     let all = themes()
     v.col("alerts", boxed(look, mut v)) { mut v => switch_row(look, mut v, "notify", "Notifications", was.notify, .Change { prefs: Prefs { notify: !was.notify, ..was.clone() } }) }
     v.col("look", boxed(look, mut v)) { mut v =>
+        v.row("text-size", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 12.0, align: .Center }) { mut v =>
+            fit(mut v, "label", "Text size", regular(BODY), p.text)
+            stepper(mut look, mut v, was.size)
+        }
+        rule(look, mut v, "line-size")
         v.row("appearance", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 12.0, align: .Center }) { mut v =>
             fit(mut v, "label", "Appearance", regular(BODY), p.text)
             v.row("choice", ui.Box { w: .Fixed(230.0), h: .Hug }) { mut v =>

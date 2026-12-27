@@ -418,7 +418,7 @@ priv fn lanes(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { 
     }
     if b.columns.is_empty() { empty(look, mut v, "none", "This team has no board"); return }
     let each = std.num.max(std.f32.floor(wide / b.columns.len().to_f32()), NARROWEST)
-    let tall = v.height() - BAR - s.banners_tall() - BOARD_HEAD - COLUMN_HEAD
+    let tall = v.height() - s.bar_tall() - s.banners_tall() - BOARD_HEAD - COLUMN_HEAD
     relay_board(mut look, s, b, each, tall)
     look.board.across.fill([each for _ in 0..b.columns.len()])
     look.board.across.follow(s.slide(""), wide)
