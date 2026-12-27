@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
-import { PROJECT_NAME } from './fake-ado';
+import { ASKED_AT, PROJECT_NAME } from './fake-ado';
 
 export const TENANT = '99999999-9999-4999-8999-999999999999';
 
@@ -71,7 +71,11 @@ export function createFakeMicrosoft(dir: string, ado: string) {
       }
       return fetch(`${ado}/${rest.join('/')}${url.search}`, {
         method: request.method,
-        headers: { ...Object.fromEntries(request.headers), authorization: 'Bearer fake' },
+        headers: {
+          ...Object.fromEntries(request.headers),
+          authorization: 'Bearer fake',
+          [ASKED_AT]: `${url.origin}/${organization}`,
+        },
         body: request.body,
       });
     },
