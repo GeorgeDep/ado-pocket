@@ -242,7 +242,7 @@ priv fn draw_menu(mut look: Look, mut v: ui.View<Msg>, menu: Menu) needs { Mac }
                             let on = v.hover_within(v.scope_id())
                             let ink = if off { p.faint } else if on { p.on_accent } else if danger { p.bad } else { p.text }
                             if ticks { if checked == .Some(true) { symbol(mut v, "tick", "check", 14.0, ink) } else { v.spacer("tick", .Fixed(16.0), .Fixed(14.0)) } }
-                            fit(mut v, "label", label, regular(BODY), ink)
+                            fit(mut v, "label", look.widths.cut(label, regular(BODY), wide - (if ticks { 56.0 } else { 32.0 })), regular(BODY), ink)
                         }
                         v.describe(if off { ui.DISABLED } else if checked == .Some(true) { ui.CHECKED } else { 0u8 }, label)
                     }

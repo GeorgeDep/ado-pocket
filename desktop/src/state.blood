@@ -12,6 +12,10 @@ pub enum RunsView { deployments, all, environments }
 @derive(Copy, Eq, Show, std.Json)
 pub enum Account { none, microsoft, token, server }
 
+/// What a team's board is narrowed to: the id of a sprint, or `current`.
+@derive(Eq, std.Json)
+pub struct TeamSprint { pub team: str, pub sprint: str }
+
 @derive(Eq, std.Json)
 pub struct Prefs {
     pub account: Account = .none
@@ -28,6 +32,7 @@ pub struct Prefs {
     pub runsView: RunsView = .deployments
     pub boardTeam: str = ""
     pub boardLevel: str = ""
+    pub boardSprints: Vec<TeamSprint> = []
     pub boardMine: bool = false
     pub wrap: bool = false
     pub split: bool = false
@@ -311,6 +316,7 @@ pub struct State {
     pub teams: Vec<Team> = []
     pub board: Loaded<Board> = unloaded<Board>()
     pub board_asked: i64 = 0
+    pub sprints: Vec<Sprint> = []
     pub ticket: Option<TicketView> = .None
     /// How far each column was scrolled so far, by its id; the board itself, sideways, has an empty one.
     pub slides: Map<str, Wheel> = std.Map.new<str, Wheel>()
@@ -514,6 +520,7 @@ pub enum MenuKind {
     FormRepo
     Pipelines
     Board
+    Sprint
     Ticket
 }
 

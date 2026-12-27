@@ -15,7 +15,7 @@ NAMES = """
 alert alert-fill arrow-down arrow-right beaker bell bell-fill book bug check check-circle check-circle-fill chevron-down chevron-left chevron-right
 circle circle-slash clock comment comment-discussion copy dash device-mobile diff-added diff-modified diff-removed diff-renamed
 dot-fill download eye file file-diff flame fold-down fold-up gear git-branch git-commit git-merge git-pull-request
-git-pull-request-closed git-pull-request-draft image issue-opened kebab-horizontal link link-external milestone paperclip pencil people
+git-pull-request-closed git-pull-request-draft image issue-opened iterations kebab-horizontal link link-external milestone paperclip pencil people
 plus project repo repo-push rocket search sidebar-collapse sidebar-expand skip star stop stopwatch sync tag tasklist thumbsup trash
 trophy unfold x x-circle-fill
 """.split()

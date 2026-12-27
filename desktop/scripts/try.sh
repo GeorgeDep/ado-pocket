@@ -2,7 +2,7 @@
 # On a Mac nobody is using: installs the app from its disk image, opens it, has it update itself, closes and
 # reopens its window, and checks that it starts and stops what it carries. The feed is not there yet when the app
 # first asks for it. Then opens links to a stand-in Azure DevOps while the app is signed out, running, without its
-# window and not running, and links the browser has to get.
+# window and not running, and links the browser has to get. Last, narrows the board to the current sprint.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 seen=$PWD/out/try
@@ -147,5 +147,19 @@ open "${settings[@]}" -a "$app" "$shop/_git/acme-shop-app/pullrequest/103"
 within 20 asked pullRequests/103/commits
 sleep 3
 picture link-cold
+
+osascript -e 'tell application "System Events" to keystroke "3" using command down'
+within 10 asked teamsettings/iterations
+sleep 2
+picture board
+press left 340 69
+sleep 1
+picture board-sprints
+read_board() { [ "$(asked wit/wiql | wc -l)" -gt "$1" ]; }
+before=$(asked wit/wiql | wc -l)
+press left 340 135
+within 10 read_board "$before"
+sleep 2
+picture board-sprint
 osascript -e 'quit app "ADO Pocket"'
 within 10 gone Helpers/ado-pocket-engine
