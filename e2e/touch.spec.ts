@@ -452,6 +452,32 @@ test('a card over the sprint button is over no column, not over a name behind th
   expect(await patches(app)).toBe(0);
 });
 
+test('a still press lifts a ticket, and opens the menu of a pull request in it', async ({ app }) => {
+  const page = await app.open('/board');
+  const touch = await finger(page);
+  await onBoard(page)
+    .getByRole('tab', { name: /In progress/ })
+    .tap();
+  await page.waitForTimeout(600);
+  await touch.down(await middle(cardOf(page, 4321)));
+  await expect(page.locator('.card-air')).toBeVisible();
+  await page.waitForTimeout(400);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await touch.up();
+  await expect(page.locator('.card-air')).toHaveCount(0);
+
+  await cardOf(page, 4321).tap();
+  const row = onBoard(page).getByRole('link', { name: /!101 Spell/ });
+  await row.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await touch.down(await middle(row));
+  await expect(page.getByRole('dialog').getByRole('menuitem').first()).toHaveText('Copy link');
+  await touch.up();
+  await page.waitForTimeout(400);
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page).toHaveURL(/\/items\/4321$/);
+});
+
 for (const access of ['reader', 'denied'] as const) {
   test(`nothing lifts on a board that is ${access === 'reader' ? 'open with a token to read' : 'in areas that are closed'}`, async ({
     app,

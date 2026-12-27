@@ -1,10 +1,10 @@
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import type { BoardColumn, Card } from '../../../shared/types';
+import { type Point, watchPress } from '../ui/stillPress';
 import { airborne, gliding, still } from './glide';
 import { accepts, find, type Place, samePlace } from './places';
 
 const PRESS_MS = 400;
-const PRESS_SLOP = 8;
 const MOUSE_SLOP = 5;
 const LAND_MS = 220;
 const SCROLL_ZONE = 64;
@@ -16,7 +16,6 @@ const NAME_HOLD_MS = 650;
 
 export type Carried = { card: Card; from: Place; to: Place | null; height: number; named: number | null };
 
-type Point = { x: number; y: number };
 type Flight = {
   card: Card;
   from: Place;
@@ -68,7 +67,8 @@ export function useCarry(options: Options) {
   useEffect(() => {
     const track = options.track.current;
     if (!track || !options.enabled) return;
-    let press: { timer: number; from: Point; at: Point; li: HTMLElement; touch: number | null } | null = null;
+    let finger: ReturnType<typeof watchPress> | null = null;
+    let mouse: { from: Point; li: HTMLElement } | null = null;
     let flight: Flight | null = null;
     let landing = false;
 
@@ -77,13 +77,13 @@ export function useCarry(options: Options) {
       setCarried(next);
     };
     const release = () => {
-      window.clearTimeout(press?.timer);
-      press = null;
+      finger?.giveUp();
+      finger = null;
+      mouse = null;
     };
 
-    const lift = () => {
-      if (!press || flight) return;
-      const { li, at, touch } = press;
+    const lift = (li: HTMLElement, at: Point, touch: number | null) => {
+      if (flight) return;
       const link = li.querySelector<HTMLElement>('.card');
       const found = find(latest.current.columns, Number(li.dataset.ticket));
       release();
@@ -257,26 +257,20 @@ export function useCarry(options: Options) {
       delete document.documentElement.dataset.carrying;
     };
 
-    const ours = (touches: TouchList) => [...touches].find((t) => t.identifier === (flight ?? press)?.touch);
+    const ours = (touches: TouchList) => [...touches].find((t) => t.identifier === flight?.touch);
     const onTouchStart = (e: TouchEvent) => {
       const [touch] = e.touches;
       const li = cardIn(e.target);
       if (flight) return;
       release();
       if (!touch || !li || e.touches.length > 1) return;
-      const from = { x: touch.clientX, y: touch.clientY };
-      press = { timer: window.setTimeout(lift, PRESS_MS), from, at: from, li, touch: touch.identifier };
+      finger = watchPress(li, touch, PRESS_MS, (at) => lift(li, at, touch.identifier));
     };
     const onTouchMove = (e: TouchEvent) => {
+      if (!flight) return;
+      if (e.cancelable) e.preventDefault();
       const touch = ours(e.touches);
-      if (flight && e.cancelable) e.preventDefault();
-      if (!touch) return;
-      const at = { x: touch.clientX, y: touch.clientY };
-      if (flight) flight.at = at;
-      else if (press) {
-        press.at = at;
-        if (Math.hypot(at.x - press.from.x, at.y - press.from.y) > PRESS_SLOP) release();
-      }
+      if (touch) flight.at = { x: touch.clientX, y: touch.clientY };
     };
     const onTouchEnd = (e: TouchEvent) => {
       release();
@@ -297,17 +291,16 @@ export function useCarry(options: Options) {
         flight
       )
         return;
-      const from = { x: e.clientX, y: e.clientY };
-      press = { timer: 0, from, at: from, li, touch: null };
+      mouse = { from: { x: e.clientX, y: e.clientY }, li };
     };
-    const isOurMouse = (e: PointerEvent) => e.pointerType === 'mouse' && (flight ?? press)?.touch === null;
+    const isOurMouse = (e: PointerEvent) =>
+      e.pointerType === 'mouse' && (flight ? flight.touch === null : mouse !== null);
     const onPointerMove = (e: PointerEvent) => {
       if (!isOurMouse(e)) return;
       const at = { x: e.clientX, y: e.clientY };
       if (flight) flight.at = at;
-      else if (press && Math.hypot(at.x - press.from.x, at.y - press.from.y) > MOUSE_SLOP) {
-        press.at = press.from;
-        lift();
+      else if (mouse && Math.hypot(at.x - mouse.from.x, at.y - mouse.from.y) > MOUSE_SLOP) {
+        lift(mouse.li, mouse.from, null);
         if (flight) (flight as Flight).at = at;
       }
     };
@@ -335,7 +328,7 @@ export function useCarry(options: Options) {
     };
     const onHidden = () => document.hidden && giveUp();
     const onContextMenu = (e: Event) => {
-      if (flight || (press && press.touch !== null)) e.preventDefault();
+      if (flight) e.preventDefault();
     };
     const onDragStart = (e: Event) => cardIn(e.target) && e.preventDefault();
 
