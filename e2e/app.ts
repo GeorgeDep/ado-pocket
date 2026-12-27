@@ -16,6 +16,16 @@ type App = {
 
 type MacApp = { url: string; code: () => Promise<string> };
 
+/** Notices the column at once, because a card that is still at the edge is soon carried on to the next. */
+export const reached = (page: Page, column: string) =>
+  page.waitForFunction(
+    (name) =>
+      document
+        .querySelector('.screen[data-place="here"] .board-names [aria-selected="true"]')
+        ?.textContent?.startsWith(name),
+    column,
+  );
+
 const FIRST_PORT = 21_000;
 const PORTS_PER_WORKER = 200;
 const WORKERS_PER_PROJECT = 16;

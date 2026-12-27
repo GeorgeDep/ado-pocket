@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './app';
+import { expect, reached, test } from './app';
 
 async function spreadFingers(page: Page) {
   const cdp = await page.context().newCDPSession(page);
@@ -222,18 +222,23 @@ test('a long press on a pull request opens its menu, and lifting the finger does
   expect(await app.writes()).toEqual([]);
 });
 
-test('a finger that moves scrolls the list, and a tap opens the pull request', async ({ app }) => {
-  const page = await app.open('/');
+test('a finger that moves scrolls the list, and a tap opens the pull request', async ({ app, page }) => {
+  await page.clock.install();
+  await app.open('/');
   await page.setViewportSize({ width: 412, height: 480 });
   const list = page.locator('.list-pane:visible .scroll');
   const row = page.getByRole('link', { name: /Spell out one hundred/ });
   const { x, y } = await middle(row);
   const touch = await finger(page);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
   await touch.down({ x, y });
-  await page.waitForTimeout(200);
+  await page.clock.runFor(200);
+  await expect(row).toHaveAttribute('data-held');
   await touch.move({ y: y - 80 });
-  await page.waitForTimeout(500);
+  await expect(row).not.toHaveAttribute('data-held');
+  await page.clock.runFor(500);
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.clock.resume();
   await touch.up();
   expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(20);
   await expect(page).toHaveURL(`${app.url}/`);
@@ -308,8 +313,8 @@ test('holding a card at the edge of the screen carries it on, column by column',
   await touch.down(await middle(cardOf(page, 4331)));
   await expect(page.locator('.card-air')).toBeVisible();
   await touch.move({ x: width - 8 });
-  await expect(chosen(page)).toHaveText(/Ready/);
-  await expect(chosen(page)).toHaveText(/In progress/);
+  await reached(page, 'Ready');
+  await reached(page, 'In progress');
   await touch.move({ x: width / 2 });
   await page.waitForTimeout(900);
   await expect(chosen(page)).toHaveText(/In progress/);
@@ -380,7 +385,7 @@ test('a ticket of an old sprint moves while the board is narrowed to it', async 
   await touch.down(await middle(cardOf(page, 3000)));
   await expect(page.locator('.card-air')).toBeVisible();
   await touch.move({ x: 8 });
-  await expect(chosen(page)).toHaveText(/Testing/);
+  await reached(page, 'Testing');
   const { width = 0 } = page.viewportSize() ?? {};
   await touch.move({ x: width / 2 });
   await touch.up();
@@ -404,7 +409,7 @@ test('a card that moves within a sprint keeps it, and lands beside the cards tha
   await expect(page.locator('.card-air')).toBeVisible();
   const { width = 0 } = page.viewportSize() ?? {};
   await touch.move({ x: width - 8 });
-  await expect(chosen(page)).toHaveText(/Ready/);
+  await reached(page, 'Ready');
   await touch.move({ x: width / 2 });
   await expect(cardOf(page, 4326)).toBeInViewport({ ratio: 1 });
   await touch.move({ y: (await middle(cardOf(page, 4325))).y + 30 });
