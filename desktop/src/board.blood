@@ -311,20 +311,60 @@ priv fn carry_over(mut look: Look, s: State, c: Carry, wide: f32, tall: f32) {
     look.board.aim = aim_at(look.board.lanes[i], i, middle, c.tall + CARD_GAP, look.board.aim, look.board.home)
 }
 
-priv fn BoardLook.card_at(b: BoardLook, e: ui.InputEvent, wide: f32) -> Option<Carry> {
-    let y = e.y - COLUMN_HEAD
-    if y < 0.0 || b.lanes.is_empty() || e.x + b.across.y >= b.across.tall() { return .None }
-    let i = b.across.at(e.x)
+priv fn BoardLook.card_at(b: BoardLook, x: f32, y: f32, board_x: f32, board_y: f32, wide: f32) -> Option<Carry> {
+    let down = y - COLUMN_HEAD
+    if x < 0.0 || down < 0.0 || b.lanes.is_empty() || x + b.across.y >= b.across.tall() { return .None }
+    let i = b.across.at(x)
     let lane = b.lanes[i]
-    if lane.slots.is_empty() || y + lane.reel.y >= lane.reel.tall() { return .None }
-    let k = lane.reel.at(y)
+    if lane.slots.is_empty() || down + lane.reel.y >= lane.reel.tall() { return .None }
+    let k = lane.reel.at(down)
     let .Ticket { card, lines } = lane.slots[k] else { return .None }
     let left = b.card_left(i)
     let room = wide - 2.0 * CARD_SIDE - (if i > 0 { 1.0 } else { 0.0 })
     let (top, tall) = (COLUMN_HEAD + lane.reel.top(k) - lane.reel.y, slot_tall(lane.slots, k) - (if k + 1 == lane.slots.len() { 2.0 } else { 1.0 }) * CARD_GAP)
-    if e.x < left || e.x > left + room - 3.0 || e.y > top + tall { return .None }
-    let (x, y) = (e.rect.x + e.x, e.rect.y + e.y)
-    .Some(Carry { card: card.clone(), lines: lines.clone(), wide: room, tall, left: e.rect.x + left, top: e.rect.y + top, from_x: x, from_y: y, x, y, board_x: e.rect.x, board_y: e.rect.y })
+    if x < left || x > left + room || y > top + tall { return .None }
+    .Some(Carry { card: card.clone(), lines: lines.clone(), wide: room, tall, left: board_x + left, top: board_y + top, from_x: board_x + x, from_y: board_y + y, x: board_x + x, y: board_y + y, board_x, board_y })
+}
+
+/// `x` and `y` are where the event is on the board.
+priv fn BoardLook.answer(b: BoardLook, s: State, e: ui.InputEvent, x: f32, y: f32, wide: f32) -> ui.Reply<Msg> {
+    let (board_x, board_y) = (e.rect.x + e.x - x, e.rect.y + e.y - y)
+    match e.kind {
+        .Wheel { dx, dy, .. } => {
+            let sideways = b.lanes.is_empty() || std.f32.abs(dx) > std.f32.abs(dy)
+            .Send(.Slide { column: if sideways { "" } else { b.lanes[std.num.min(b.across.at(x), b.lanes.len() - 1)].id.clone() }, by: if sideways { dx } else { dy }, over: .Some((x, y)) })
+        }
+        .Down { button: .Left, .. } => match b.card_at(x, y, board_x, board_y, wide) { .Some(c) => if s.can_move(c.card.id) && s.carry is .None { .Send(.Grab { carry: move c }) } else { .Pass }, .None => .Pass }
+        .Move => {
+            if s.carry is .Some(_) { return .Send(.Carry { x: board_x + x, y: board_y + y }) }
+            let now: u64 = match b.card_at(x, y, board_x, board_y, wide) { .Some(c) => c.card.id, .None => 0 }
+            let was: u64 = match s.over_board { .Some(at) => match b.card_at(at.0, at.1, board_x, board_y, wide) { .Some(c) => c.card.id, .None => 0 }, .None => 0 }
+            if now == was { .Pass } else { .Send(.OverBoard { at: .Some((x, y)) }) }
+        }
+        .Up { .. } => if s.carry is .Some(_) { .Send(.LetGo { to: b.landing() }) } else { .Pass }
+        .Cancel => if s.carry is .Some(_) { .Send(.LetGo { to: .None }) } else { .Pass }
+        .Leave => if s.over_board is .Some(_) && s.carry is .None { .Send(.OverBoard { at: .None }) } else { .Pass }
+        _ => .Pass
+    }
+}
+
+/// Lies over the card under the pointer and keeps hold of the pointer while that card is carried away: a press goes
+/// to the topmost control, and is lost with it when that is a card whose column scrolls out of the window.
+priv fn draw_handle(look: Look, mut v: ui.View<Msg>, s: State, b: BoardLook, each: f32, wide: f32, tall: f32) {
+    let held: Option<Carry> = if s.carry is .Some(c) { .Some(c.clone()) } else if s.over_board is .Some(at) { b.card_at(at.0, at.1, 0.0, 0.0, each) } else { .None }
+    let .Some(c) = held else { return }
+    if !s.can_move(c.card.id) { return }
+    let (left, top) = (c.left - c.board_x, c.top - c.board_y - COLUMN_HEAD)
+    let shown = s.carries() || (s.ticket is .Some(t) && t.id == c.card.id)
+    v.col("over", ui.Box { w: .Fixed(wide), h: .Fixed(tall), pad: inset(0.0, COLUMN_HEAD, 0.0, 0.0) }) { mut v =>
+        v.col("clip", ui.Box { w: .Fixed(wide), h: .Fill, align: .End, justify: .End, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            v.col("shift", ui.Box { w: .Fixed(wide - left), h: .Fixed(tall - COLUMN_HEAD - top) }) { mut v =>
+                v.rect("handle", ui.Box { w: .Fixed(c.wide), h: .Fixed(c.tall), style: v.style(ui.Style { border: .Some(clear()), hover_border: .Some(if shown { clear() } else { look.p.field_line }), pressed_border: .Some(if s.carries() { clear() } else { look.p.accent }), border_w: 1.0, radius: 6.0 }) })
+                v.on_input { move e => b.answer(s, e, left + e.x, COLUMN_HEAD + top + e.y, each) }
+                v.decorative()
+            }
+        }
+    }
 }
 
 priv fn BoardLook.card_left(b: BoardLook, i: u64) -> f32 { b.across.top(i) - b.across.y + CARD_SIDE + (if i > 0 { 1.0 } else { 0.0 }) }
@@ -396,16 +436,10 @@ priv fn lanes(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { 
                 }
             }
         }
+        draw_handle(look, mut v, s, mine, each, wide, tall + COLUMN_HEAD)
         mine.across.draw_across(p.faint, mut v, "across", { by => .Drag { column: "", by } })
     }
-    v.on_input { move e => match e.kind {
-        .Wheel { dx, .. } => .Send(.Slide { column: "", by: dx })
-        .Down { button: .Left, .. } => if !b.canMove || s.carry is .Some(_) { .Pass } else { match mine.card_at(e, each) { .Some(c) => .Send(.Grab { carry: move c }), .None => .Pass } }
-        .Move => if s.carry is .Some(_) { .Send(.Carry { x: e.rect.x + e.x, y: e.rect.y + e.y }) } else { .Pass }
-        .Up { .. } => if s.carry is .Some(_) { .Send(.LetGo { to: mine.landing() }) } else { .Pass }
-        .Cancel => if s.carry is .Some(_) { .Send(.LetGo { to: .None }) } else { .Pass }
-        _ => .Pass
-    } }
+    v.on_input { move e => mine.answer(s, e, e.x, e.y, each) }
     look.board = move mine
 }
 
@@ -452,7 +486,6 @@ priv fn draw_lane(mut look: Look, mut v: ui.View<Msg>, s: State, lane: Lane, wid
                     draw_slot(mut look, mut v, lane.slots[i], shown, room, down)
                 })
             }
-            v.on_input { move e => match e.kind { .Wheel { dx, dy, .. } => .Send(if std.f32.abs(dx) > std.f32.abs(dy) { .Slide { column: "", by: dx } } else { .Slide { column: lane.id.clone(), by: dy } }), _ => .Pass } }
         }
     }
 }
