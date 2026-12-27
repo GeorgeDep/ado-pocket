@@ -3,7 +3,7 @@
 # reopens its window, and checks that it starts and stops what it carries. The feed is not there yet when the app
 # first asks for it. Then opens links to a stand-in Azure DevOps while the app is signed out, running, without its
 # window and not running, and links the browser has to get. Copies and shares the link of a pull request in between.
-# Last, narrows the board to the current sprint.
+# Last, drags a ticket on the board and takes it back, and narrows the board to the current sprint.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 seen=$PWD/out/try
@@ -42,20 +42,24 @@ is_new() { local pid; pid=$(pgrep -f "MacOS/ADO Pocket") && [ "$pid" != "$first"
 windows() { osascript -e 'tell application "System Events" to count windows of process "ADO Pocket"'; }
 has_windows() { [ "$(windows)" = "$1" ]; }
 press() {
+  case ${4:-} in
+    right) mouse "$1" "$2" "$3" MouseMoved RightMouseDown RightMouseUp ;;
+    control) mouse "$1" "$2" "$3" Control MouseMoved LeftMouseDown LeftMouseUp ;;
+    *) mouse "$1" "$2" "$3" MouseMoved LeftMouseDown LeftMouseUp ;;
+  esac
+}
+mouse() {
   osascript -l JavaScript - "$@" <<'JS'
 ObjC.import('CoreGraphics');
-function run([side, right, down, how]) {
+function run([side, right, down, ...asked]) {
   const shown = Application('System Events').processes.byName('ADO Pocket').windows[0];
   const [x, y] = shown.position();
   const start = side === 'middle' ? shown.size()[0] / 2 : 0;
   const at = $.CGPointMake(x + start + Number(right), y + Number(down));
-  const second = how === 'right';
-  const kinds = second
-    ? [$.kCGEventMouseMoved, $.kCGEventRightMouseDown, $.kCGEventRightMouseUp]
-    : [$.kCGEventMouseMoved, $.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp];
-  for (const kind of kinds) {
-    const event = $.CGEventCreateMouseEvent(null, kind, at, second ? 1 : 0);
-    $.CGEventSetFlags(event, how === 'control' ? $.kCGEventFlagMaskControl : 0);
+  const control = asked.includes('Control');
+  for (const kind of asked.filter((k) => k !== 'Control')) {
+    const event = $.CGEventCreateMouseEvent(null, $[`kCGEvent${kind}`], at, kind.startsWith('Right') ? 1 : 0);
+    $.CGEventSetFlags(event, control ? $.kCGEventFlagMaskControl : 0);
     $.CGEventPost($.kCGHIDEventTap, event);
     delay(0.2);
   }
@@ -180,10 +184,26 @@ within 20 asked pullRequests/103/commits
 sleep 3
 picture link-cold
 
-osascript -e 'tell application "System Events" to keystroke "3" using command down'
+changes() { [ "$(grep -c "^PATCH .*workitems/" "$seen/asked.log")" -ge "$1" ]; }
+keys() { osascript -e "tell application \"System Events\" to keystroke \"$1\" using command down"; }
+keys 3
 within 10 asked teamsettings/iterations
+within 10 asked _apis/wit/workitemsbatch
+within 10 changes 1
 sleep 2
 picture board
+mouse left 100 150 MouseMoved LeftMouseDown
+mouse left 130 160 LeftMouseDragged
+mouse left 360 230 LeftMouseDragged LeftMouseDragged
+picture board-carrying
+mouse left 360 230 LeftMouseUp
+within 10 changes 2
+sleep 1
+picture board-moved
+keys z
+within 10 changes 3
+sleep 1
+picture board-back
 press left 340 69
 sleep 1
 picture board-sprints
