@@ -653,26 +653,27 @@ test('a long press offers to copy and share a pull request, and nothing of the b
   await expect(page).toHaveURL(/\/pr\/101$/);
 });
 
+async function fingerOn(card: Locator) {
+  const held = await card.elementHandle();
+  return (type: string, x: number, y: number) =>
+    held?.evaluate(
+      (el, [type, x, y]) => {
+        const touch = { identifier: 7, target: el, clientX: x, clientY: y };
+        const touches = type === 'touchend' ? [] : [touch];
+        const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches });
+        el.dispatchEvent(event);
+        return event.defaultPrevented;
+      },
+      [type, x, y] as [string, number, number],
+    );
+}
+
 test('a held card is carried to the next column without anything of Safari in the way', async ({ app }) => {
   const page = await app.open('/board');
   const card = here(page).locator('li[data-ticket="4331"] .card');
   await expect(card).toHaveCSS('-webkit-user-select', 'none');
   await expect(card).toHaveCSS('-webkit-user-drag', 'none');
-  await card.evaluate((el) => {
-    const send = (type: string, x: number, y: number) => {
-      const touch = { identifier: 7, target: el, clientX: x, clientY: y };
-      const touches = type === 'touchend' ? [] : [touch];
-      const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches });
-      el.dispatchEvent(event);
-      return event.defaultPrevented;
-    };
-    Object.assign(window, { send });
-  });
-  const send = (type: string, x: number, y: number) =>
-    page.evaluate(
-      (event) => (window as unknown as { send: (...args: typeof event) => boolean }).send(...event),
-      [type, x, y] as [string, number, number],
-    );
+  const send = await fingerOn(card);
   const { x = 0, y = 0 } = (await card.boundingBox()) ?? {};
   const { width = 0 } = page.viewportSize() ?? {};
   await send('touchstart', x + 100, y + 30);
@@ -686,6 +687,24 @@ test('a held card is carried to the next column without anything of Safari in th
   await expect(column(page, 'Ready').locator('li[data-ticket="4331"]')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('.card-air')).toHaveCount(0);
   await expect(page).toHaveURL(/\/board$/);
+});
+
+test('a mouse that is elsewhere does not steer a card that a finger holds', async ({ app }) => {
+  const page = await app.open('/board');
+  const card = here(page).locator('li[data-ticket="4331"] .card');
+  const send = await fingerOn(card);
+  const { x = 0, y = 0 } = (await card.boundingBox()) ?? {};
+  const air = page.locator('.card-air');
+  const at = () => air.evaluate((el) => el.style.transform);
+  await send('touchstart', x + 100, y + 30);
+  await expect(air).toBeVisible();
+  await send('touchmove', x + 100, y + 70);
+  await expect.poll(at).toBe('translate3d(0px, 40px, 0px)');
+  await page.mouse.move(20, 200, { steps: 4 });
+  await page.waitForTimeout(100);
+  expect(await at()).toBe('translate3d(0px, 40px, 0px)');
+  await send('touchend', x + 100, y + 70);
+  await expect(air).toHaveCount(0);
 });
 
 test('a ticket moves from its menu', async ({ app }) => {

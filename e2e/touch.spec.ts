@@ -327,7 +327,8 @@ test('the name of a column takes a card', async ({ app }) => {
   await touch.move(await middle(onBoard(page).getByRole('tab', { name: /Ready/ })));
   await touch.up();
   await expect(page.getByText('Moved to Ready')).toBeVisible();
-  await expect(chosen(page)).toHaveText(/New/);
+  await expect(chosen(page)).toHaveText('New7');
+  await expect(onBoard(page).getByRole('tab', { name: /Ready/ })).toHaveText('Ready4');
   await expect.poll(() => idsIn(page, 'Ready')).toContain(4331);
 });
 
