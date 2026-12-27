@@ -194,6 +194,45 @@ test('changes settings', async ({ app }) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
+test('keeps the filter and the tabs in place from section to section', async ({ app }) => {
+  const page = await app.open('/');
+  const places = async (filter: string, tab: RegExp) => {
+    const field = await here(page).getByLabel(filter).locator('..').boundingBox();
+    const row = await named(page, tab).boundingBox();
+    return [field?.x, field?.y, field?.height, row?.x, row?.y, row?.height];
+  };
+  const section = (name: string) => page.locator('.tab-bar').getByRole('tab', { name }).tap();
+  const first = await places('Filter pull requests', /^Open/);
+  await section('Pipelines');
+  expect(await places('Filter pipelines', /^Deployments/)).toEqual(first);
+  await section('Board');
+  await expect(named(page, /^New/)).toBeVisible();
+  const button = await here(page).getByRole('button', { name: 'Choose a sprint' }).boundingBox();
+  expect(button?.x).toBe(0);
+  expect(await places('Filter board', /^New/)).toEqual(first.with(3, (first[3] ?? 0) + (button?.width ?? 0)));
+});
+
+test('shows the status bar a new colour in front of an open sheet', async ({ app, page }) => {
+  await page.addInitScript(() => {
+    new MutationObserver((changes) => {
+      for (const node of changes.flatMap((c) => [...c.addedNodes])) {
+        if (!(node instanceof HTMLElement) || node.className !== 'status-bar-strip') continue;
+        const inFront = document.elementFromPoint(innerWidth / 2, 2) === node;
+        document.documentElement.dataset.painted = `${inFront} ${getComputedStyle(node).backgroundColor}`;
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await app.open('/');
+  const painted = (color: RegExp) => expect(page.locator('html')).toHaveAttribute('data-painted', color);
+  await painted(/^true rgb\(246, 248, 250\)/);
+  await here(page).getByRole('button', { name: 'Settings' }).tap();
+  await painted(/^true color\(srgb 0\.578\d* 0\.589\d* 0\.60/);
+  await page.getByRole('tab', { name: 'Dark' }).tap();
+  await painted(/^true color\(srgb 0\.048\d* 0\.056\d* 0\.062/);
+  await page.getByRole('button', { name: 'Close' }).tap();
+  await painted(/^true rgb\(31, 36, 40\)/);
+});
+
 test('edits a reply', async ({ app }) => {
   const page = await app.open('/pr/101/changes/src/values.ts');
   const thread = here(page).locator('.thread').first();

@@ -10,7 +10,7 @@ const paper = ['bg', 'alt', 'hover', 'selected'] as const;
 const code = ['bg', 'add', 'del', 'add-word', 'del-word', 'pick'] as const;
 
 const readable = [
-  ['text', [...paper, 'press', 'gap', 'button', 'toolbar', ...code]],
+  ['text', [...paper, 'press', 'gap', 'button', 'toolbar', 'bar-pick', ...code]],
   ['muted', [...paper, 'press', 'gap', 'add-gutter', 'del-gutter', 'pick', 'button', 'toolbar']],
   ['link', [...paper, 'gap']],
   ['good', paper],
@@ -19,7 +19,7 @@ const readable = [
   ['merged', ['bg', 'alt', 'hover']],
   ['on-accent', ['accent', 'accent-hover']],
   ['on-accent-muted', ['accent']],
-  ['bar-text', ['bar', 'bar-hover', 'bar-pick']],
+  ['bar-text', ['bar', 'bar-hover']],
   ['bar-muted', ['bar', 'bar-hover']],
   ...(['t-k', 't-s', 't-c', 't-f', 't-v', 't-t', 't-m', 't-e'] as const).map((ink) => [ink, code] as const),
 ] as const;

@@ -2,6 +2,7 @@ import PhotoSwipe from 'photoswipe';
 import 'photoswipe/style.css';
 import { beside, type Size } from './arrange';
 import { openCompare } from './Compare';
+import { coverStatusBar } from './prefs';
 
 export type Picture = {
   src: string;
@@ -12,6 +13,7 @@ export type Picture = {
 };
 
 const LOAD_TIMEOUT_MS = 4000;
+const CLOSE_MS = 240;
 
 async function measure({ src, element }: Picture): Promise<Size> {
   const image = element ?? new Image();
@@ -30,7 +32,12 @@ async function measure({ src, element }: Picture): Promise<Size> {
 export async function openPictures(pictures: Picture[], index: number, together = false) {
   const sizes = await Promise.all(pictures.map(measure));
   let close = () => {};
-  const leave = closeOnBack(() => close());
+  const uncover = coverStatusBar('pictures');
+  const returned = closeOnBack(() => close());
+  const leave = () => {
+    window.setTimeout(uncover, CLOSE_MS);
+    returned();
+  };
 
   const showOne = (at: number, swapped: boolean) => {
     const viewer = createViewer(pictures, sizes, at, swapped);
@@ -97,7 +104,7 @@ function createViewer(pictures: Picture[], sizes: Size[], index: number, swapped
     bgOpacity: 1,
     showHideAnimationType: swapped ? 'none' : 'zoom',
     showAnimationDuration: 280,
-    hideAnimationDuration: 240,
+    hideAnimationDuration: CLOSE_MS,
     easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
     wheelToZoom: true,
     loop: false,

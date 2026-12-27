@@ -159,7 +159,7 @@ export function BoardPane({ me, hidden, selected, tabs, onSettings }: Props) {
               <GearIcon size={20} />
             </button>
           </header>
-          <div className="nav-tabs board-tools">{tools}</div>
+          <div className="nav-tools board-tools">{tools}</div>
         </>
       ) : (
         <div className="board-head">
@@ -315,7 +315,12 @@ function Columns({ sprints, board, columns, filter, filtered, selected }: Column
         }}
       >
         {columns.map((column, i) => (
-          <section key={column.id} className="board-column" aria-label={column.name}>
+          <section
+            key={column.id}
+            className="board-column"
+            aria-label={column.name}
+            data-here={i === at || undefined}
+          >
             {!phone && (
               <h2>
                 <span className="ellipsis" title={column.name}>

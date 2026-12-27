@@ -2,9 +2,9 @@ import { ChevronLeftIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import { goUp } from '../router';
 
-type Props = { title: ReactNode; detail?: ReactNode; children?: ReactNode };
+type Props = { title: ReactNode; detail?: ReactNode; tabs?: ReactNode; children?: ReactNode };
 
-export function NavBar({ title, detail, children }: Props) {
+export function NavBar({ title, detail, tabs, children }: Props) {
   return (
     <header className="nav-bar titled">
       <span className="nav-side">
@@ -17,6 +17,7 @@ export function NavBar({ title, detail, children }: Props) {
         {detail && <span className="ellipsis">{detail}</span>}
       </span>
       <span className="nav-side">{children}</span>
+      {tabs && <div className="nav-tabs">{tabs}</div>}
     </header>
   );
 }
