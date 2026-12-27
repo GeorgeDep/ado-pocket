@@ -273,6 +273,43 @@ test('shows more or less at another text size, and keeps it on this phone', asyn
   expect(small).toMatchObject({ heading: 40, gear: 40, field: 16, across: 0 });
 });
 
+test('draws whole switches at every text size on iOS, which sizes checkboxes itself', async ({ app }) => {
+  const page = await app.open('/');
+  // Source/WebCore/css/html.css in WebKit, under WTF_PLATFORM_IOS_FAMILY. A layer yields to the app's own rules.
+  const builtIn =
+    '@layer { input[type="checkbox"] { width: 16px; height: 16px; padding: 0; border-radius: 5px } }';
+  for (const size of [75, 85, 100, 115, 130]) {
+    await page.evaluate((size) => localStorage.setItem('prefs', JSON.stringify({ size })), size);
+    await page.reload();
+    await page.addStyleTag({ content: builtIn });
+    await here(page).getByRole('button', { name: 'Settings' }).tap();
+    const toggle = page.getByRole('dialog', { name: 'Settings' }).getByRole('switch', { name: 'Wrap lines' });
+    for (const on of [true, false]) {
+      await toggle.setChecked(on);
+      const drawn = await toggle.evaluate((el) => {
+        for (const a of document.getAnimations()) a.finish();
+        const { width, height } = el.getBoundingClientRect();
+        const track = getComputedStyle(el);
+        const knob = getComputedStyle(el, '::before');
+        const px = Number.parseFloat;
+        const before = px(track.paddingLeft) + (px(knob.translate) || 0);
+        return {
+          height,
+          round: px(track.borderTopLeftRadius) >= height / 2,
+          above: px(track.paddingTop),
+          below: height - px(track.paddingTop) - px(knob.height),
+          atEnd: el.matches(':checked') ? width - before - px(knob.width) : before,
+        };
+      });
+      expect(drawn.height).toBeCloseTo((27 * size) / 100 + 4, 1);
+      expect(drawn.round).toBe(true);
+      expect(drawn.above).toBe(2);
+      expect(drawn.below).toBeCloseTo(2, 1);
+      expect(drawn.atEnd).toBeCloseTo(2, 1);
+    }
+  }
+});
+
 test('goes to a line of a long file at every text size', async ({ app }) => {
   const page = await app.open('/');
   for (const size of [75, 130]) {
