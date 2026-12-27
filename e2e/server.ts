@@ -1,4 +1,5 @@
 import { ado, origin } from '../test/env';
+import { ana } from '../test/fake-ado';
 import '../server/index';
 import { openAccess } from '../server/access';
 import { forgetPermissions } from '../server/ado/permissions';
@@ -34,6 +35,8 @@ Bun.serve({
       const { branch = '', path = '' } = Object.fromEntries(url.searchParams);
       ado.commit(branch, [{ path, body: 'More\n' }]);
     }
+    if (url.pathname === '/thread')
+      return new Response(`${ado.addThread(Number(url.searchParams.get('pr')), ana, 'One more thing').id}`);
     if (url.pathname === '/writes') return Response.json(ado.state.writes);
     if (url.pathname === '/pr') return Response.json(ado.state.prs.get(Number(url.searchParams.get('id'))));
     return new Response('ok');

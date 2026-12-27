@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { call } from './api';
+import type { SentAlert } from '../../shared/types';
+import { call, queryClient } from './api';
+import { navigate } from './router';
+import { takeTapped } from './tapped';
+import { dismissSheets } from './ui/Sheet';
 import { toast } from './ui/Toast';
 
 const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -58,6 +62,57 @@ export function useNotifications(pushKey: string | undefined) {
     [pushKey],
   );
   return { supported, on: on === true, ready: on !== null, change };
+}
+
+function openItem(path: string) {
+  dismissSheets();
+  navigate(path);
+}
+
+async function openTapped() {
+  const path = await takeTapped();
+  if (path) openItem(path);
+}
+
+/** A tap that iOS fails to open leaves one trace: its notification is gone, as is one that was swiped away. */
+async function offerMissed(since: number) {
+  const registration = await navigator.serviceWorker.ready;
+  if (!(await registration.pushManager.getSubscription())) return;
+  const waiting = new Set((await registration.getNotifications()).map((n) => n.tag));
+  const sent = await queryClient.fetchQuery({
+    queryKey: ['sentAlerts', since],
+    queryFn: () => call<SentAlert[]>('GET', `/alerts?within=${Date.now() - since}`),
+    retry: 3,
+    gcTime: 0,
+  });
+  const [missed, ...others] = sent.filter((a) => !waiting.has(a.tag));
+  if (!missed || others.length > 0) return;
+  if (missed.path === window.location.pathname + window.location.search) return;
+  const onSelect = () => {
+    toast.dismiss();
+    openItem(missed.path);
+  };
+  toast.success(missed.title, { label: 'Open', onSelect });
+}
+
+export function followTaps() {
+  const systemOpensTaps = supported && 'navigate' in Notification.prototype;
+  let hiddenAt = Date.now();
+  const open = () => openTapped().catch(() => {});
+  open();
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (typeof e.data?.path !== 'string') return;
+    takeTapped().catch(() => {});
+    openItem(e.data.path);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now();
+      return;
+    }
+    open();
+    if (installed && systemOpensTaps) offerMissed(hiddenAt).catch(() => {});
+  });
 }
 
 export async function clearNotifications(unread: number) {

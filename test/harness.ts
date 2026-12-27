@@ -27,10 +27,11 @@ export function harness(name: string, how: Session['signIn'] = 'passkey') {
   const search = createPrSearch(store, 0);
   const watcher = createWatcher({ store, notify, events, totals, search });
   const runs = createRuns(store, notify, events);
+  const push = createPush(access, () => store.needingMe());
   const app = createApp({
     access,
     store,
-    push: createPush(access, () => store.needingMe()),
+    push,
     events,
     watcher,
     runs,
@@ -43,6 +44,7 @@ export function harness(name: string, how: Session['signIn'] = 'passkey') {
     access,
     store,
     alerts,
+    push,
     events,
     watcher,
     runs,

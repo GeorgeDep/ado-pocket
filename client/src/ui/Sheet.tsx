@@ -10,6 +10,9 @@ const DISMISS_SPEED = 0.6;
 
 const openSheets: (() => void)[] = [];
 export const dismissSheet = () => openSheets.at(-1)?.();
+export const dismissSheets = () => {
+  for (const close of [...openSheets]) close();
+};
 
 type Props = {
   title: string;

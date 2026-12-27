@@ -708,6 +708,7 @@ export function createApp(deps: Deps) {
     if (!known) await push.confirm(target);
     return c.json({ ok: true });
   });
+  app.get('/api/alerts', (c) => c.json(push.sentWithin(Number(c.req.query('within')))));
   app.delete('/api/push', async (c) => {
     const { endpoint } = await c.req.json<{ endpoint: string }>();
     access.removePushTarget(endpoint);

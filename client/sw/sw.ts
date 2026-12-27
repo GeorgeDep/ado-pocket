@@ -1,4 +1,4 @@
-export {};
+import { keepTapped } from '../src/tapped';
 
 declare const self: ServiceWorkerGlobalScope;
 declare const BUILD_FILES: string[];
@@ -52,23 +52,26 @@ self.addEventListener('push', (e) => {
   if (!e.data) return;
   const { title, body, path, badge, tag } = e.data.json() as Payload;
   const nav = self.navigator as WorkerNavigator & { setAppBadge?: (n: number) => Promise<void> };
-  e.waitUntil(
-    Promise.all([
-      self.registration.showNotification(title, { body, tag, icon: '/icon-192.png', data: { path } }),
-      nav.setAppBadge?.(badge),
-    ]),
-  );
+  // iOS opens `navigate` by itself, but often fires no notificationclick: https://bugs.webkit.org/show_bug.cgi?id=268797
+  const options: NotificationOptions & { navigate: string } = {
+    body,
+    tag,
+    icon: '/icon-192.png',
+    data: { path },
+    navigate: new URL(path, self.location.origin).href,
+  };
+  e.waitUntil(Promise.all([self.registration.showNotification(title, options), nav.setAppBadge?.(badge)]));
 });
+
+async function openTapped(path: string) {
+  await keepTapped(path).catch(() => {});
+  const [open] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  if (!open) return void (await self.clients.openWindow(path));
+  await open.focus().catch(() => {});
+  open.postMessage({ path });
+}
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const path = (e.notification.data as { path: string }).path;
-  e.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windows) => {
-      const open = windows[0];
-      if (!open) return void (await self.clients.openWindow(path));
-      await open.focus();
-      open.postMessage({ path });
-    }),
-  );
+  e.waitUntil(openTapped((e.notification.data as { path: string }).path));
 });

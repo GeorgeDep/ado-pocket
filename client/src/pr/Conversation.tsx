@@ -12,7 +12,7 @@ import { useDrafts } from '../api';
 import { ago, fullDate, plural } from '../format';
 import { Markdown } from '../Markdown';
 import { DraftCard, NewCommentBox, ThreadCard } from '../Threads';
-import { useKeptPlace } from '../turning';
+import { useKeptPlace, useKeptRef } from '../turning';
 import { Avatar, PrIcon } from '../ui/bits';
 import { Details } from './Details';
 
@@ -46,14 +46,19 @@ export function Conversation({ pr, focus }: { pr: PrDetail; focus: number | null
     return all.sort((a, b) => a.at.localeCompare(b.at));
   }, [pr.threads, pr.timeline]);
 
-  useKeptPlace(`pr/${pr.id}`, root);
+  const mover = useKeptPlace(`pr/${pr.id}`, root);
+  const reached = useKeptRef<number | null>(`pr/${pr.id}/reached`, null);
+
+  const loaded = pr.threads.some((t) => t.id === focus);
   useEffect(() => {
-    if (focus === null) return;
+    if (focus === null) reached.current = null;
+    if (focus === null || !loaded || reached.current === focus) return;
     const target = root.current?.querySelector(`[data-thread="${focus}"]`);
     if (!target) return;
-    target.scrollIntoView({ block: 'center' });
+    reached.current = focus;
+    mover.current(() => target.scrollIntoView({ block: 'center' }));
     target.classList.add('flash');
-  }, [focus]);
+  }, [focus, loaded, mover, reached]);
 
   return (
     <div className="conversation" ref={root}>

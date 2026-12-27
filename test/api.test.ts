@@ -5,7 +5,7 @@ import { ado, origin } from './env';
 import { ana, me, PROJECT_NAME, REPO } from './fake-ado';
 import { harness } from './harness';
 
-const { alerts, watcher, cookie, request, close } = harness('data');
+const { alerts, push, watcher, cookie, request, close } = harness('data');
 
 afterAll(close);
 beforeEach(() => {
@@ -322,21 +322,21 @@ test('opens a picture with a stray percent sign in its name', async () => {
 test('alerts only about what needs me, once', async () => {
   await watcher.refresh();
   alerts.length = 0;
-  ado.addThread(104, ana, 'Please **check** this');
+  const asked = ado.addThread(104, ana, 'Please **check** this');
   ado.addThread(103, ana, 'Nothing to do with you');
-  ado.addThread(103, ana, `Over to you @<${me.id.toUpperCase()}>`);
+  const mention = ado.addThread(103, ana, `Over to you @<${me.id.toUpperCase()}>`);
   ado.push(101, ado.fixture.update1);
   const mine = ado.state.prs.get(104);
   if (mine) mine.reviewers = [{ ...ana, vote: -5 }];
   await watcher.refresh();
-  expect(alerts.map((a) => [a.about, a.title]).sort()).toEqual([
-    ['pr-101', 'Ana Torres pushed new commits'],
-    ['pr-104', 'Ana Torres commented'],
-    ['pr-104', 'Ana Torres is waiting for you'],
+  expect(alerts.map((a) => [a.about, a.title, a.path]).sort()).toEqual([
+    ['pr-101', 'Ana Torres pushed new commits', '/pr/101'],
+    ['pr-104', 'Ana Torres commented', `/pr/104?thread=${asked.id}`],
+    ['pr-104', 'Ana Torres is waiting for you', '/pr/104'],
   ]);
   for (let i = 0; i < 5; i++) await watcher.refresh();
-  expect(alerts.map((a) => a.title).filter((t) => t.includes('mentioned'))).toEqual([
-    'Ana Torres mentioned you',
+  expect(alerts.filter((a) => a.title.includes('mentioned')).map((a) => [a.title, a.path])).toEqual([
+    ['Ana Torres mentioned you', `/pr/103?thread=${mention.id}`],
   ]);
   expect(alerts).toHaveLength(4);
 
@@ -345,6 +345,18 @@ test('alerts only about what needs me, once', async () => {
   expect(await unread()).toEqual([104, 103, 101]);
   await ok('POST', '/prs/104/seen');
   expect(await unread()).toEqual([103, 101]);
+});
+
+test('lists the alerts sent while a phone was away, the latest of each', async () => {
+  const alert = { about: 'pr-101', title: 'Ana Torres replied', body: '', path: '/pr/101?thread=1' };
+  await push.send([alert]);
+  await Bun.sleep(60);
+  expect(await ok<unknown>('GET', '/alerts?within=30')).toEqual([]);
+  await push.send([{ ...alert, path: '/pr/101?thread=2' }]);
+  expect(await ok<unknown>('GET', '/alerts?within=60000')).toEqual([
+    { tag: 'pr-101:Ana Torres replied', title: 'Ana Torres replied', path: '/pr/101?thread=2' },
+  ]);
+  expect((await request('/api/alerts?within=60000')).status).toBe(401);
 });
 
 test('my own activity never alerts me', async () => {
