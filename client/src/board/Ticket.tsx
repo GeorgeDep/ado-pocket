@@ -1,4 +1,5 @@
 import { KebabHorizontalIcon, ProjectIcon } from '@primer/octicons-react';
+import { useState } from 'react';
 import type { Ticket, TicketComment, TicketRef } from '../../../shared/types';
 import { ago, fullDate } from '../format';
 import { Markdown } from '../Markdown';
@@ -11,26 +12,33 @@ import { Link } from '../ui/Link';
 import { Menu } from '../ui/Menu';
 import { toast } from '../ui/Toast';
 import { TicketState, TypeIcon } from './bits';
+import { MoveSheet, useTicketBoard } from './MoveSheet';
 
 export function TicketMenu({ ticket }: { ticket: Ticket }) {
+  const [moving, setMoving] = useState(false);
+  const board = useTicketBoard(ticket.id);
   return (
-    <Menu
-      title="Ticket"
-      className="icon-button"
-      align="end"
-      items={[
-        {
-          label: 'Copy link',
-          onSelect: () => copyText(ticket.url).then(() => toast.success('Copied')),
-        },
-        {
-          label: 'Open in Azure DevOps',
-          onSelect: () => window.open(ticket.url, '_blank', 'noreferrer'),
-        },
-      ]}
-    >
-      <KebabHorizontalIcon size={20} />
-    </Menu>
+    <>
+      <Menu
+        title="Ticket"
+        className="icon-button"
+        align="end"
+        items={[
+          ...(board ? [{ label: 'Move', onSelect: () => setMoving(true) }] : []),
+          {
+            label: 'Copy link',
+            onSelect: () => copyText(ticket.url).then(() => toast.success('Copied')),
+          },
+          {
+            label: 'Open in Azure DevOps',
+            onSelect: () => window.open(ticket.url, '_blank', 'noreferrer'),
+          },
+        ]}
+      >
+        <KebabHorizontalIcon size={20} />
+      </Menu>
+      {moving && board && <MoveSheet board={board} id={ticket.id} onClose={() => setMoving(false)} />}
+    </>
   );
 }
 

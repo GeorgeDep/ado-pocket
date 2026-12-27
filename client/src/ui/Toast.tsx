@@ -1,6 +1,9 @@
 import { useSyncExternalStore } from 'react';
 
-type Message = { id: number; text: string; tone: 'error' | 'success' };
+type Action = { label: string; onSelect: () => void };
+type Message = { id: number; text: string; tone: 'error' | 'success'; action?: Action };
+
+const SHOWN_MS = { error: 6000, success: 2500, action: 8000 };
 
 let message: Message | null = null;
 let timer = 0;
@@ -12,15 +15,16 @@ function set(next: Message | null) {
   for (const fn of listeners) fn();
 }
 
-function show(text: string, tone: Message['tone']) {
+function show(text: string, tone: Message['tone'], action?: Action) {
   window.clearTimeout(timer);
-  set({ id: nextId++, text, tone });
-  timer = window.setTimeout(() => set(null), tone === 'error' ? 6000 : 2500);
+  set({ id: nextId++, text, tone, action });
+  timer = window.setTimeout(() => set(null), SHOWN_MS[action ? 'action' : tone]);
 }
 
 export const toast = {
   error: (text: string) => show(text, 'error'),
-  success: (text: string) => show(text, 'success'),
+  success: (text: string, action?: Action) => show(text, 'success', action),
+  dismiss: () => set(null),
 };
 
 const subscribe = (fn: () => void) => {
@@ -40,7 +44,15 @@ export function Toaster() {
       }}
       popover="manual"
     >
-      {current && (
+      {current?.action && (
+        <div key={current.id} className={`toast ${current.tone}`}>
+          {current.text}
+          <button type="button" onClick={current.action.onSelect}>
+            {current.action.label}
+          </button>
+        </div>
+      )}
+      {current && !current.action && (
         <button key={current.id} type="button" className={`toast ${current.tone}`} onClick={() => set(null)}>
           {current.text}
         </button>

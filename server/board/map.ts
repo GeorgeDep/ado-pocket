@@ -1,20 +1,11 @@
-import type {
-  Board,
-  Card,
-  CardGroup,
-  Person,
-  Sprint,
-  TicketIcon,
-  TicketRef,
-  TicketType,
-} from '../../shared/types';
+import { arranged, byOrder, usualLane } from '../../shared/board';
+import type { Board, Lane, Person, Sprint, TicketIcon, TicketRef, TicketType } from '../../shared/types';
 import { person } from '../ado/map';
 import type { RawIdentity } from '../ado/raw';
 import type { RawAreas, RawBoard, RawColumn, RawItemType, RawSprint, RawWorkItem } from './ado';
 
 export const RECENT_DAYS = 183;
 const NEUTRAL = '#6e7781';
-const NO_LANE = '00000000-0000-0000-0000-000000000000';
 
 const ICONS: Record<string, TicketIcon> = {
   icon_book: 'book',
@@ -208,40 +199,18 @@ export function placeName(place: Place): string {
   return place.column.isSplit ? `${place.column.name} · ${half(place)}` : place.column.name;
 }
 
-function byOrder(order: string | null) {
-  const rank = (item: RawWorkItem) =>
-    order && typeof item.fields[order] === 'number'
-      ? (item.fields[order] as number)
-      : Number.POSITIVE_INFINITY;
-  return (a: RawWorkItem, b: RawWorkItem) => {
-    const [x, y] = [rank(a), rank(b)];
-    return x === y ? a.id - b.id : x - y;
-  };
-}
 const byChange = (a: RawWorkItem, b: RawWorkItem) =>
   field(b, 'System.ChangedDate').localeCompare(field(a, 'System.ChangedDate'));
 
-function groups(
-  column: RawColumn,
-  rows: NonNullable<RawBoard['rows']>,
-  held: { card: Card; place: Place }[],
-): CardGroup[] {
-  const lanes = rows.map((r) => ({ name: r.name ?? '', shown: r.name || 'Default lane', id: r.id }));
-  const unnamed = lanes.find((l) => l.id === NO_LANE) ?? lanes[0];
-  const laneOf = (place: Place) => lanes.find((l) => l.name === place.lane) ?? unnamed;
-  const usesLanes = held.some(({ place }) => laneOf(place) !== unnamed);
-  const found = new Map<string, Card[]>();
-  for (const lane of lanes.length > 0 ? lanes : [undefined]) {
-    for (const part of column.isSplit ? ['Doing', 'Done'] : [null]) {
-      const cards = held
-        .filter(({ place }) => laneOf(place) === lane && (!part || half(place) === part))
-        .map(({ card }) => card);
-      const name = [usesLanes ? lane?.shown : null, part].filter(Boolean).join(' · ');
-      if (cards.length > 0) found.set(name, [...(found.get(name) ?? []), ...cards]);
-    }
-  }
-  return [...found].map(([name, cards]) => ({ name, cards }));
+type Row = Lane & { value: string };
+
+export function lanesOf({ rows = [] }: RawBoard): Row[] {
+  if (rows.length === 0) return [{ id: '', name: '', value: '' }];
+  return rows.map(({ id, name }) => ({ id, name: name || 'Default lane', value: name ?? '' }));
 }
+
+export const laneOf = (value: string, lanes: Row[]) =>
+  lanes.find((l) => l.value === value) ?? usualLane(lanes);
 
 export function boardColumns(
   board: RawBoard,
@@ -256,21 +225,35 @@ export function boardColumns(
     const place = placed(item, board);
     if (place) held.get(place.column.id)?.push({ item, place });
   }
-  return board.columns.map((column) => ({
-    id: column.id,
-    name: column.name,
-    more: more.has(column.columnType),
-    groups: groups(
-      column,
-      board.rows ?? [],
-      (held.get(column.id) ?? [])
-        .sort((a, b) =>
-          column.columnType === 'outgoing' ? byChange(a.item, b.item) : byOrder(order)(a.item, b.item),
-        )
-        .map(({ item, place }) => {
-          const { id, title, type } = ticketRef(item, types);
-          return { card: { id, title, type, assignee: assignee(item) }, place };
-        }),
-    ),
-  }));
+  const rank = (item: RawWorkItem) => {
+    const value = order ? item.fields[order] : null;
+    return typeof value === 'number' ? value : null;
+  };
+  const lanes = lanesOf(board);
+  return board.columns.map((column) => {
+    const latestFirst = column.columnType === 'outgoing';
+    const cards = (held.get(column.id) ?? []).map(({ item, place }) => {
+      const { id, title, type } = ticketRef(item, types);
+      return {
+        item,
+        place,
+        card: { id, rev: item.rev, title, type, assignee: assignee(item), order: rank(item) },
+      };
+    });
+    cards.sort((a, b) => (latestFirst ? byChange(a.item, b.item) : byOrder(a.card, b.card)));
+    const split = column.isSplit === true;
+    return {
+      id: column.id,
+      name: column.name,
+      split,
+      latestFirst,
+      types: Object.keys(column.stateMappings).filter((type) => column.stateMappings[type]),
+      more: more.has(column.columnType),
+      groups: arranged({ split }, lanes, (lane, done) =>
+        cards
+          .filter(({ place }) => laneOf(place.lane, lanes)?.id === lane && (!split || place.done === done))
+          .map(({ card }) => card),
+      ),
+    };
+  });
 }

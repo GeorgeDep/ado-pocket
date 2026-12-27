@@ -148,24 +148,33 @@ test('selecting text offers a search, and tapping lines still picks them', async
   await expect(line(100)).toBeInViewport();
 });
 
+type Point = { x: number; y: number };
 async function finger(page: Page) {
   const cdp = await page.context().newCDPSession(page);
-  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number }[]) =>
-    cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  let at: Point = { x: 0, y: 0 };
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: Point[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p) => ({ ...p, id: 1 })) });
   return {
-    down: (x: number, y: number) => send('touchStart', [{ x, y }]),
-    slide: async (x: number, from: number, to: number) => {
-      for (let i = 1; i <= 10; i++) {
-        await send('touchMove', [{ x, y: from + ((to - from) * i) / 10 }]);
+    async down(to: Point) {
+      at = to;
+      await send('touchStart', [at]);
+    },
+    async move(to: Partial<Point>, steps = 12) {
+      const from = at;
+      const end = { ...from, ...to };
+      for (let i = 1; i <= steps; i++) {
+        at = { x: from.x + ((end.x - from.x) * i) / steps, y: from.y + ((end.y - from.y) * i) / steps };
+        await send('touchMove', [at]);
         await page.waitForTimeout(16);
       }
     },
     up: () => send('touchEnd', []),
   };
 }
-const middle = async (el: Locator) => {
-  const { x, y, width, height } = (await el.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
-  return [x + width / 2, y + height / 2] as const;
+const middle = async (el: Locator): Promise<Point> => {
+  const box = await el.boundingBox();
+  if (!box) throw new Error('Not on screen');
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 };
 
 test('a long press on a pull request opens its menu, and lifting the finger does nothing', async ({
@@ -180,23 +189,23 @@ test('a long press on a pull request opens its menu, and lifting the finger does
   const copy = sheet.getByRole('menuitem', { name: 'Copy link' });
   const touch = await finger(page);
   await list.evaluate((el) => el.scrollTo(0, 200));
-  await touch.down(...(await middle(row)));
+  await touch.down(await middle(row));
   await expect(sheet.getByRole('menuitem')).toHaveText(['Copy link', 'Open in Azure DevOps']);
   await touch.up();
   await page.waitForTimeout(500);
-  const [x, y] = await middle(copy);
+  const { x, y } = await middle(copy);
   await sheet.getByRole('button', { name: 'Close' }).tap();
   await expect(sheet).toHaveCount(0);
 
-  const [, now] = await middle(row);
+  const { y: now } = await middle(row);
   await list.evaluate((el, by) => el.scrollBy(0, by), now - y);
   const scrolled = await list.evaluate((el) => el.scrollTop);
-  await expect.poll(async () => Math.abs((await middle(row))[1] - y)).toBeLessThan(2);
-  await touch.down(x, y);
+  await expect.poll(async () => Math.abs((await middle(row)).y - y)).toBeLessThan(2);
+  await touch.down({ x, y });
   await expect(copy).toBeVisible();
-  await expect.poll(async () => Math.abs((await middle(copy))[1] - y)).toBeLessThan(2);
-  await touch.slide(x, y, y - 80);
-  await touch.slide(x, y - 80, y);
+  await expect.poll(async () => Math.abs((await middle(copy)).y - y)).toBeLessThan(2);
+  await touch.move({ y: y - 80 });
+  await touch.move({ y: y });
   await touch.up();
   await page.waitForTimeout(400);
   await expect(sheet).toBeVisible();
@@ -216,11 +225,11 @@ test('a finger that moves scrolls the list, and a tap opens the pull request', a
   await page.setViewportSize({ width: 412, height: 480 });
   const list = page.locator('.list-pane:visible .scroll');
   const row = page.getByRole('link', { name: /Spell out one hundred/ });
-  const [x, y] = await middle(row);
+  const { x, y } = await middle(row);
   const touch = await finger(page);
-  await touch.down(x, y);
+  await touch.down({ x, y });
   await page.waitForTimeout(200);
-  await touch.slide(x, y, y - 80);
+  await touch.move({ y: y - 80 });
   await page.waitForTimeout(500);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await touch.up();
@@ -229,3 +238,140 @@ test('a finger that moves scrolls the list, and a tap opens the pull request', a
   await row.tap();
   await expect(page).toHaveURL(/\/pr\/101$/);
 });
+
+const onBoard = (page: Page) => page.locator('.screen[data-place="here"]');
+const cardOf = (page: Page, id: number) => page.locator(`.board-cards li[data-ticket="${id}"]`);
+const idsIn = (page: Page, column: string) =>
+  page
+    .getByRole('region', { name: column, exact: true })
+    .locator('li[data-ticket]')
+    .evaluateAll((all) => all.map((li) => Number((li as HTMLElement).dataset.ticket)));
+const chosen = (page: Page) => onBoard(page).locator('.board-names').getByRole('tab', { selected: true });
+const patches = async (app: { writes: () => Promise<{ method: string }[]> }) =>
+  (await app.writes()).filter((w) => w.method === 'PATCH').length;
+
+test('a held card comes loose, makes room where it goes and lands there', async ({ app }) => {
+  const page = await app.open('/board');
+  const touch = await finger(page);
+  const card = cardOf(page, 4331);
+  const at = await middle(card);
+  const before = await card.boundingBox();
+  await touch.down(at);
+  await page.waitForTimeout(250);
+  await expect(page.locator('.card-air')).toHaveCount(0);
+  await expect(page.locator('.card-air')).toBeVisible();
+  const lifted = await page.locator('.card-air').boundingBox();
+  expect([lifted?.x, lifted?.y]).toEqual([before?.x, before?.y]);
+  const other = await middle(cardOf(page, 4333));
+  await touch.move({ y: other.y + 30 });
+  await expect.poll(() => middle(cardOf(page, 4333)).then((p) => p.y)).toBeLessThan(other.y - 40);
+  expect(await patches(app)).toBe(0);
+  await touch.up();
+  await expect(page.locator('.card-air')).toHaveCount(0);
+  await expect(page.locator('.card-gap')).toHaveCount(0);
+  expect((await idsIn(page, 'New')).slice(0, 4)).toEqual([4330, 4332, 4333, 4331]);
+  await expect(page).toHaveURL(/\/board$/);
+  await expect.poll(() => patches(app)).toBe(1);
+  await page.reload();
+  await expect.poll(async () => (await idsIn(page, 'New')).slice(0, 4)).toEqual([4330, 4332, 4333, 4331]);
+});
+
+test('swiping, scrolling and tapping do not lift a card', async ({ app }) => {
+  const page = await app.open('/board');
+  const touch = await finger(page);
+  const at = await middle(cardOf(page, 4332));
+  const list = page.getByRole('region', { name: 'New', exact: true }).locator('.scroll');
+  await touch.down(at);
+  await touch.move({ y: at.y - 200 });
+  await page.waitForTimeout(500);
+  await expect(page.locator('.card-air')).toHaveCount(0);
+  await touch.up();
+  expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(40);
+
+  await touch.down(at);
+  await touch.move({ x: at.x - 260 });
+  await touch.up();
+  await expect(chosen(page)).toHaveText(/Ready/);
+  await expect(page.locator('.card-air')).toHaveCount(0);
+
+  await cardOf(page, 4325).tap();
+  await expect(page).toHaveURL(/\/items\/4325$/);
+  expect(await patches(app)).toBe(0);
+});
+
+test('holding a card at the edge of the screen carries it on, column by column', async ({ app }) => {
+  const page = await app.open('/board');
+  const touch = await finger(page);
+  const { width = 0 } = page.viewportSize() ?? {};
+  await touch.down(await middle(cardOf(page, 4331)));
+  await expect(page.locator('.card-air')).toBeVisible();
+  await touch.move({ x: width - 8 });
+  await expect(chosen(page)).toHaveText(/Ready/);
+  await expect(chosen(page)).toHaveText(/In progress/);
+  await touch.move({ x: width / 2 });
+  await page.waitForTimeout(900);
+  await expect(chosen(page)).toHaveText(/In progress/);
+  await touch.up();
+  await expect(page.getByText('Moved to In progress · Doing')).toBeVisible();
+  await expect.poll(() => idsIn(page, 'In progress')).toContain(4331);
+  await page.getByRole('button', { name: 'Undo' }).tap();
+  await expect.poll(async () => (await idsIn(page, 'New')).slice(0, 3)).toEqual([4330, 4331, 4332]);
+  await expect(page.getByText('Moved back to New')).toBeVisible();
+});
+
+test('the name of a column takes a card', async ({ app }) => {
+  const page = await app.open('/board');
+  const touch = await finger(page);
+  await touch.down(await middle(cardOf(page, 4331)));
+  await expect(page.locator('.card-air')).toBeVisible();
+  await touch.move(await middle(onBoard(page).getByRole('tab', { name: /Ready/ })));
+  await touch.up();
+  await expect(page.getByText('Moved to Ready')).toBeVisible();
+  await expect(chosen(page)).toHaveText(/New/);
+  await expect.poll(() => idsIn(page, 'Ready')).toContain(4331);
+});
+
+test('a card in the air stays there while the board changes', async ({ app }) => {
+  const page = await app.open('/board');
+  const touch = await finger(page);
+  await touch.down(await middle(cardOf(page, 4331)));
+  await expect(page.locator('.card-air')).toBeVisible();
+  await app.addTicket(4329, 'Came in meanwhile');
+  const fresh = page.waitForResponse(/\/api\/board/);
+  await page.evaluate(async () => {
+    await fetch('/api/refresh', { method: 'POST' });
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await fresh;
+  await touch.move({ y: (await middle(cardOf(page, 4333))).y + 30 });
+  await expect(page.locator('.card-air')).toBeVisible();
+  await expect(cardOf(page, 4329)).toHaveCount(0);
+  await touch.up();
+  await expect(cardOf(page, 4329)).toHaveCount(1);
+  expect((await idsIn(page, 'New')).slice(0, 5)).toEqual([4329, 4330, 4332, 4333, 4331]);
+});
+
+test('a card goes back when Azure DevOps refuses the move, with its reason', async ({ app }) => {
+  const page = await app.open('/items/4317');
+  await onBoard(page).getByRole('button', { name: 'Ticket' }).tap();
+  await page.getByRole('menuitem', { name: 'Move' }).tap();
+  await page.getByRole('menuitemradio', { name: 'Testing' }).tap();
+  await expect(page.getByText('Rule Error for field Resolved Reason')).toBeVisible();
+  await onBoard(page).getByRole('button', { name: 'Back' }).tap();
+  await expect.poll(() => idsIn(page, 'Review')).toContain(4317);
+});
+
+for (const access of ['locked', 'reader'] as const) {
+  test(`nothing lifts on a board that is ${access === 'locked' ? 'locked' : 'open with a token to read'}`, async ({
+    app,
+  }) => {
+    await app.boardAccess(access);
+    const page = await app.open('/board');
+    const touch = await finger(page);
+    await touch.down(await middle(cardOf(page, 4331)));
+    await page.waitForTimeout(700);
+    await expect(page.locator('.card-air')).toHaveCount(0);
+    await touch.up();
+  });
+}

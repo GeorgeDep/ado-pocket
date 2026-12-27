@@ -59,6 +59,8 @@ test('puts tickets in the columns of the team, not those of their states', async
   expect(column(b, 'New').groups.map((g) => g.name)).toEqual(['']);
   expect(column(b, 'Ready').groups[0]?.cards[1]).toEqual({
     id: 4326,
+    rev: 3,
+    order: 4326,
     title: 'Explain why a voucher was refused',
     type: { name: 'User Story', icon: 'book', color: '#009ccc' },
     assignee: null,

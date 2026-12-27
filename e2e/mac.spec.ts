@@ -745,3 +745,97 @@ test('copies the link of a pull request without a secure address too', async ({ 
   await page.getByRole('menuitem', { name: 'Copy link' }).click();
   await expect(page).toHaveTitle(copied, { timeout: 2000 });
 });
+
+const cardOf = (page: Page, id: number) => page.locator(`li[data-ticket="${id}"]`);
+const idsIn = (page: Page, column: string) =>
+  page
+    .getByRole('region', { name: column, exact: true })
+    .locator('li[data-ticket]')
+    .evaluateAll((all) => all.map((li) => Number((li as HTMLElement).dataset.ticket)));
+async function pick(page: Page, id: number) {
+  const { x = 0, y = 0 } = (await cardOf(page, id).boundingBox()) ?? {};
+  await page.mouse.move(x + 60, y + 30);
+  await page.mouse.down();
+  await page.mouse.move(x + 70, y + 36, { steps: 3 });
+  await expect(page.locator('.card-air')).toBeVisible();
+}
+async function carryOver(page: Page, place: Locator) {
+  const { x = 0, y = 0, height = 0 } = (await place.boundingBox()) ?? {};
+  await page.mouse.move(x + 60, y + height + 12, { steps: 12 });
+}
+
+test('carries a card to another lane with the mouse, and back with the keyboard', async ({ app }) => {
+  const page = await app.open('/board');
+  await pick(page, 4331);
+  const ready = page.getByRole('region', { name: 'Ready', exact: true });
+  await carryOver(page, ready.getByRole('heading', { name: 'Expedite' }));
+  await expect(ready.locator('section[data-lane]').last().locator('.card-gap')).toBeVisible();
+  await page.mouse.up();
+  await expect(ready.getByRole('heading', { name: 'Expedite' })).toBeVisible();
+  await expect(page.locator('.card-air')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/board$/);
+  await expect(page.getByText('Moved to Ready')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await idsIn(page, 'New')).slice(0, 3)).toEqual([4330, 4331, 4332]);
+  await expect(ready.getByRole('heading', { name: 'Expedite' })).toHaveCount(0);
+});
+
+test('Escape puts a card back, and a click still opens it', async ({ app }) => {
+  const page = await app.open('/board');
+  await expect(cardOf(page, 4331)).toBeVisible();
+  const before = await idsIn(page, 'New');
+  await pick(page, 4331);
+  await carryOver(page, cardOf(page, 4325));
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.card-air')).toHaveCount(0);
+  await page.mouse.up();
+  expect(await idsIn(page, 'New')).toEqual(before);
+  await cardOf(page, 4331).click();
+  await expect(page).toHaveURL(/\/items\/4331$/);
+  expect(await app.writes()).toEqual([]);
+});
+
+test('the board scrolls along with a card to a far column', async ({ app }) => {
+  const page = await app.open('/board');
+  await page.getByRole('button', { name: 'Choose a board' }).click();
+  await page.getByRole('menuitemradio', { name: 'Platform' }).click();
+  await expect(page.locator('.board-column')).toHaveCount(20);
+  const columns = page.locator('.board-columns');
+  await columns.evaluate((el) => el.scrollTo({ left: 1200 }));
+  await pick(page, 4350);
+  await page.mouse.move(1435, 300, { steps: 10 });
+  await expect
+    .poll(() => columns.evaluate((el) => el.scrollLeft + el.clientWidth >= el.scrollWidth - 1))
+    .toBe(true);
+  await page.mouse.move(1300, 300, { steps: 5 });
+  await page.mouse.up();
+  const last = page.locator('.board-column').last();
+  await expect(last.locator('li[data-ticket="4350"]')).toBeVisible();
+  await expect.poll(async () => (await app.writes()).length).toBe(1);
+});
+
+test('says so when someone else changed the ticket, and shows how it is now', async ({ app }) => {
+  const page = await app.open('/board');
+  await expect(cardOf(page, 4331)).toBeVisible();
+  await app.changeTicket(4331, { title: 'Reworded by someone else' });
+  await pick(page, 4331);
+  await carryOver(page, cardOf(page, 4325));
+  await page.mouse.up();
+  await expect(page.getByText('This ticket was changed meanwhile')).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'New', exact: true }).getByText('Reworded by someone else'),
+  ).toBeVisible();
+  expect(await app.writes()).toEqual([]);
+});
+
+test('without motion a card still lands where it is dropped', async ({ app, page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await app.open('/board');
+  await pick(page, 4331);
+  await carryOver(page, cardOf(page, 4325));
+  expect(
+    await page.evaluate(() => document.getAnimations().filter((a) => !(a instanceof CSSTransition)).length),
+  ).toBe(0);
+  await page.mouse.up();
+  await expect.poll(() => idsIn(page, 'Ready')).toEqual([4325, 4331, 4326, 4327]);
+});

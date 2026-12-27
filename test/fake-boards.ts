@@ -22,6 +22,10 @@ type Spec = {
   prs?: number[];
   links?: { rel: string; url: string }[];
   project?: string;
+  rev?: number;
+  rank?: number | null;
+  /** The field that has to be filled in before the ticket can go to this state. */
+  needs?: { state: string; field: string };
 };
 type BoardSpec = RawBoard & { team: string; level: string };
 
@@ -95,7 +99,7 @@ const simple: ColumnSpec[] = [
   ['In progress', 'Active'],
   ['Done', 'Closed'],
 ];
-const BOARDS = [
+export const BOARDS = [
   boardOf(
     1,
     STOREFRONT,
@@ -282,9 +286,11 @@ export function createFakeBoards(o: {
   const priya: RawIdentity = { id: 'aaaaaaaa-0000-4000-8000-000000000004', displayName: 'Priya Shah - Acme' };
   const noah: RawIdentity = { id: 'aaaaaaaa-0000-4000-8000-000000000005', displayName: 'Noah Lind' };
   const tickets = new Map<number, Spec>();
+  /** A `reader` has an access token that cannot write tickets, and someone `locked` out may not edit the board. */
   const state = {
-    access: 'full' as 'full' | 'refused' | 'off',
+    access: 'full' as 'full' | 'refused' | 'off' | 'reader' | 'locked',
     asked: [] as string[],
+    orderRefused: null as string | null,
     sprints: structuredClone(SPRINTS),
     sprintsFail: false,
   };
@@ -509,6 +515,7 @@ export function createFakeBoards(o: {
         state: 'Active',
         on: review?.done,
         to: noah,
+        needs: { state: 'Resolved', field: 'Resolved Reason' },
       },
       story(4315, 'Tell the warehouse when an order is cancelled', {
         sprint: sprintPath(24),
@@ -592,7 +599,8 @@ export function createFakeBoards(o: {
       'System.Description': body(s.description),
       'Microsoft.VSTS.Common.AcceptanceCriteria': body(s.criteria),
       'Microsoft.VSTS.TCM.ReproSteps': body(s.repro),
-      [ORDER]: s.id,
+      [ORDER]: s.rank === undefined ? s.id : s.rank,
+      'System.Parent': s.parent,
     };
     for (const board of BOARDS) {
       if (!isOn(s, board)) continue;
@@ -604,12 +612,58 @@ export function createFakeBoards(o: {
       if (where.lane) fields[board.fields.rowField.referenceName] = where.lane;
       fields['System.BoardColumn'] = where.column;
     }
-    return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+    return Object.fromEntries(Object.entries(fields).filter(([, v]) => v != null));
   }
   const knownFields = new Set([
     ...BOARDS.flatMap((b) => Object.values(b.fields).map((f) => f.referenceName)),
     'System.BoardColumn',
   ]);
+
+  const revOf = (s: Spec) => s.rev ?? 3;
+
+  function change(id: number, fields: Partial<Spec>) {
+    const found = tickets.get(id);
+    if (found) tickets.set(id, { ...found, changedHoursAgo: 0, ...fields, rev: revOf(found) + 1 });
+  }
+
+  /** What a ticket becomes when these fields are written, or why Azure DevOps refuses them. */
+  function written(s: Spec, fields: Map<string, unknown>): Spec | string {
+    const next = { ...s, on: { ...s.on } };
+    const wanted = fields.get('System.State');
+    if (typeof wanted === 'string') {
+      if (s.needs?.state === wanted)
+        return `TF401320: Rule Error for field ${s.needs.field}. Error code: Required, InvalidEmpty.`;
+      next.state = wanted;
+      for (const board of BOARDS) {
+        const column = board.columns.find((c) => c.name === next.on[board.team]?.column);
+        if (board.level === 'Stories' && column?.stateMappings[s.type] !== wanted) delete next.on[board.team];
+      }
+    }
+    const rank = fields.get(ORDER);
+    if (typeof rank === 'number') next.rank = rank;
+    for (const board of BOARDS) {
+      const { columnField, rowField, doneField } = board.fields;
+      const [column, lane, done] = [columnField, rowField, doneField].map((f) => fields.get(f.referenceName));
+      if (column === undefined && lane === undefined && done === undefined) continue;
+      if (!isOn(s, board)) return 'TF51535: The ticket is not on this board.';
+      const was = (board.level === 'Stories' && next.on[board.team]) || {
+        column: board.columns.find((c) => c.stateMappings[s.type] === next.state)?.name ?? '',
+      };
+      const where = {
+        column: (column as string) ?? was.column,
+        lane: ((lane as string) ?? was.lane) || undefined,
+        done: (done as boolean) ?? was.done,
+      };
+      const found = board.columns.find((c) => c.name === where.column);
+      if (found?.stateMappings[s.type] !== next.state)
+        return 'TF401320: Rule Error for field State. Error code: Required, HasValues, LimitedToValues.';
+      if (where.done && !found.isSplit) return 'TF401320: Rule Error for field Column Done.';
+      if (where.lane && !board.rows?.some((r) => r.name === where.lane))
+        return 'TF401320: Rule Error for field Lane.';
+      if (board.level === 'Stories') next.on[board.team] = where;
+    }
+    return next;
+  }
 
   const api = new Hono();
   api.use(async (c, next) => {
@@ -617,6 +671,7 @@ export function createFakeBoards(o: {
     if (/_apis\/(work|wit|FeatureManagement)\//.test(pathname))
       state.asked.push(`${c.req.method} ${pathname}`);
     if (state.access === 'refused' && /_apis\/work\//.test(pathname)) return c.text('', 401);
+    if (state.access === 'reader' && c.req.method === 'PATCH') return c.text('', 401);
     await next();
   });
   api.get('/_apis/projects/:id/teams', (c) =>
@@ -642,7 +697,7 @@ export function createFakeBoards(o: {
     const found = ofTeam(c.req.param('team')).find((b) => b.id === board || b.name === board);
     if (!found) return c.json({ message: 'The board does not exist.' }, 404);
     const { team: _team, level: _level, ...raw } = found;
-    return c.json({ ...raw, revision: 3, isValid: true, canEdit: true });
+    return c.json({ ...raw, revision: 3, isValid: true, canEdit: state.access !== 'locked' });
   });
   work.get('/backlogconfiguration', (c) => {
     const [epics, features, stories] = LEVELS.map(({ id, name }) => ({ id, name }));
@@ -682,6 +737,29 @@ export function createFakeBoards(o: {
       };
     });
     return c.json({ count: all.length, value: all });
+  });
+
+  work.patch('/workitemsorder', async (c) => {
+    if (state.orderRefused) return c.json({ message: state.orderRefused }, 400);
+    const { ids, parentId, previousId, nextId } = await c.req.json<
+      Record<string, number> & { ids: number[] }
+    >();
+    const board = BOARDS.find((b) => b.team === c.req.param('team') && b.level === 'Stories');
+    const moved = tickets.get(ids[0] ?? 0);
+    if (!board || !moved || ids.length !== 1) return c.json({ message: 'No work item IDs are listed.' }, 400);
+    if ((moved.parent ?? 0) !== parentId)
+      return c.json({ message: `Work item ${moved.id} has another parent.` }, 400);
+    const rankOf = (s: Spec) => (s.rank === undefined ? s.id : s.rank) ?? Number.POSITIVE_INFINITY;
+    const all = [...tickets.values()].filter((s) => s !== moved && isOn(s, board));
+    all.sort((a, b) => (rankOf(a) === rankOf(b) ? a.id - b.id : rankOf(a) - rankOf(b)));
+    const at = (id: number | undefined) => all.findIndex((s) => s.id === id);
+    if ((previousId && at(previousId) < 0) || (nextId && at(nextId) < 0))
+      return c.json({ message: 'TF401232: A work item does not exist.' }, 404);
+    all.splice(previousId ? at(previousId) + 1 : nextId ? at(nextId) : 0, 0, moved);
+    const last = all.indexOf(moved);
+    for (const [i, s] of all.entries()) if (i <= last || Number.isFinite(rankOf(s))) s.rank = (i + 1) * 1000;
+    moved.rev = revOf(moved) + 1;
+    return c.json({ count: 1, value: [{ id: moved.id, order: moved.rank }] });
   });
   api.route('/', work);
 
@@ -723,11 +801,35 @@ export function createFakeBoards(o: {
         const all = fieldsOf(found);
         return {
           id,
-          rev: 3,
+          rev: revOf(found),
           fields: Object.fromEntries(fields.flatMap((f) => (f in all ? [[f, all[f]]] : []))),
         };
       }),
     });
+  });
+  api.patch(`/${project.name}/_apis/wit/workitems/:id`, async (c, next) => {
+    type Op = { op: string; path: string; value?: unknown };
+    const ops = await c.req.raw.clone().json();
+    if (!Array.isArray(ops) || !ops.every((o: Op) => /^\/(rev$|fields\/)/.test(o.path))) return next();
+    if (c.req.header('content-type') !== 'application/json-patch+json')
+      return c.json({ message: 'The request indicated a Content-Type that is not supported.' }, 415);
+    const id = Number(c.req.param('id'));
+    const found = tickets.get(id);
+    if (!found) return c.json({ message: `TF401232: Work item ${id} does not exist.` }, 404);
+    const fields = new Map<string, unknown>();
+    for (const { op, path, value } of ops as Op[]) {
+      if (op === 'test' && value !== revOf(found))
+        return c.json({ message: 'VS403351: Test Operation for path /rev failed.' }, 412);
+      if (op === 'add') fields.set(path.slice('/fields/'.length), value);
+    }
+    for (const name of fields.keys())
+      if (!['System.State', ORDER].includes(name) && !/^WEF_/.test(name))
+        return c.json({ message: `TF401326: Invalid field status 'ReadOnly' for field '${name}'.` }, 400);
+    const changed = written(found, fields);
+    if (typeof changed === 'string') return c.json({ message: changed }, 400);
+    if (c.req.query('validateOnly') !== 'true' && fields.size > 0) change(id, changed);
+    const now = tickets.get(id) ?? found;
+    return c.json({ id, rev: revOf(now), fields: fieldsOf(now) });
   });
   api.get(`/${project.name}/_apis/wit/workitemtypes`, (c) => c.json({ count: TYPES.length, value: TYPES }));
   api.get(`/${LOCKED_PROJECT}/*`, (c) => c.text('', 401));
@@ -743,7 +845,7 @@ export function createFakeBoards(o: {
     ] as const;
     return c.json({
       id,
-      rev: 3,
+      rev: revOf(found),
       fields: fieldsOf(found),
       multilineFieldsFormat: Object.fromEntries(
         formats.flatMap(([name, text]) =>
@@ -786,6 +888,7 @@ export function createFakeBoards(o: {
     state,
     tickets,
     add,
+    change,
     start(url: string) {
       base = url;
       seed();

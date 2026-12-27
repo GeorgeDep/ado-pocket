@@ -8,8 +8,9 @@ type App = {
   writes: () => Promise<Write[]>;
   deny: (...permissions: number[]) => Promise<unknown>;
   commit: (branch: string, path: string) => Promise<unknown>;
-  boardAccess: (access: 'refused' | 'off') => Promise<unknown>;
+  boardAccess: (access: 'refused' | 'off' | 'reader' | 'locked') => Promise<unknown>;
   addTicket: (id: number, title: string) => Promise<unknown>;
+  changeTicket: (id: number, fields: Record<string, string>) => Promise<unknown>;
   open: (path: string) => Promise<Page>;
 };
 
@@ -64,6 +65,7 @@ export const test = base.extend<{ app: App; macApp: MacApp; problems: string[] }
       commit: (branch, path) => ask(`/commit?${new URLSearchParams({ branch, path })}`),
       boardAccess: (access) => ask(`/boards?access=${access}`),
       addTicket: (id, title) => ask(`/ticket?${new URLSearchParams({ id: `${id}`, title })}`),
+      changeTicket: (id, fields) => ask(`/change?${new URLSearchParams({ id: `${id}`, ...fields })}`),
       open: async (path) => {
         const [name = '', value = ''] = (await (await ask('/session')).text()).split('=');
         await context.addCookies([{ name, value, url }]);

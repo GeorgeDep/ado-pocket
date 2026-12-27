@@ -1,0 +1,107 @@
+import { useMemo, useSyncExternalStore } from 'react';
+import type { Board, MovedTicket, TicketMove } from '../../../shared/types';
+import { call, queryClient } from '../api';
+import { toast } from '../ui/Toast';
+import { gliding } from './glide';
+import { find, type Place, put } from './places';
+
+/** A move this app made. It stands until the board that comes from the server has the ticket at `rev` or later. */
+type Move = { team: string; level: string; place: Place; rev: number | null };
+
+let moves: ReadonlyMap<number, Move> = new Map();
+let undo: (() => void) | null = null;
+const sent = new Map<number, Promise<number | null>>();
+const listeners = new Set<() => void>();
+
+function set(id: number, move: Move | null) {
+  const next = new Map(moves);
+  if (move) next.set(id, move);
+  else next.delete(id);
+  moves = next;
+  gliding(() => {
+    for (const fn of listeners) fn();
+  });
+}
+
+const subscribe = (fn: () => void) => {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+};
+
+export function withMoves(board: Board, made: ReadonlyMap<number, Move>): Board {
+  let now = board;
+  for (const [id, { team, level, place, rev }] of made) {
+    if (team !== board.team || level !== board.level) continue;
+    const card = find(board.columns, id)?.card;
+    if (card && (rev === null || card.rev < rev)) now = put(now, id, place);
+  }
+  return now;
+}
+
+export function useMoved(board: Board | undefined): Board | undefined {
+  const made = useSyncExternalStore(subscribe, () => moves);
+  return useMemo(() => board && withMoves(board, made), [board, made]);
+}
+
+const nameOf = (board: Board, { column, done }: Place) => {
+  const found = board.columns.find((c) => c.id === column);
+  return found?.split ? `${found.name} · ${done ? 'Done' : 'Doing'}` : (found?.name ?? '');
+};
+
+async function send(board: Board, id: number, place: Place, known: number): Promise<number | null> {
+  const { team, level } = board;
+  const mine: Move = { team, level, place, rev: null };
+  const earlier = sent.get(id);
+  set(id, mine);
+  const isLatest = () => moves.get(id) === mine;
+  const job = (async () => {
+    const rev = earlier ? await earlier : known;
+    if (rev === null) {
+      if (isLatest()) set(id, null);
+      return null;
+    }
+    try {
+      const body: TicketMove = { team, level, ...place, rev };
+      const moved = await call<MovedTicket>('POST', `/tickets/${id}/move`, body);
+      if (isLatest())
+        set(id, {
+          ...mine,
+          rev: moved.rev,
+          ...(moved.unordered !== null && { place: { ...place, after: null, before: null } }),
+        });
+      if (moved.unordered !== null) toast.error(moved.unordered);
+      return moved.unordered === null ? moved.rev : null;
+    } catch (e) {
+      if (isLatest()) set(id, null);
+      toast.error((e as Error).message);
+      return null;
+    }
+  })();
+  sent.set(id, job);
+  const rev = await job;
+  if (sent.get(id) === job) sent.delete(id);
+  queryClient.invalidateQueries({ queryKey: ['board'] });
+  queryClient.invalidateQueries({ queryKey: ['ticket', id] });
+  return rev;
+}
+
+export async function moveTicket(board: Board, id: number, place: Place) {
+  const from = find(board.columns, id);
+  if (!from) return;
+  const made = moves.get(id);
+  const known = Math.max(from.card.rev, made?.rev ?? 0);
+  undo = null;
+  const rev = await send(board, id, place, known);
+  if (rev === null) return;
+  const back = () => {
+    undo = null;
+    toast.dismiss();
+    send(put(board, id, place), id, from.place, rev).then((undone) => {
+      if (undone !== null) toast.success(`Moved back to ${nameOf(board, from.place)}`);
+    });
+  };
+  undo = back;
+  toast.success(`Moved to ${nameOf(board, place)}`, { label: 'Undo', onSelect: back });
+}
+
+export const undoMove = () => undo?.();

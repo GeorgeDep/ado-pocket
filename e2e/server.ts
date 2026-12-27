@@ -26,6 +26,10 @@ Bun.serve({
       const { id, ...ticket } = Object.fromEntries(url.searchParams) as Record<string, string>;
       ado.boards.add({ type: 'Bug', state: 'New', title: '', ...ticket, id: Number(id) });
     }
+    if (url.pathname === '/change') {
+      const { id, ...fields } = Object.fromEntries(url.searchParams) as Record<string, string>;
+      ado.boards.change(Number(id), fields);
+    }
     if (url.pathname === '/commit') {
       const { branch = '', path = '' } = Object.fromEntries(url.searchParams);
       ado.commit(branch, [{ path, body: 'More\n' }]);

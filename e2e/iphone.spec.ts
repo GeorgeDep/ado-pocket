@@ -652,3 +652,58 @@ test('a long press offers to copy and share a pull request, and nothing of the b
   await row.tap();
   await expect(page).toHaveURL(/\/pr\/101$/);
 });
+
+test('a held card is carried to the next column without anything of Safari in the way', async ({ app }) => {
+  const page = await app.open('/board');
+  const card = here(page).locator('li[data-ticket="4331"] .card');
+  await expect(card).toHaveCSS('-webkit-user-select', 'none');
+  await expect(card).toHaveCSS('-webkit-user-drag', 'none');
+  await card.evaluate((el) => {
+    const send = (type: string, x: number, y: number) => {
+      const touch = { identifier: 7, target: el, clientX: x, clientY: y };
+      const touches = type === 'touchend' ? [] : [touch];
+      const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches });
+      el.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    Object.assign(window, { send });
+  });
+  const send = (type: string, x: number, y: number) =>
+    page.evaluate(
+      (event) => (window as unknown as { send: (...args: typeof event) => boolean }).send(...event),
+      [type, x, y] as [string, number, number],
+    );
+  const { x = 0, y = 0 } = (await card.boundingBox()) ?? {};
+  const { width = 0 } = page.viewportSize() ?? {};
+  await send('touchstart', x + 100, y + 30);
+  expect(await send('touchmove', x + 102, y + 31)).toBe(false);
+  await expect(page.locator('.card-air')).toBeVisible();
+  expect(await send('touchmove', width - 6, y + 60)).toBe(true);
+  await expect(named(page, /^Ready/)).toHaveAttribute('aria-selected', 'true');
+  await send('touchmove', width / 2, y + 60);
+  await expect(column(page, 'Ready').locator('.card-gap')).toBeVisible();
+  expect(await send('touchend', width / 2, y + 60)).toBe(true);
+  await expect(column(page, 'Ready').locator('li[data-ticket="4331"]')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.card-air')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/board$/);
+});
+
+test('a ticket moves from its menu', async ({ app }) => {
+  const page = await app.open('/board');
+  await here(page).locator('li[data-ticket="4331"]').tap();
+  const move = async (...to: string[]) => {
+    await here(page).getByRole('button', { name: 'Ticket' }).tap();
+    await page.getByRole('menuitem', { name: 'Move' }).tap();
+    for (const name of to)
+      await page.getByRole('dialog').getByRole('menu').getByText(name, { exact: true }).tap();
+  };
+  await move('Review · Done');
+  await expect(here(page).locator('.byline')).toContainText('Review · Done');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await move('Expedite');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await here(page).getByRole('button', { name: 'Back' }).tap();
+  await named(page, /^Review/).tap();
+  await expect(column(page, 'Review').getByRole('heading', { name: 'Expedite · Done' })).toBeVisible();
+  await expect.poll(async () => (await app.writes()).length).toBe(2);
+});

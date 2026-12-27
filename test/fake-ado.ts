@@ -351,7 +351,8 @@ export function createFakeAdo(root: string, port = 0) {
             .json()
             .catch(() => null)
         : null;
-      if (!QUESTIONS.test(path)) state.writes.push({ method: c.req.method, path, body });
+      if (!QUESTIONS.test(path) && c.req.query('validateOnly') !== 'true')
+        state.writes.push({ method: c.req.method, path, body });
     }
     if (state.failNext?.path.test(`${c.req.method} ${path}`)) {
       const { status, message } = state.failNext;

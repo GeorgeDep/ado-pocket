@@ -19,6 +19,7 @@ import type {
   ServerEvent,
   Session,
   ThreadStatus,
+  TicketMove,
   Vote,
 } from '../shared/types';
 import type { Access } from './access';
@@ -456,10 +457,24 @@ export function createApp(deps: Deps) {
   app.get('/api/board', async (c) =>
     c.json(await boards.board(c.req.query('team'), c.req.query('level'), c.req.query('sprint'))),
   );
-  app.get('/api/tickets/:id', async (c) => {
-    const id = Number(c.req.param('id'));
+  const ticketId = (value: unknown): number => {
+    const id = Number(value);
     if (!Number.isInteger(id) || id <= 0) throw bad('That is not a ticket');
-    return c.json(await boards.ticket(id, c.req.query('team')));
+    return id;
+  };
+  app.get('/api/tickets/:id', async (c) =>
+    c.json(await boards.ticket(ticketId(c.req.param('id')), c.req.query('team'))),
+  );
+  app.post('/api/tickets/:id/move', async (c) => {
+    const id = ticketId(c.req.param('id'));
+    const { team, level, column, lane, done, after, before, rev } =
+      (await c.req.json<Partial<TicketMove> | null>().catch(() => null)) ?? {};
+    if ([team, level, column, lane].some((name) => typeof name !== 'string') || typeof done !== 'boolean')
+      throw bad('That is not a place on a board');
+    if (!Number.isInteger(rev)) throw bad('That is not a revision');
+    const beside = [after, before].map((other) => (other === null ? null : ticketId(other)));
+    const place = { team, level, column, lane, done, after: beside[0], before: beside[1], rev } as TicketMove;
+    return c.json(await boards.move(id, place));
   });
 
   app.post('/api/prs', async (c) => {
