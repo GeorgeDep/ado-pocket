@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { type RefObject, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { usePrefs } from '../prefs';
 
 function useMedia(query: string): boolean {
@@ -35,6 +35,29 @@ export function useSettled<T>(value: T, afterMs: number): T {
     return () => window.clearTimeout(timer);
   }, [value, afterMs]);
   return settled;
+}
+
+/**
+ * Keeps the chosen tab in the middle of a strip that scrolls, also when anything in it gets another width, unless
+ * the strip is `held` by a finger.
+ */
+export function useTabInView(
+  strip: RefObject<HTMLElement | null>,
+  chosen: string | undefined,
+  held?: RefObject<boolean>,
+) {
+  const phone = usePhone();
+  useEffect(() => {
+    const el = strip.current;
+    const tab = el?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!el || !tab) return;
+    const observer = new ResizeObserver(() => {
+      if (held?.current) return;
+      el.scrollTo({ left: tab.offsetLeft - (el.clientWidth - tab.offsetWidth) / 2, behavior: 'smooth' });
+    });
+    for (const sized of [el, ...el.children]) observer.observe(sized);
+    return () => observer.disconnect();
+  }, [strip, chosen, phone, held]);
 }
 
 export function trackKeyboard() {

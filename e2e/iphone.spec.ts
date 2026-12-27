@@ -503,6 +503,50 @@ test('swipes through the board, opens a ticket and comes back to the same place'
   await expect.poll(() => card.boundingBox()).toEqual(before);
 });
 
+test('keeps the chosen column name in view while the text size changes', async ({ app }) => {
+  const page = await app.open('/board');
+  const larger = async () => {
+    await here(page).getByRole('button', { name: 'Settings' }).tap();
+    const sheet = page.getByRole('dialog', { name: 'Settings' });
+    await sheet.getByRole('button', { name: 'Larger' }).tap();
+    await sheet.getByRole('button', { name: 'Close' }).tap();
+    await expect(sheet).toHaveCount(0);
+  };
+  const cut = (name: RegExp) =>
+    named(page, name).evaluate((el) => {
+      const [name, strip] = [el, el.parentElement as Element].map((e) => e.getBoundingClientRect());
+      return !name || !strip || name.left < strip.left - 1 || name.right > strip.right + 1;
+    });
+  await named(page, /^Closed/).tap();
+  await expect.poll(() => cut(/^Closed/)).toBe(false);
+  await larger();
+  await expect(named(page, /^Closed/)).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => cut(/^Closed/)).toBe(false);
+
+  await named(page, /^Testing/).tap();
+  await expect(column(page, 'Testing')).toBeInViewport({ ratio: 0.99 });
+  await here(page).getByRole('tab', { name: 'Pull requests' }).tap();
+  await larger();
+  await here(page).getByRole('tab', { name: 'Board' }).tap();
+  await expect(named(page, /^Testing/)).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => cut(/^Testing/)).toBe(false);
+});
+
+test('keeps the chosen tab and the name of the sprint readable at the largest size', async ({ app }) => {
+  const page = await app.open('/');
+  await page.evaluate(() => localStorage.setItem('prefs', JSON.stringify({ size: 130 })));
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(`${app.url}/pr/101/commits`);
+  await expect(named(page, /^Conversation/)).toHaveText('Conversation1');
+  await expect(named(page, /^Commits/)).toBeInViewport({ ratio: 0.99 });
+  await page.goto(`${app.url}/board`);
+  await here(page).getByRole('button', { name: 'Choose a sprint' }).tap();
+  await page.getByRole('menuitemradio', { name: 'Current · Sprint 24' }).tap();
+  const name = here(page).getByRole('button', { name: 'Choose a sprint' }).getByText('Sprint 24');
+  await expect(name).toBeVisible();
+  expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
 test('a refresh of the board keeps the card someone looks at in place', async ({ app, page }) => {
   await page.clock.install();
   await app.open('/board');

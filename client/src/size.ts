@@ -79,7 +79,7 @@ let round = 0;
 
 /** Makes a change to the size, and keeps what is at the edge of everything that scrolls where it is. */
 export function keepingPlaces(change: () => void) {
-  const holds = [...document.querySelectorAll('#root *')].flatMap((el) => {
+  const holds = [...document.querySelectorAll('#root :not([role="tablist"])')].flatMap((el) => {
     if (el.scrollTop <= 0 && el.scrollLeft <= 0) return [];
     return [holdDown(el), holdAcross(el)].filter((hold) => hold !== null);
   });

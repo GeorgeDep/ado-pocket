@@ -3295,13 +3295,7 @@ select:focus-visible {
 .nav-tabs {
   flex: none;
   height: 42px;
-  padding: 0 calc(var(--edge) - 10px);
-  overflow-x: auto;
-  scrollbar-width: none;
   background: var(--alt);
-}
-.nav-tabs::-webkit-scrollbar {
-  display: none;
 }
 .nav-bar .nav-tabs {
   grid-column: 1 / -1;
@@ -3309,9 +3303,16 @@ select:focus-visible {
   contain: inline-size;
 }
 .nav-tabs .segmented {
+  position: relative;
   height: 100%;
-  padding: 0;
+  padding: 0 calc(var(--edge) - 10px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: 0;
   background: none;
+}
+.nav-tabs .segmented::-webkit-scrollbar {
+  display: none;
 }
 .nav-tabs .segmented button,
 .board-names button {
@@ -3607,7 +3608,7 @@ select:focus-visible {
   }
   .board-strip .sprint-pick {
     flex: none;
-    max-width: 42%;
+    max-width: max(42%, min(132px, 54%));
     padding: 0 10px 0 var(--edge);
     border-right: 1px solid var(--line);
   }
@@ -3858,6 +3859,9 @@ select:focus-visible {
   .detail li {
     min-height: 44px;
   }
+  .detail li > .clamp {
+    margin-block: 6px;
+  }
   .timeline {
     margin-top: 6px;
   }
@@ -4068,7 +4072,7 @@ select:focus-visible {
 }
 
 @media (max-width: 389px) {
-  .nav-bar .nav-tabs {
+  .nav-bar .nav-tabs .segmented {
     padding: 0 calc(var(--edge) - 7px);
   }
   .nav-bar .nav-tabs .segmented button {

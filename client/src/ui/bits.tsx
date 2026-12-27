@@ -15,10 +15,11 @@ import {
   StopIcon,
   XCircleFillIcon,
 } from '@primer/octicons-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import type { CheckState, LineTotal, Person, PrSummary, RunState, Vote } from '../../../shared/types';
 import { checkLabel, lines, runLabel, voteLabel } from '../format';
 import { rem } from '../size';
+import { useTabInView } from './hooks';
 
 export function Avatar({ person, size = 20 }: { person: Person; size?: number }) {
   const [failed, setFailed] = useState(false);
@@ -178,8 +179,10 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
   label: string;
 }) {
+  const strip = useRef<HTMLDivElement>(null);
+  useTabInView(strip, value);
   return (
-    <div className="segmented" role="tablist" aria-label={label}>
+    <div className="segmented" role="tablist" aria-label={label} ref={strip}>
       {options.map((o) => (
         <button
           key={o.value}
