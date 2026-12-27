@@ -27,6 +27,7 @@ pub struct Prefs {
     pub phone: str = ""
     pub appearance: Appearance = .system
     pub theme: str = "github"
+    pub size: u32 = 100
     pub repos: Vec<str> = []
     pub collapsed: Vec<str> = []
     pub runsView: RunsView = .deployments
@@ -256,6 +257,9 @@ pub struct AzurePrompt { pub url: str, pub code: str }
 pub struct State {
     pub prefs: Prefs = Prefs {}
     pub saved: Prefs = Prefs {}
+    /// The size button being used in Settings, which stays under the pointer.
+    pub pinned: Option<str> = .None
+    pub pin: Option<Pin> = .None
     pub stored: Vec<Unsent> = []
     /// Where requests go; empty while the engine is starting, which holds them back.
     pub base: str = ""
@@ -461,6 +465,7 @@ pub enum Msg {
     Escape
 
     Change { prefs: Prefs }
+    Resize { by: i64, button: Option<str> }
     Repo { id: str }
     AllRepos
     Fold { group: str }

@@ -10,7 +10,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-enum { EventAnswer = 1, EventPush = 2, EventLive = 3, EventCode = 4, EventLook = 5, EventUpdate = 6, EventEngine = 7, EventLink = 8, EventRightClick = 9 };
+enum { EventAnswer = 1, EventPush = 2, EventLive = 3, EventCode = 4, EventLook = 5, EventUpdate = 6, EventEngine = 7, EventLink = 8, EventRightClick = 9, EventResize = 10 };
 
 @interface PocketEvent : NSObject {
 @public
@@ -507,6 +507,42 @@ void pocket_stay(void) {
     close.action = @selector(close:);
     [NSAppleEventManager.sharedAppleEventManager setEventHandler:keeper andSelector:@selector(reopen:reply:) forEventClass:kCoreEventClass andEventID:kAEReopenApplication];
     [NSAppleEventManager.sharedAppleEventManager setEventHandler:keeper andSelector:@selector(quit:reply:) forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
+}
+
+@interface PocketView : NSObject <NSMenuItemValidation> {
+@public
+    BOOL able[3];
+}
+@end
+@implementation PocketView
+- (void)resize:(NSMenuItem *)item {
+    post(EventResize, 0, (int32_t)item.tag, nil);
+}
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    return able[item.tag + 1];
+}
+@end
+
+void pocket_view_menu(int32_t smaller, int32_t usual, int32_t larger) {
+    static PocketView *view;
+    if (!view) {
+        NSMenu *menu = [NSApp.mainMenu.itemArray filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"submenu.title == 'View'"]].firstObject.submenu;
+        if (!menu) return;
+        view = [PocketView new];
+        // Command and the plus key are "=" on most keyboards, unless Shift is held too.
+        struct { NSString *title, *key; NSInteger by; BOOL hidden; } items[] = {{@"Actual Size", @"0", 0, NO}, {@"Zoom In", @"+", 1, NO}, {@"Zoom In", @"=", 1, YES}, {@"Zoom Out", @"-", -1, NO}};
+        for (NSInteger i = 0; i < 4; i++) {
+            NSMenuItem *item = [menu insertItemWithTitle:items[i].title action:@selector(resize:) keyEquivalent:items[i].key atIndex:i];
+            item.target = view;
+            item.tag = items[i].by;
+            item.hidden = items[i].hidden;
+            item.allowsKeyEquivalentWhenHidden = items[i].hidden;
+        }
+        [menu insertItem:[NSMenuItem separatorItem] atIndex:4];
+    }
+    view->able[0] = smaller != 0;
+    view->able[1] = usual != 0;
+    view->able[2] = larger != 0;
 }
 
 void pocket_drag_areas(float left, float left_width, float right, float right_width, float height) {

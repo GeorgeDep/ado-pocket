@@ -2,7 +2,8 @@
 # On a Mac nobody is using: installs the app from its disk image, opens it, has it update itself, closes and
 # reopens its window, and checks that it starts and stops what it carries. The feed is not there yet when the app
 # first asks for it. Then opens links to a stand-in Azure DevOps while the app is signed out, running, without its
-# window and not running, and links the browser has to get. Copies and shares the link of a pull request in between.
+# window and not running, and links the browser has to get. Copies and shares the link of a pull request in between,
+# also at the largest and the smallest size.
 # Last, drags a ticket on the board and takes it back, and narrows the board to the current sprint.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -103,6 +104,35 @@ runs Helpers/ado-pocket-engine > /dev/null
 open "$app"
 within 5 has_windows 1
 
+is_size() { grep "\"size\":$1[,}]" "$HOME/Library/Application Support/ADO Pocket/settings.json"; }
+keys() { osascript -e "tell application \"System Events\" to keystroke \"$1\" using command down"; }
+keys =
+within 5 is_size 115
+keys +
+within 5 is_size 130
+sleep 1
+picture size-largest
+osascript -e 'tell application "System Events" to tell process "ADO Pocket" to click menu bar item "View" of menu bar 1'
+sleep 1
+picture size-menu
+osascript -e 'tell application "System Events" to key code 53'
+osascript -e 'quit app "ADO Pocket"'
+within 10 gone "MacOS/ADO Pocket"
+open --env ADO_POCKET_FEED=http://127.0.0.1:8123/feed.json "$app"
+within 20 has_windows 1
+sleep 2
+picture size-reopened
+keys 0
+within 5 is_size 100
+for size in 85 75; do
+  keys -
+  within 5 is_size "$size"
+done
+sleep 1
+picture size-smallest
+osascript -e 'tell application "System Events" to tell process "ADO Pocket" to click menu item "Actual Size" of menu 1 of menu bar item "View" of menu bar 1'
+within 5 is_size 100
+
 osascript -e 'quit app "ADO Pocket"'
 within 10 gone "MacOS/ADO Pocket"
 within 10 gone Helpers/ado-pocket-engine
@@ -153,6 +183,36 @@ picture row-share
 osascript -e 'tell application "System Events" to key code 53'
 sleep 1
 picture row-shared
+
+press_at() { press left $(($2 * $1 / 100)) $((52 + ($3 - 52) * $1 / 100)) "${4:-}"; }
+keys +
+within 5 is_size 115
+keys +
+within 5 is_size 130
+press_at 130 120 385 right
+sleep 1
+picture row-menu-largest
+press_at 130 150 409
+within 5 copied 102
+press_at 130 120 385 right
+press_at 130 150 437
+sleep 3
+picture row-share-largest
+osascript -e 'tell application "System Events" to key code 53'
+sleep 1
+keys 0
+within 5 is_size 100
+keys -
+within 5 is_size 85
+keys -
+within 5 is_size 75
+press_at 75 120 330 right
+sleep 1
+picture row-menu-smallest
+press_at 75 150 354
+within 5 copied 104
+keys 0
+within 5 is_size 100
 
 open "ado-pocket://dev.azure.com/ACME/web%20shop/_build/results?view=logs&buildId=9002&t=$step"
 within 10 asked builds/9002/logs/

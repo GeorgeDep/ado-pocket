@@ -150,15 +150,15 @@ pub fn draw_gallery(mut look: Look, mut v: ui.View<Msg>, s: State) {
     let strip: f32 = if g.all.len() > 1 { THUMB_H + 2.0 * RING + 18.0 } else { 16.0 }
     let sizes: Vec<ui.Size> = [match look.shot(g.all[i].url) { .Some(x) => ui.Size { w: x.w, h: x.h }, .None => ui.Size { w: 1200.0, h: 800.0 } } for i in g.on]
     let label = if g.on.find_index({ i => !g.all[i].name.is_empty() }) is .Some(_) { LABEL } else { 0.0 }
-    let grid = arrange(sizes, w - 2.0 * BETWEEN, h - BAR - strip, label)
+    let grid = arrange(sizes, w - 2.0 * BETWEEN, h - s.bar_tall() - strip, label)
     let tallest: f32 = 0.0
     for x in sizes { tallest = std.num.max(tallest, grid.size(x).h) }
     v.stack("gallery", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(black(1.0)), clip_children: true }) }) { mut v =>
         v.rect("under", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(clear()), pressed_bg: .Some(clear()) }) })
         v.on_click(if g.compare { .Nothing } else { .Close })
         v.col("frame", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
-            gallery_bar(mut v, g)
-            v.col("grid", ui.Box { w: .Fill, h: .Fixed(h - BAR - strip), gap: BETWEEN, align: .Center, justify: .Center, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+            gallery_bar(mut v, g, s.bar_tall())
+            v.col("grid", ui.Box { w: .Fill, h: .Fixed(h - s.bar_tall() - strip), gap: BETWEEN, align: .Center, justify: .Center, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
                 let rows = (g.on.len() + grid.columns - 1) / grid.columns
                 for r in 0..rows { v.row_ix(r, ui.Box { w: .Hug, h: .Hug, gap: BETWEEN }) { mut v =>
                     for i in r * grid.columns..std.num.min((r + 1) * grid.columns, g.on.len()) { gallery_cell(look, mut v, g, g.all[g.on[i]], grid.size(sizes[i]), grid, tallest, label) }
@@ -169,8 +169,8 @@ pub fn draw_gallery(mut look: Look, mut v: ui.View<Msg>, s: State) {
     }
 }
 
-priv fn gallery_bar(mut v: ui.View<Msg>, g: Gallery) {
-    v.row("bar", ui.Box { w: .Fill, h: .Fixed(BAR), gap: 10.0, justify: .End, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+priv fn gallery_bar(mut v: ui.View<Msg>, g: Gallery, tall: f32) {
+    v.row("bar", ui.Box { w: .Fill, h: .Fixed(tall), gap: 10.0, justify: .End, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
         if g.all.len() > 1 {
             let (rest, over, down) = if g.compare { (white(1.0), white(0.9), white(0.8)) } else { (white(0.16), white(0.26), white(0.32)) }
             v.row("compare", ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, pad: ui.Insets.xy(13.0, 0.0), style: v.style(ui.Style { bg: .Some(rest), hover_bg: .Some(over), pressed_bg: .Some(down), corners: .Capsule }) }) { mut v =>
@@ -196,7 +196,7 @@ priv fn gallery_cell(look: Look, mut v: ui.View<Msg>, g: Gallery, x: Shown, size
                 let drawn = ui.Size { w: size.w * z.scale, h: size.h * z.scale }
                 if look.shots.get_view_str(x.url) is .Some(shot) {
                     if shot.failed { v.row("missing", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => symbol(mut v, "icon", "image", 24.0, white(0.5)) } }
-                    else { hung(mut v, shot.at(drawn.w), grid.w, grid.h, (grid.w - drawn.w) / 2.0 + z.x, grid.h / 2.0 + (above - grid.h / 2.0) * z.scale + z.y, drawn) }
+                    else { hung(mut v, shot.at(drawn.w, look.zoom), grid.w, grid.h, (grid.w - drawn.w) / 2.0 + z.x, grid.h / 2.0 + (above - grid.h / 2.0) * z.scale + z.y, drawn) }
                 }
                 v.rect("pane", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(clear()), pressed_bg: .Some(clear()) }) })
                 v.on_input { move e =>
@@ -233,7 +233,7 @@ priv fn gallery_strip(mut look: Look, mut v: ui.View<Msg>, g: Gallery, w: f32) {
                     if look.shot(g.all[i].url) is .Some(x) {
                         let scale = std.num.max(wide / x.w, THUMB_H / x.h)
                         let size = ui.Size { w: x.w * scale, h: x.h * scale }
-                        hung(mut v, x.at(size.w), wide, THUMB_H, (wide - size.w) / 2.0, (THUMB_H - size.h) / 2.0, size)
+                        hung(mut v, x.at(size.w, look.zoom), wide, THUMB_H, (wide - size.w) / 2.0, (THUMB_H - size.h) / 2.0, size)
                     }
                     if !on { v.rect("dim", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(black(0.5)), hover_bg: .Some(black(0.2)), inherit_hover: true, blocks_input: false }) }) }
                 }

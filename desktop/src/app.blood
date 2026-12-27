@@ -13,14 +13,17 @@ pub struct Rig {
     pub live: bool = true
     pub held: u64 = 0
     pub opened: Vec<str> = []
+    pub fit: Fitting = Fitting {}
 }
 
+pub const LEAST_WIDE: f32 = 900.0
+pub const LEAST_TALL: f32 = 540.0
 priv const SERVICE: str = "ADO Pocket"
 priv const MOST_PIXELS: u64 = 60_000_000
 priv const IMAGES: Vec<str> = ["png", "jpg", "jpeg", "gif", "webp", "heic"]
 
 pub fn declare(s: State, g: Rig, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
-    let kind = ui.app.WindowKind.Standard { initial_size: ui.app.Size.new(1320.0, 860.0), min: .Some(ui.app.Size.new(900.0, 540.0)), toolbar: .Unified }
+    let kind = ui.app.WindowKind.Standard { initial_size: ui.app.Size.new(1320.0, 860.0), min: .Some(ui.app.Size.new(LEAST_WIDE, LEAST_TALL)), toolbar: .Unified }
     sh.window_with(ui.app.MAIN, SERVICE, ui.app.WindowSpec { kind, theme: if s.dark() { .Dark } else { .Light }, motion: if s.still { .Reduced } else { .Full } })
     sh.on_change { info => .Window { focused: info.focused } }
     if g.fd >= 0 { sh.fd(g.fd, .Nothing) }
@@ -46,12 +49,15 @@ pub fn run_turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look: 
     carry_out(mut r, mut s, mut look, mut g)
     if s.spare.is_empty() { s.spare = random_name() }
     if g.live {
-        Mac.drag_areas(look.bar.left, look.bar.left_w, look.bar.right, look.bar.right_w, BAR)
+        let zoom = s.zoom()
+        Mac.drag_areas(look.bar.left * zoom, look.bar.left_w * zoom, look.bar.right * zoom, look.bar.right_w * zoom, BAR)
+        Mac.view_menu(if s.prefs.size != SIZES[0] { 1 } else { 0 }, if s.prefs.size != USUAL { 1 } else { 0 }, if s.prefs.size != SIZES[SIZES.len() - 1] { 1 } else { 0 })
         if !g.staying { Mac.stay(); g.staying = true }
         while (try { ui.desktop.poll_notification_click()? } catch { _ => .None }) is .Some(path) { post(mut r, mut s, .Clicked { path }) }
         let n = if s.prefs.notify { s.waiting_review() + s.waiting_runs() } else { 0 }
         if n != g.badge { g.badge = n; let _ = try ui.desktop.set_dock_badge(if n > 0 { .Some("$n") } else { .None }) }
     }
+    fit_size(mut r, mut s, look, mut g)
     save(mut s, g)
     true
 }
@@ -84,7 +90,8 @@ priv fn arrived(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look: 
         .Engine { round, port } => if round == g.round { post(mut r, mut s, .Engine { port }) }
         .Updated { ok, why } => post(mut r, mut s, .Updated { ok, why: why.clone() })
         .Link { url } => post(mut r, mut s, .Link { url: url.clone() })
-        .RightClick { x, y } => right_click(r.window_handle(ui.app.MAIN), x, y)
+        .RightClick { x, y } => right_click(r.window_handle(ui.app.MAIN), s.unzoomed(x), s.unzoomed(y))
+        .Resize { by } => post(mut r, mut s, .Resize { by, button: .None })
     }
 }
 
@@ -170,7 +177,7 @@ priv fn obey(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look: Loo
         .Browse { url } => if g.live { let _ = try ui.desktop.open_url(url) } else { g.opened.push(url.clone()) }
         .BrowseElsewhere { url } => if g.live { Mac.browse(url) } else { g.opened.push(url.clone()) }
         .Copy { text } => { let _ = r.with_window(ui.app.MAIN, { mut w => let _ = w.clipboard_write(text) }) }
-        .Share { title, url, at } => if g.live { Mac.share(title, url, at.x, at.y + at.h) } else { g.opened.push("share $url") }
+        .Share { title, url, at } => if g.live { Mac.share(title, url, at.x * s.zoom(), (at.y + at.h) * s.zoom()) } else { g.opened.push("share $url") }
         .PasteInto { area } => paste(mut r, mut s, area)
         .PickImage { area } => {
             let picked = try { ui.desktop.open_files(ui.desktop.OpenFileOptions { prompt: .Some("Add"), allowed_extensions: IMAGES })? } catch { _ => .None }
@@ -268,7 +275,9 @@ pub fn restore(mut s: State, home: str) needs { std.sys.Fs } {
 
 pub fn recall(home: str) -> Prefs needs { std.sys.Fs } {
     let text = std.sys.Fs.read_text("$home/settings.json") ?? ""
-    try { std.json.decode<Prefs>(text)? } catch { std.json.Bad { .. } => Prefs {} }
+    let prefs = try { std.json.decode<Prefs>(text)? } catch { std.json.Bad { .. } => Prefs {} }
+    if !SIZES.contains(prefs.size) { prefs.size = USUAL }
+    prefs
 }
 
 pub fn secret_of(name: str) -> str needs { ui.desktop.CredentialHost } {

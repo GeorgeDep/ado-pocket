@@ -158,7 +158,7 @@ pub fn handle(mut s: State, move m: Msg) {
         .OpenMenu { at, menu } => s.menu = .Some(menu_of(s, at, menu))
         .CloseMenu => s.menu = .None
         .Choose { at } => choose(mut s, at)
-        .Open { sheet } => { s.menu = .None; prepare(mut s, sheet); s.sheets.push(sheet.clone()) }
+        .Open { sheet } => { s.menu = .None; s.pin = .None; prepare(mut s, sheet); s.sheets.push(sheet.clone()) }
         .Swap { sheet } => { let _ = s.sheets.try_pop(); s.sheets.push(sheet.clone()) }
         .Close => { let _ = s.sheets.try_pop() }
         .CloseAll => s.sheets = []
@@ -174,6 +174,7 @@ pub fn handle(mut s: State, move m: Msg) {
             if moved || before.boardSprints != s.prefs.boardSprints { s.board = unloaded<Board>(); s.load_board() }
             if moved { s.load_ticket() }
         }
+        .Resize { by, button } => { s.prefs.size = next_size(s.prefs.size, by); s.pinned = button.clone() }
         .Repo { id } => {
             if s.prefs.repos.find_index({ r => r == id }) is .Some(at) { let _ = s.prefs.repos.try_remove(at) } else { s.prefs.repos.push(id.clone()) }
             refilter(mut s)

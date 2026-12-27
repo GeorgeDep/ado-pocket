@@ -153,7 +153,11 @@ priv fn measure_rows(mut look: Look, s: State, p: PrView, d: PrDetail, across: A
     look.diff.rows = move rows
     look.diff.lines = move lines
     look.diff.longest = longest
+    let each: Vec<u64> = []
+    let place = look.diff.reel.place(each)
+    let same = heights.len() == look.diff.reel.len()
     look.diff.reel.fill(heights)
+    if same { look.diff.reel.go_back(place, each) }
 }
 
 priv fn line_width(mut look: Look, l: DiffLine) -> f32 needs { Mac } {
@@ -349,7 +353,7 @@ priv fn DiffLook.line_in(look: DiffLook, row: u64, half: u64) -> Option<DiffLine
     }
 }
 
-pub fn State.diff_top(s: State) -> f32 { BAR + s.banners_tall() + 35.0 }
+pub fn State.diff_top(s: State) -> f32 { s.bar_tall() + s.banners_tall() + 35.0 }
 
 priv fn DiffLook.hit(look: DiffLook, x: f32, y: f32, across: Across) -> Option<(Side, u64)> {
     if y < 0.0 || look.rows.is_empty() || y + look.reel.y >= look.reel.tall() { return .None }
@@ -575,7 +579,7 @@ fn picture(mut look: Look, mut v: ui.View<Msg>, i: u64, name: str, url: str, roo
         match look.shot(url) {
             .Some(x) => {
                 let scale = std.num.min(std.num.min(room / x.w, 720.0 / x.h), 1.0)
-                v.image_styled("picture", ui.Size { w: x.w * scale, h: x.h * scale }, x.at(x.w * scale), frame)
+                v.image_styled("picture", ui.Size { w: x.w * scale, h: x.h * scale }, x.at(x.w * scale, look.zoom), frame)
                 v.on_click(.Open { sheet: .Picture { url: url.clone() } })
             }
             .None => v.rect("picture", ui.Box { w: .Fixed(room), h: .Fixed(200.0), style: frame })

@@ -40,7 +40,7 @@ priv fn keys(look: Look, mut v: ui.View<Msg>, s: State) {
     v.key(.Char('1'), cmd, .Section { to: .prs })
     v.key(.Char('2'), cmd, .Section { to: .pipelines })
     if s.has_board() { v.key(.Char('3'), cmd, .Section { to: .board }) }
-    v.key(.Char('0'), cmd, .Change { prefs: Prefs { listOpen: !s.prefs.listOpen, ..s.prefs.clone() } })
+    v.key(.Char('s'), ui.Mods { cmd: true, ctrl: true }, .Change { prefs: Prefs { listOpen: !s.prefs.listOpen, ..s.prefs.clone() } })
     if s.section is .board && s.undo is .Some(_) && typing.is_empty() && !s.filtering { v.key(.Char('z'), cmd, .UndoMove) }
     let reviews = s.section is .prs && s.pr is .Some(_)
     if reviews { v.key(.Char('f'), cmd, .SearchCode { text: "" }) }
@@ -82,14 +82,15 @@ priv fn draw_bar(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
     let wide = v.width()
     let ago = match s.page().value { .Some(x) => if s.clock.now - x.refreshedAt > 60_000 { s.clock.ago(x.refreshedAt) } else { "" }, .None => "" }
     let phone = inside && s.is_local()
+    let lights = LIGHTS / s.zoom()
     let right = if inside { 30.0 + 4.0 + 30.0 + 10.0 + (if phone { 34.0 } else { 0.0 }) + (if ago.is_empty() { 0.0 } else { look.widths.of(ago, regular(SMALL)) + 8.0 }) } else { 0.0 }
-    let left = if inside { LIGHTS + 30.0 + 4.0 + picker } else { LIGHTS }
+    let left = if inside { lights + 30.0 + 4.0 + picker } else { lights }
     let open = s.menu is .Some(_)
-    look.bar = if open { BarRoom {} } else { BarRoom { left: 0.0, left_w: LIGHTS, right: left, right_w: std.num.max(wide - left - right, 0.0) } }
-    v.stack("bar", ui.Box { w: .Fill, h: .Fixed(BAR), style: v.style(ui.Style { bg: .Some(p.bar) }) }) { mut v =>
+    look.bar = if open { BarRoom {} } else { BarRoom { left: 0.0, left_w: lights, right: left, right_w: std.num.max(wide - left - right, 0.0) } }
+    v.stack("bar", ui.Box { w: .Fill, h: .Fixed(s.bar_tall()), style: v.style(ui.Style { bg: .Some(p.bar) }) }) { mut v =>
         if inside {
             v.row("where", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 7.0 }) { mut v => whereabouts(mut look, mut v, s, wide - 2.0 * std.num.max(left, right) - 24.0) }
-            v.row("tools", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: inset(LIGHTS, 0.0, 10.0, 0.0), gap: 4.0 }) { mut v =>
+            v.row("tools", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: inset(lights, 0.0, 10.0, 0.0), gap: 4.0 }) { mut v =>
                 let has = match s.section { .prs => s.pr is .Some(_), .pipelines => s.run is .Some(_), .board => false }
                 bar_button(look, mut v, "side", if s.prefs.listOpen { "sidebar-expand" } else { "sidebar-collapse" }, if s.prefs.listOpen { "Hide list" } else { "Show list" }, .Change { prefs: Prefs { listOpen: !s.prefs.listOpen, ..s.prefs.clone() } }, !has)
                 v.row("repos", ui.Box { w: .Fixed(picker), h: .Fixed(30.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(9.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(if picks { p.bar_hover } else { clear() }), pressed_bg: .Some(if picks { p.bar_hover } else { clear() }), radius: 7.0 }) }) { mut v =>
