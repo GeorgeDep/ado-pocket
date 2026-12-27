@@ -27,6 +27,7 @@ Download it for the Mac, sign in with Microsoft, and scan a code to have it on y
 - Pipelines with their stages, logs and environments, and approve, reject, rerun, cancel or start a run.
 - The tests that failed in a run, with their errors, stack traces and pictures.
 - Your team's board, with its columns side by side, whole or narrowed to one sprint, and tickets with their description, pictures, comments and pull requests.
+  Drag a ticket to another column, lane or place, or press and hold it on a phone.
 - The pull requests that are live in one environment and still wait for the next.
 - Follow a run until it finishes, or a pull request until it is in production, and be told once.
 - Notifications only for what needs you or what you follow, and one switch to turn them off.
@@ -49,6 +50,7 @@ There are two ways to sign in:
   The app keeps its own sign-in, apart from the one you use in the terminal.
 - **With an access token** from Azure DevOps, with full access.
   It is kept in the Keychain.
+  With a token that cannot write work items, the board is only to look at.
 
 It also needs Git, and offers to install Apple's when there is none.
 The app says so when there is a newer version, and installs it when you choose to.

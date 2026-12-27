@@ -9,7 +9,6 @@ import { find, type Place, put } from './places';
 type Move = { team: string; level: string; place: Place; rev: number | null };
 
 let moves: ReadonlyMap<number, Move> = new Map();
-let undo: (() => void) | null = null;
 const sent = new Map<number, Promise<number | null>>();
 const listeners = new Set<() => void>();
 
@@ -90,18 +89,14 @@ export async function moveTicket(board: Board, id: number, place: Place) {
   if (!from) return;
   const made = moves.get(id);
   const known = Math.max(from.card.rev, made?.rev ?? 0);
-  undo = null;
+  toast.dismiss();
   const rev = await send(board, id, place, known);
   if (rev === null) return;
   const back = () => {
-    undo = null;
     toast.dismiss();
     send(put(board, id, place), id, from.place, rev).then((undone) => {
       if (undone !== null) toast.success(`Moved back to ${nameOf(board, from.place)}`);
     });
   };
-  undo = back;
   toast.success(`Moved to ${nameOf(board, place)}`, { label: 'Undo', onSelect: back });
 }
-
-export const undoMove = () => undo?.();

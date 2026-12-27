@@ -1,0 +1,277 @@
+namespace pocket
+
+priv const NO_LANE: str = "00000000-0000-0000-0000-000000000000"
+priv const SLOP: f32 = 5.0
+priv const LAND: i64 = 200
+
+@derive(Eq)
+pub struct Place { pub column: str, pub lane: str, pub done: bool = false, pub after: Option<u64> = .None, pub before: Option<u64> = .None }
+
+@derive(std.Json)
+pub struct MovedTicket { pub rev: u64, pub unordered: Option<str> = .None }
+
+/// A move this app made. It stands until the board that comes from the server has the ticket at `rev` or later.
+pub struct Made {
+    pub n: u64
+    pub id: u64
+    pub team: str
+    pub level: str
+    pub to: Place
+    pub from: Place
+    pub rev: Option<u64> = .None
+    /// The same ticket is still being moved, so this one goes out once that is answered.
+    pub waits: bool = false
+    pub undoes: bool = false
+}
+
+pub struct Undo { pub id: u64, pub team: str, pub level: str, pub to: Place, pub from: Place, pub rev: u64 }
+
+/// A card pressed with the mouse, in the air once it is `lifted`. Everything is measured in the window.
+pub struct Carry {
+    pub card: Card
+    pub lines: Setting
+    pub wide: f32
+    pub tall: f32
+    pub left: f32
+    pub top: f32
+    pub from_x: f32
+    pub from_y: f32
+    pub x: f32
+    pub y: f32
+    pub board_x: f32
+    pub board_y: f32
+    pub lifted: bool = false
+    pub landing: Option<i64> = .None
+    pub back: bool = false
+}
+
+pub fn usual_lane(lanes: [BoardLane]) -> str {
+    for l in lanes { if l.id == NO_LANE { return l.id.clone() } }
+    if lanes.len == 0 { "" } else { lanes[0].id.clone() }
+}
+
+priv fn before_in_rank(a: Card, b: Card) -> bool {
+    match a.order {
+        .Some(x) => match b.order { .Some(y) => if x == y { a.id < b.id } else { x < y }, .None => true }
+        .None => b.order is .None && a.id < b.id
+    }
+}
+
+priv fn halves(split: bool) -> Vec<bool> { if split { [false, true] } else { [false] } }
+
+/// The parts of a column in the order of the board: those with cards, or `every` one.
+pub fn arranged(c: BoardColumn, lanes: [BoardLane], every: bool) -> Vec<CardGroup> {
+    let usual = usual_lane(lanes)
+    let uses = false
+    for g in c.groups { if g.lane != usual && !g.cards.is_empty() { uses = true } }
+    let out: Vec<CardGroup> = []
+    for i in 0..lanes.len {
+        let l = lanes[i]
+        for done in halves(c.split) {
+            let cards: Vec<Card> = []
+            for g in c.groups { if g.lane == l.id && g.done == done { cards = g.cards.clone() } }
+            if cards.is_empty() && !every { continue }
+            let words: Vec<str> = []
+            if uses || l.id != usual || (every && i > 0) { words.push(l.name.clone()) }
+            if c.split { words.push(if done { "Done" } else { "Doing" }) }
+            out.push(CardGroup { name: std.text.join(words, " · "), lane: l.id.clone(), done, cards: move cards })
+        }
+    }
+    out
+}
+
+pub fn find_card(b: Board, id: u64) -> Option<(Card, Place)> {
+    for c in b.columns { for g in c.groups {
+        let .Some(at) = g.cards.find_index({ x => x.id == id }) else { continue }
+        let after: Option<u64> = if at > 0 { .Some(g.cards[at - 1].id) } else { .None }
+        let before: Option<u64> = if at + 1 < g.cards.len() { .Some(g.cards[at + 1].id) } else { .None }
+        return .Some((g.cards[at].clone(), Place { column: c.id.clone(), lane: g.lane.clone(), done: g.done, after, before }))
+    } }
+    .None
+}
+
+priv fn index_in(c: BoardColumn, others: Vec<Card>, card: Card, to: Place) -> u64 {
+    if c.latestFirst { return 0 }
+    if to.after is .Some(id) { if others.find_index({ x => x.id == id }) is .Some(at) { return at + 1 } }
+    if to.before is .Some(id) { if others.find_index({ x => x.id == id }) is .Some(at) { return at } }
+    others.find_index({ x => before_in_rank(card, x) }) ?? others.len()
+}
+
+pub fn put(mut b: Board, id: u64, to: Place) {
+    let .Some(found) = find_card(b, id) else { return }
+    if b.columns.find_index({ c => c.id == to.column }) is .None { return }
+    let lanes = b.lanes.clone()
+    for c in mut b.columns {
+        if c.id != to.column && c.id != found.1.column { continue }
+        c.groups = arranged(c, lanes, true)
+        let kept = c.clone()
+        for g in mut c.groups {
+            g.cards.retain({ x => x.id != id })
+            if kept.id != to.column || g.lane != to.lane || g.done != to.done { continue }
+            let at = index_in(kept, g.cards, found.0, to)
+            let cards = [x.clone() for x in g.cards.view_of()[0..at]]
+            cards.push(found.0.clone())
+            for x in g.cards.view_of()[at..] { cards.push(x.clone()) }
+            g.cards = move cards
+        }
+        c.groups = arranged(c, lanes, false)
+    }
+}
+
+pub fn State.put_moves(mut s: State) {
+    let .Some(b) = s.board.value.clone() else { return }
+    let kept: Vec<Made> = []
+    for m in s.moves {
+        if m.team != b.team || m.level != b.level { kept.push(m.clone()); continue }
+        let known: u64 = match find_card(b, m.id) { .Some(x) => x.0.rev, .None => std.u64.MAX }
+        if m.rev is .Some(rev) { if known >= rev { continue } }
+        put(mut b, m.id, m.to)
+        kept.push(m.clone())
+    }
+    s.moves = move kept
+    s.board.value = .Some(move b)
+    s.board.rev += 1
+}
+
+priv fn near(id: Option<u64>) -> str { match id { .Some(x) => "$x", .None => "null" } }
+
+priv fn State.send_move(mut s: State, m: Made, rev: u64) {
+    let body = object([("team", quoted(m.team)), ("level", quoted(m.level)), ("column", quoted(m.to.column)), ("lane", quoted(m.to.lane)), ("done", "${m.to.done}"), ("after", near(m.to.after)), ("before", near(m.to.before)), ("rev", "$rev")])
+    s.net.ask(.Moved { n: m.n }, "POST", "/api/tickets/${m.id}/move", .Json { text: body })
+}
+
+priv fn State.make(mut s: State, move m: Made, rev: u64) {
+    s.made += 1
+    m.n = s.made
+    let under_way = s.moves.find_index({ x => x.id == m.id && x.rev is .None }) is .Some(_)
+    s.moves.retain({ x => x.id != m.id || (x.rev is .None && !x.waits) })
+    m.waits = under_way
+    if !under_way { s.send_move(m, rev) }
+    s.moves.push(move m)
+    s.put_moves()
+}
+
+pub fn State.move_ticket(mut s: State, id: u64, to: Place) {
+    let .Some(b) = s.board.value.clone() else { return }
+    let .Some((card, from)) = find_card(b, id) else { return }
+    if from == to || !b.canMove { return }
+    let rev = card.rev
+    for m in s.moves { if m.id == id { rev = std.num.max(rev, m.rev ?? 0) } }
+    s.forget_undo()
+    s.make(Made { n: 0, id, team: b.team.clone(), level: b.level.clone(), to: to.clone(), from }, rev)
+}
+
+pub fn State.forget_undo(mut s: State) { s.undo = .None; s.toasts.retain({ t => !t.undo }) }
+
+pub fn State.undo_move(mut s: State) {
+    let .Some(u) = s.undo.clone() else { return }
+    s.forget_undo()
+    s.make(Made { n: 0, id: u.id, team: u.team.clone(), level: u.level.clone(), to: u.to.clone(), from: u.from.clone(), undoes: true }, u.rev)
+}
+
+pub fn State.place_name(s: State, to: Place) -> str {
+    let .Some(b) = s.board.value else { return "" }
+    for c in b.columns { if c.id == to.column { return if c.split { "${c.name} · ${if to.done { "Done" } else { "Doing" }}" } else { c.name.clone() } } }
+    ""
+}
+
+pub fn move_came(mut s: State, n: u64, status: i32, body: [u8]) {
+    let .Some(at) = s.moves.find_index({ m => m.n == n }) else { return }
+    let m = s.moves[at].clone()
+    let next = s.moves.find_index({ x => x.id == m.id && x.waits })
+    match read<MovedTicket>(status, body) {
+        .Some(x) => {
+            if next is .Some(i) {
+                s.moves[i].waits = false
+                let waiting = s.moves[i].clone()
+                s.moves.retain({ y => y.n != n })
+                s.send_move(waiting, x.rev)
+                return
+            }
+            s.moves[at].rev = .Some(x.rev)
+            if x.unordered is .Some(why) {
+                s.moves[at].to = Place { after: .None, before: .None, ..m.to.clone() }
+                s.say(why, true)
+            } else {
+                let name = s.place_name(m.to)
+                if m.undoes { s.say("Moved back to $name") } else {
+                    s.undo = .Some(Undo { id: m.id, team: m.team.clone(), level: m.level.clone(), to: m.from.clone(), from: m.to.clone(), rev: x.rev })
+                    s.toasts.push(Toast { text: "Moved to $name", at: s.clock.now, undo: true })
+                }
+            }
+        }
+        .None => {
+            s.moves.retain({ y => y.id != m.id })
+            if s.board.value.clone() is .Some(b) { if b.team == m.team && b.level == m.level { put(mut b, m.id, m.from); s.board.value = .Some(move b); s.board.rev += 1 } }
+            s.say(problem(status, body), true)
+        }
+    }
+    s.load_board()
+    s.load_ticket()
+}
+
+pub fn State.carries(s: State) -> bool { match s.carry { .Some(c) => c.lifted, .None => false } }
+
+pub fn State.carry_to(mut s: State, x: f32, y: f32) {
+    edit(mut s.carry, { mut c =>
+        if c.landing is .Some(_) { return }
+        c.x = x
+        c.y = y
+        if std.f32.abs(x - c.from_x) + std.f32.abs(y - c.from_y) > SLOP { c.lifted = true }
+    })
+}
+
+pub fn State.let_go(mut s: State, to: Option<Place>) {
+    let .Some(c) = s.carry.clone() else { return }
+    if c.landing is .Some(_) { return }
+    if !c.lifted { s.carry = .None; return }
+    let now = s.clock.now
+    edit(mut s.carry, { mut c => c.landing = .Some(now); c.back = to is .None })
+    if to is .Some(place) { s.move_ticket(c.card.id, place) }
+}
+
+pub fn State.haul(mut s: State) {
+    let .Some(c) = s.carry else { return }
+    if c.landing is .Some(at) { if s.still || s.clock.now - at >= LAND { s.carry = .None } }
+}
+
+/// Where the card in the air is, given where it lands.
+pub fn State.air(s: State, c: Carry, lands_x: f32, lands_y: f32) -> (f32, f32) {
+    let (x, y) = (c.left + c.x - c.from_x, c.top + c.y - c.from_y)
+    let .Some(at) = c.landing else { return (x, y) }
+    let left = 1.0 - std.num.clamp((s.clock.now - at).to_f32() / LAND.to_f32(), 0.0, 1.0)
+    let rest = left * left * left
+    (lands_x + (x - lands_x) * rest, lands_y + (y - lands_y) * rest)
+}
+
+priv fn entry(id: u64, label: str, checked: bool, off: bool, to: Place) -> Item { .Do { label: label.clone(), msg: .MoveTicket { id, to: to.clone() }, checked: .Some(checked), off } }
+
+pub fn move_items(s: State, id: u64) -> Vec<Item> {
+    let .Some(b) = s.board.value else { return [] }
+    let .Some((card, at)) = find_card(b, id) else { return [] }
+    let items: Vec<Item> = []
+    for c in b.columns {
+        if !c.types.contains(card.r#type.name) { continue }
+        for done in halves(c.split) {
+            let to = Place { column: c.id.clone(), lane: at.lane.clone(), done }
+            let here = c.id == at.column && done == at.done
+            items.push(entry(id, s.place_name(to), here, false, if here { at.clone() } else { to.clone() }))
+        }
+    }
+    if b.lanes.len() > 1 {
+        items.push(.Line)
+        for l in b.lanes { let here = l.id == at.lane; items.push(entry(id, l.name, here, false, if here { at.clone() } else { Place { lane: l.id.clone(), after: .None, before: .None, ..at.clone() } })) }
+    }
+    for c in b.columns { for g in c.groups {
+        if c.id != at.column || g.lane != at.lane || g.done != at.done || c.latestFirst || g.cards.len() < 2 { continue }
+        let others = [x.id for x in g.cards if x.id != id]
+        let (now, last) = (g.cards.find_index({ x => x.id == id }) ?? 0, others.len())
+        items.push(.Line)
+        for (label, to, off) in [("To the top", 0u64, now == 0), ("Up", if now > 0 { now - 1 } else { 0 }, now == 0), ("Down", std.num.min(now + 1, last), now == last), ("To the bottom", last, now == last)] {
+            items.push(entry(id, label, false, off, Place { after: if to > 0 { .Some(others[to - 1]) } else { .None }, before: if to < last { .Some(others[to]) } else { .None }, ..at.clone() }))
+        }
+    } }
+    items
+}
+
+pub fn State.can_move(s: State, id: u64) -> bool { match s.board.value { .Some(b) => b.canMove && find_card(b, id) is .Some(_), .None => false } }

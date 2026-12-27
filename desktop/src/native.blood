@@ -11,6 +11,7 @@ pub extern service Mac {
     fn listen_stop() = "pocket_listen_stop"
     fn random(mut out: [u8]) -> i32 = "pocket_random"
     fn dark() -> i32 = "pocket_dark"
+    fn still() -> i32 = "pocket_still"
     fn image(bytes: [u8], most: u32, mut w: u32, mut h: u32) -> i32 = "pocket_image"
     fn pixels(mut out: [u8]) = "pocket_pixels"
     fn drag_areas(left: f32, left_width: f32, right: f32, right_width: f32, height: f32) = "pocket_drag_areas"

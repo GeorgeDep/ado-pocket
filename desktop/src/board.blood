@@ -13,6 +13,8 @@ priv const REST: i64 = 55_000
 priv const LEAST_FIND: f32 = 92.0
 /// The icon, the arrow and the space around them.
 priv const SPRINT_SIDES: f32 = 55.0
+priv const HAUL_ZONE: f32 = 56.0
+priv const HAUL_SPEED: f32 = 0.9
 
 pub fn State.has_board(s: State) -> bool { !s.teams.is_empty() }
 
@@ -94,6 +96,7 @@ pub fn teams_came(mut s: State, teams: Vec<Team>) {
 pub fn board_came(mut s: State, path: str, status: i32, body: [u8]) {
     if path != s.board_path() || !settle(mut s.board, status, body) { return }
     if s.board.value is .Some(b) { s.sprints = b.sprints.clone() }
+    s.put_moves()
 }
 
 pub fn ticket_came(mut s: State, path: str, status: i32, body: [u8]) {
@@ -123,8 +126,12 @@ pub fn State.board_name(s: State) -> str {
 
 pub fn State.has_boards(s: State) -> bool { s.teams.len() > 1 || (match s.board.value { .Some(b) => b.levels.len() > 1, .None => false }) }
 
-enum Slot { Name { text: str }, Ticket { card: Card, lines: Setting } }
-struct Lane { id: str, name: str, count: str, slots: Vec<Slot> = [], reel: Reel }
+enum Slot { Name { text: str }, Ticket { card: Card, lines: Setting }, Room { tall: f32 } }
+/// One lane and half of a column: its tickets are the slots `from` until `to`, under a heading at `head` if it has one.
+struct LanePart { lane: str, done: bool, head: u64, from: u64, to: u64 }
+struct Lane { id: str, name: str, count: str, slots: Vec<Slot> = [], reel: Reel, parts: Vec<LanePart> = [], takes: bool = true, latest_first: bool = false }
+/// Where the card in the air would land: before the slot `slot` of the column `lane`.
+struct Aim { lane: u64, slot: u64, to: Place }
 
 pub struct BoardLook {
     priv key: str = ""
@@ -132,6 +139,10 @@ pub struct BoardLook {
     priv shown: u64 = 0
     priv across: Reel = Reel.new()
     priv lanes: Vec<Lane> = []
+    priv lifted: u64 = 0
+    priv home: Option<Aim> = .None
+    priv aim: Option<Aim> = .None
+    priv hauled: i64 = 0
 }
 
 fn card_fits(c: Card, words: [str]) -> bool {
@@ -146,12 +157,13 @@ pub fn State.board_cards(s: State, g: CardGroup) -> Vec<Card> {
     [c.clone() for c in g.cards if (!s.prefs.boardMine || (match c.assignee { .Some(p) => p.id == me, .None => false })) && card_fits(c, words)]
 }
 
-priv fn slot_id(x: Slot) -> u64 { match x { .Ticket { card, .. } => card.id, .Name { .. } => 0 } }
+priv fn slot_id(x: Slot) -> u64 { match x { .Ticket { card, .. } => card.id, .Name { .. } | .Room { .. } => 0 } }
 
 priv fn slot_tall(slots: [Slot], i: u64) -> f32 {
     let last = i + 1 == slots.len
     match slots[i] {
         .Name { .. } => GROUP_HEAD
+        .Room { tall } => tall
         .Ticket { lines, .. } => 2.0 + 8.0 + 20.0 + 5.0 + lines.lines.to_f32() * TITLE_LINE + 9.0 + (if last { 2.0 * CARD_GAP } else { CARD_GAP })
     }
 }
@@ -167,20 +179,27 @@ fn held(before: Lane, after: [Slot], tops: Reel) -> f32 {
     before.reel.y
 }
 
-priv fn lay_lanes(mut look: Look, s: State, b: Board, filtered: bool, wide: f32) -> Vec<Lane> needs { Mac } {
+priv fn lay_lanes(mut look: Look, s: State, b: Board, filtered: bool, wide: f32, lifted: Option<Carry>) -> Vec<Lane> needs { Mac } {
     let out: Vec<Lane> = []
     let room = wide - 2.0 * CARD_SIDE - 2.0 * INSIDE - 2.0
     for c in b.columns {
         let slots: Vec<Slot> = []
         let n: u64 = 0
-        for g in c.groups {
+        let parts: Vec<LanePart> = []
+        let up: u64 = match lifted { .Some(x) => x.card.id, .None => 0 }
+        for g in if up == 0 { c.groups.clone() } else { arranged(c, b.lanes, true) } {
             let cards = s.board_cards(g)
-            if cards.is_empty() { continue }
+            if cards.is_empty() && up == 0 { continue }
             n += cards.len()
+            let head = slots.len()
             if !g.name.is_empty() { slots.push(.Name { text: g.name.clone() }) }
-            for x in cards { slots.push(.Ticket { card: x.clone(), lines: title_lines(mut look, x.title, room) }) }
+            let from = slots.len()
+            for x in cards { if x.id != up { slots.push(.Ticket { card: x.clone(), lines: title_lines(mut look, x.title, room) }) } }
+            parts.push(LanePart { lane: g.lane.clone(), done: g.done, head, from, to: slots.len() })
         }
-        out.push(Lane { id: c.id.clone(), name: c.name.clone(), count: "$n${if c.more && !filtered { "+" } else { "" }}", slots: move slots, reel: Reel.new() })
+        if lifted is .Some(x) { slots.push(.Room { tall: x.tall + 2.0 * CARD_GAP }) }
+        let takes = match lifted { .Some(x) => c.types.contains(x.card.r#type.name), .None => true }
+        out.push(Lane { id: c.id.clone(), name: c.name.clone(), count: "$n${if c.more && !filtered { "+" } else { "" }}", slots: move slots, reel: Reel.new(), parts: move parts, takes, latest_first: c.latestFirst })
     }
     out
 }
@@ -193,16 +212,20 @@ priv fn title_lines(mut look: Look, title: str, room: f32) -> Setting needs { Ma
 priv fn relay_board(mut look: Look, s: State, b: Board, wide: f32, tall: f32) needs { Mac } {
     let typed = s.text("board").trim()
     let of = "${b.team} ${b.level} ${s.sprint_choice()} ${s.prefs.boardMine} $typed"
-    let key = "${s.board.rev} ${look.worn} $wide $of"
+    let lifted: Option<Carry> = match s.carry { .Some(c) => if c.lifted { .Some(c.clone()) } else { .None }, .None => .None }
+    let up: u64 = match lifted { .Some(c) => c.card.id, .None => 0 }
+    let key = if up != 0 { "$up ${look.worn} $wide" } else { "${s.board.rev} ${look.worn} $wide $of" }
     if look.board.key == key { return }
     let same = look.board.of == of
-    let lanes = lay_lanes(mut look, s, b, s.prefs.boardMine || !typed.is_empty(), wide)
+    let lanes = lay_lanes(mut look, s, b, s.prefs.boardMine || !typed.is_empty(), wide, lifted)
+    let carried = up != 0 || look.board.lifted != 0
+    if up != look.board.lifted { look.board.home = home_of(lanes, b, up); look.board.aim = look.board.home.clone(); look.board.lifted = up; look.board.hauled = s.clock.now }
     let old = std.mem.replace(mut look.board.lanes, [])
     for lane in mut lanes {
         lane.reel.fill([slot_tall(lane.slots, i) for i in 0..lane.slots.len()])
         lane.reel.follow(s.slide(lane.id), tall)
         let at: f32 = 0.0
-        if same { for was in old { if was.id == lane.id { at = held(was, lane.slots, lane.reel) } } }
+        if same { for was in old { if was.id == lane.id { at = if carried { was.reel.y } else { held(was, lane.slots, lane.reel) } } } }
         lane.reel.go(at)
     }
     look.board.lanes = move lanes
@@ -225,6 +248,102 @@ priv fn reveal_ticket(mut look: Look, s: State, room: f32, tall: f32) {
         let .Some(at) = look.board.lanes[i].slots.find_index({ x => slot_id(x) == id }) else { continue }
         reveal(mut look.board.lanes[i].reel, at, tall)
         reveal(mut look.board.across, i, room)
+    }
+}
+
+fn home_of(lanes: [Lane], b: Board, id: u64) -> Option<Aim> {
+    let .Some((_, at)) = find_card(b, id) else { return .None }
+    for i in 0..lanes.len { if lanes[i].id == at.column { for part in lanes[i].parts { if part.lane == at.lane && part.done == at.done {
+        let slot = part.from
+        for g in b.columns[i].groups { if g.lane == at.lane && g.done == at.done { for x in g.cards {
+            if x.id == id { return .Some(aim_for(lanes[i], i, part, slot)) }
+            if slot < part.to && slot_id(lanes[i].slots[slot]) == x.id { slot += 1 }
+        } } }
+    } } } }
+    .None
+}
+
+fn aim_for(lane: Lane, i: u64, part: LanePart, slot: u64) -> Aim {
+    let after: Option<u64> = if slot > part.from { .Some(slot_id(lane.slots[slot - 1])) } else { .None }
+    let before: Option<u64> = if slot < part.to { .Some(slot_id(lane.slots[slot])) } else { .None }
+    Aim { lane: i, slot, to: Place { column: lane.id.clone(), lane: part.lane.clone(), done: part.done, after, before } }
+}
+
+/// `y` is the middle of the card, from the top of the column. Slots past the gap are where the gap has pushed them.
+fn aim_at(lane: Lane, i: u64, y: f32, room: f32, now: Option<Aim>, home: Option<Aim>) -> Option<Aim> {
+    if !lane.takes || lane.parts.is_empty() { return .None }
+    let gap: u64 = match now { .Some(a) => if a.lane == i { a.slot } else { std.u64.MAX }, .None => std.u64.MAX }
+    let middle = y + lane.reel.y
+    let chosen: u64 = 0
+    for k in 0..lane.parts.len() {
+        let part = lane.parts[k]
+        let top = lane.reel.top(part.head) + (if part.head >= gap && part.head != part.from { room } else { 0.0 }) + (if part.head != part.from { GROUP_HEAD / 2.0 } else { 0.0 })
+        if top <= middle { chosen = k }
+    }
+    let part = lane.parts[chosen]
+    if lane.latest_first {
+        if home is .Some(h) { if h.lane == i && h.to.lane == part.lane && h.to.done == part.done { return .Some(h.clone()) } }
+        return .Some(Aim { lane: i, slot: part.from, to: Place { column: lane.id.clone(), lane: part.lane.clone(), done: part.done } })
+    }
+    let slot = part.to
+    for k in part.from..part.to {
+        let top = lane.reel.top(k) + (if k >= gap { room } else { 0.0 })
+        if top + (lane.reel.top(k + 1) - lane.reel.top(k) - CARD_GAP) / 2.0 > middle { slot = k; break }
+    }
+    .Some(aim_for(lane, i, part, slot))
+}
+
+/// How fast to scroll for a card this near to one of two edges, in points a millisecond: below zero towards the first.
+fn pull(at: f32, first: f32, last: f32) -> f32 {
+    let near = std.num.max(at - (last - HAUL_ZONE), 0.0) - std.num.max(first + HAUL_ZONE - at, 0.0)
+    std.num.clamp(near / HAUL_ZONE, -1.0, 1.0) * HAUL_SPEED
+}
+
+/// Scrolls the board along with a card near its edges, and finds where the card would land.
+priv fn carry_over(mut look: Look, s: State, c: Carry, wide: f32, tall: f32) {
+    let passed = std.num.clamp(s.clock.now - look.board.hauled, 0, 40).to_f32()
+    look.board.hauled = s.clock.now
+    if c.landing is .Some(_) { if c.back || look.board.aim is .None { look.board.aim = look.board.home.clone() }; return }
+    let (x, y) = (c.x - c.board_x, c.y - c.board_y - COLUMN_HEAD)
+    let across = look.board.across.y
+    look.board.across.go(across + pull(x, 0.0, wide) * passed)
+    let i = std.num.min(look.board.across.at(std.num.clamp(x, 0.0, wide - 1.0)), look.board.lanes.len() - 1)
+    let up = look.board.lanes[i].reel.y
+    look.board.lanes[i].reel.go(up + pull(y, 0.0, tall) * passed)
+    let middle = c.top + c.y - c.from_y + c.tall / 2.0 - c.board_y - COLUMN_HEAD
+    look.board.aim = aim_at(look.board.lanes[i], i, middle, c.tall + CARD_GAP, look.board.aim, look.board.home)
+}
+
+/// The card at a point of the board, ready to be carried from there.
+priv fn BoardLook.card_at(b: BoardLook, e: ui.InputEvent, wide: f32) -> Option<Carry> {
+    let y = e.y - COLUMN_HEAD
+    if y < 0.0 || b.lanes.is_empty() || e.x + b.across.y >= b.across.tall() { return .None }
+    let i = b.across.at(e.x)
+    let lane = b.lanes[i]
+    if lane.slots.is_empty() || y + lane.reel.y >= lane.reel.tall() { return .None }
+    let k = lane.reel.at(y)
+    let .Ticket { card, lines } = lane.slots[k] else { return .None }
+    let left = b.card_left(i)
+    let room = wide - 2.0 * CARD_SIDE - (if i > 0 { 1.0 } else { 0.0 })
+    let (top, tall) = (COLUMN_HEAD + lane.reel.top(k) - lane.reel.y, slot_tall(lane.slots, k) - (if k + 1 == lane.slots.len() { 2.0 } else { 1.0 }) * CARD_GAP)
+    if e.x < left || e.x > left + room - 3.0 || e.y > top + tall { return .None }
+    let (x, y) = (e.rect.x + e.x, e.rect.y + e.y)
+    .Some(Carry { card: card.clone(), lines: lines.clone(), wide: room, tall, left: e.rect.x + left, top: e.rect.y + top, from_x: x, from_y: y, x, y, board_x: e.rect.x, board_y: e.rect.y })
+}
+
+priv fn BoardLook.card_left(b: BoardLook, i: u64) -> f32 { b.across.top(i) - b.across.y + CARD_SIDE + (if i > 0 { 1.0 } else { 0.0 }) }
+
+pub fn draw_air(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
+    let .Some(c) = s.carry else { return }
+    if !c.lifted { return }
+    let (to_x, to_y) = match look.board.aim { .Some(a) => (c.board_x + look.board.card_left(a.lane), c.board_y + COLUMN_HEAD + look.board.lanes[a.lane].reel.top(a.slot) - look.board.lanes[a.lane].reel.y), .None => (c.left, c.top) }
+    let (x, y) = s.air(c, to_x, to_y)
+    let (w, h) = (v.width(), v.height())
+    let high: f32 = if c.landing is .Some(_) { 0.0 } else { 1.0 }
+    v.col("air", ui.Box { w: .Fixed(w), h: .Fixed(h), align: .End, justify: .End, style: v.style(ui.Style { blocks_input: false, clip_children: true }) }) { mut v =>
+        v.col("shift", ui.Box { w: .Fixed(w - x), h: .Fixed(h - y), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+            v.col("card", ui.Box { w: .Fixed(c.wide), h: .Fixed(c.tall), style: v.style(ui.Style { bg: .Some(look.p.bg), radius: 6.0, shadow_blur: 24.0, shadow_dy: 9.0, shadow_alpha: 0.32 * high, blocks_input: false }) }) { mut v => draw_card(mut look, mut v, c.card, c.lines, false, c.wide, false) }
+        }
     }
 }
 
@@ -268,6 +387,7 @@ priv fn lanes(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { 
     look.board.across.fill([each for _ in 0..b.columns.len()])
     look.board.across.follow(s.slide(""), wide)
     for lane in mut look.board.lanes { lane.reel.follow(s.slide(lane.id), tall) }
+    if s.carry is .Some(c) { if c.lifted { carry_over(mut look, s, c, wide, tall) } }
     reveal_ticket(mut look, s, wide, tall)
     let mine = std.mem.replace(mut look.board, BoardLook {})
     let x = mine.across.y
@@ -276,14 +396,21 @@ priv fn lanes(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { 
             v.row("track", ui.Box { w: .Fixed(wide + x), h: .Fill }) { mut v =>
                 for i in 0..mine.lanes.len() {
                     let left = mine.across.top(i) - x
-                    v.col_ix(i, ui.Box { w: .Fixed(each), h: .Fill }) { mut v => if left < wide && left + each > 0.0 { draw_lane(mut look, mut v, s, mine.lanes[i], each, i > 0) } }
+                    v.col_ix(i, ui.Box { w: .Fixed(each), h: .Fill }) { mut v => if left < wide && left + each > 0.0 { draw_lane(mut look, mut v, s, mine.lanes[i], each, i > 0, match mine.aim { .Some(a) => if a.lane == i { .Some(a.slot) } else { .None }, .None => .None }) } }
                 }
             }
         }
         mine.across.draw_across(p.faint, mut v, "across", { by => .Drag { column: "", by } })
     }
+    v.on_input { move e => match e.kind {
+        .Wheel { dx, .. } => .Send(.Slide { column: "", by: dx })
+        .Down { button: .Left, .. } => if !b.canMove || s.carry is .Some(_) { .Pass } else { match mine.card_at(e, each) { .Some(c) => .Send(.Grab { carry: move c }), .None => .Pass } }
+        .Move => if s.carry is .Some(_) { .Send(.Carry { x: e.rect.x + e.x, y: e.rect.y + e.y }) } else { .Pass }
+        .Up { .. } => if s.carry is .Some(_) { .Send(.LetGo { to: mine.landing() }) } else { .Pass }
+        .Cancel => if s.carry is .Some(_) { .Send(.LetGo { to: .None }) } else { .Pass }
+        _ => .Pass
+    } }
     look.board = move mine
-    v.on_input { move e => match e.kind { .Wheel { dx, .. } => .Send(.Slide { column: "", by: dx }), _ => .Pass } }
 }
 
 priv fn sprint_button(mut look: Look, mut v: ui.View<Msg>, s: State, room: f32) -> f32 needs { Mac } {
@@ -301,12 +428,18 @@ priv fn sprint_button(mut look: Look, mut v: ui.View<Msg>, s: State, room: f32) 
     wide
 }
 
-priv fn draw_lane(mut look: Look, mut v: ui.View<Msg>, s: State, lane: Lane, wide: f32, edge: bool) needs { Mac } {
+priv fn BoardLook.landing(b: BoardLook) -> Option<Place> {
+    let .Some(a) = b.aim else { return .None }
+    if b.home is .Some(h) { if h.to == a.to { return .None } }
+    .Some(a.to.clone())
+}
+
+priv fn draw_lane(mut look: Look, mut v: ui.View<Msg>, s: State, lane: Lane, wide: f32, edge: bool, gap: Option<u64>) needs { Mac } {
     let p = look.p
     let shown = match s.ticket { .Some(t) => t.id, .None => 0 }
     v.row("lane", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         if edge { v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(p.line) }) }) }
-        v.col("in", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("in", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { opacity: if lane.takes { 1.0 } else { 0.35 } }) }) { mut v =>
             v.row("name", ui.Box { w: .Fill, h: .Fixed(COLUMN_HEAD), gap: 6.0, align: .Center, pad: ui.Insets.xy(EDGE, 0.0) }) { mut v =>
                 let count = std.num.max(look.widths.of(lane.count, semibold(SMALL)) + 11.0, 18.0)
                 say(mut v, "text", look.widths.cut(lane.name, semibold(SMALL), wide - 2.0 * EDGE - 8.0 - count), semibold(SMALL), p.text)
@@ -314,26 +447,44 @@ priv fn draw_lane(mut look: Look, mut v: ui.View<Msg>, s: State, lane: Lane, wid
             }
             v.stack("cards", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
                 let room = wide - 2.0 * CARD_SIDE - (if edge { 1.0 } else { 0.0 })
-                lane.reel.draw(p.faint, mut v, "rows", { by => .Drag { column: lane.id.clone(), by } }, { mut v, i => draw_slot(mut look, mut v, lane.slots[i], shown, room) })
+                let carries = s.carries()
+                let push = match s.carry { .Some(c) => c.tall + CARD_GAP, .None => 0.0 }
+                if carries { if gap is .Some(at) { draw_gap(look, mut v, lane.reel.top(at) - lane.reel.y, push - CARD_GAP, room) } }
+                lane.reel.draw(p.faint, mut v, "rows", { by => .Drag { column: lane.id.clone(), by } }, { mut v, i =>
+                    let by = match gap { .Some(at) => if i >= at { push } else { 0.0 }, .None => 0.0 }
+                    let down = if carries { pushed(mut v, s.still, by) } else { 0.0 }
+                    draw_slot(mut look, mut v, lane.slots[i], shown, room, down)
+                })
             }
             v.on_input { move e => match e.kind { .Wheel { dx, dy, .. } => .Send(if std.f32.abs(dx) > std.f32.abs(dy) { .Slide { column: "", by: dx } } else { .Slide { column: lane.id.clone(), by: dy } }), _ => .Pass } }
         }
     }
 }
 
-priv fn draw_slot(mut look: Look, mut v: ui.View<Msg>, slot: Slot, shown: u64, wide: f32) needs { Mac } {
-    match slot {
-        .Name { text } => v.row("group", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(EDGE, 0.0) }) { mut v => fit(mut v, "text", text, semibold(SMALL), look.p.muted) }
-        .Ticket { card, lines } => v.col("at", ui.Box { w: .Fill, h: .Fill, pad: inset(CARD_SIDE, 0.0, CARD_SIDE, 0.0) }) { mut v => draw_card(mut look, mut v, card, lines, card.id == shown, wide) }
+priv fn pushed(mut v: ui.View<Msg>, still: bool, by: f32) -> f32 { if still { by } else { v.spring("push", by, ui.motion.SNAP) } }
+
+priv fn draw_gap(look: Look, mut v: ui.View<Msg>, top: f32, tall: f32, wide: f32) {
+    let above = std.num.max(0.0 - top, 0.0)
+    if above >= tall { return }
+    v.col("gap", ui.Box { w: .Fill, h: .Fill, pad: inset(CARD_SIDE, std.num.max(top, 0.0), 0.0, 0.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        v.rect("space", ui.Box { w: .Fixed(wide), h: .Fixed(tall - above), style: v.style(ui.Style { bg: .Some(look.p.hover), radius: 6.0, blocks_input: false }) })
     }
 }
 
-priv fn draw_card(mut look: Look, mut v: ui.View<Msg>, c: Card, lines: Setting, on: bool, wide: f32) needs { Mac } {
+priv fn draw_slot(mut look: Look, mut v: ui.View<Msg>, slot: Slot, shown: u64, wide: f32, down: f32) needs { Mac } {
+    match slot {
+        .Room { .. } => {}
+        .Name { text } => v.row("group", ui.Box { w: .Fill, h: .Fixed(GROUP_HEAD + down), align: .Center, pad: inset(EDGE, down, EDGE, 0.0) }) { mut v => fit(mut v, "text", text, semibold(SMALL), look.p.muted) }
+        .Ticket { card, lines } => v.col("at", ui.Box { w: .Fill, h: .Fill, pad: inset(CARD_SIDE, down, CARD_SIDE, 0.0) }) { mut v => draw_card(mut look, mut v, card, lines, card.id == shown, wide, true) }
+    }
+}
+
+priv fn draw_card(mut look: Look, mut v: ui.View<Msg>, c: Card, lines: Setting, on: bool, wide: f32, opens: bool) needs { Mac } {
     let p = look.p
     let edge = if on { p.accent } else { p.line }
     let style = ui.Style { bg: .Some(p.bg), hover_bg: .Some(p.bg), pressed_bg: .Some(p.bg), border: .Some(edge), hover_border: .Some(if on { p.accent } else { p.field_line }), pressed_border: .Some(p.accent), border_w: if on { 2.0 } else { 1.0 }, radius: 6.0 }
     v.col("card", ui.Box { w: .Fill, h: .Hug, gap: 5.0, pad: inset(INSIDE + 1.0, 9.0, INSIDE + 1.0, 10.0), style: v.style(style) }) { mut v =>
-        v.on_click(.OpenTicket { id: c.id })
+        if opens { v.on_click(.OpenTicket { id: c.id }) }
         v.row("head", ui.Box { w: .Fill, h: .Fixed(20.0), gap: 6.0, align: .Center }) { mut v =>
             type_icon(look, mut v, "type", c.r#type, 14.0)
             say(mut v, "id", "${c.id}", regular(SMALL), p.muted)

@@ -21,10 +21,11 @@ priv const IMAGES: Vec<str> = ["png", "jpg", "jpeg", "gif", "webp", "heic"]
 
 pub fn declare(s: State, g: Rig, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     let kind = ui.app.WindowKind.Standard { initial_size: ui.app.Size.new(1320.0, 860.0), min: .Some(ui.app.Size.new(900.0, 540.0)), toolbar: .Unified }
-    sh.window_with(ui.app.MAIN, SERVICE, ui.app.WindowSpec { kind, theme: if s.dark() { .Dark } else { .Light } })
+    sh.window_with(ui.app.MAIN, SERVICE, ui.app.WindowSpec { kind, theme: if s.dark() { .Dark } else { .Light }, motion: if s.still { .Reduced } else { .Full } })
     sh.on_change { info => .Window { focused: info.focused } }
     if g.fd >= 0 { sh.fd(g.fd, .Nothing) }
     sh.every("tick", std.time.seconds(if s.watches_run() { 4 } else { 30 }), .Tick)
+    if s.carries() { sh.every("carry", std.time.millis(16), .Haul) }
     if s.is_collecting() { sh.every("search", std.time.seconds(3), .Search) }
     if s.shows_phone() { sh.every("phone", std.time.seconds(2), .PhoneLook) }
     sh.every("feed", std.time.seconds(6 * 3600), .Do { order: .Look })
@@ -39,6 +40,7 @@ pub fn read_clock(mut s: State) needs { std.sys.Clock } {
 
 pub fn run_turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look: Look, mut g: Rig) -> bool needs { ui.WindowHost, Mac, std.sys.Clock, std.sys.Fs, ui.desktop.Host, ui.desktop.CredentialHost } {
     read_clock(mut s)
+    s.still = Mac.still() == 1
     if !r.next(mut s, { s, mut sh => declare(s, g, mut sh) }, { _, s, mut v => draw(mut look, mut v, s) }, { mut s, move m, mut c => update(mut s, move m, mut c) }) { return false }
     while next_arrival() is .Some(a) { arrived(mut r, mut s, mut look, mut g, a) }
     carry_out(mut r, mut s, mut look, mut g)

@@ -2,6 +2,7 @@ namespace pocket
 
 pub const FEED: str = "https://api.github.com/repos/suppa-duppa-labs/ado-pocket/releases/latest"
 const TOAST: i64 = 4_000
+const UNDO: i64 = 8_000
 
 pub fn State.say(mut s: State, text: str, bad: bool = false) {
     s.toasts.push(Toast { text: text.clone(), bad, at: s.clock.now })
@@ -34,7 +35,7 @@ pub fn update(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) {
         c.after(std.time.millis(400), .Overdue { search: s.searches })
     }
     if wanted is .Some(text) { c.after(std.time.millis(200), .FindNow { text: text.clone() }) }
-    if s.toasts.len() > toasts { c.after(std.time.seconds(5), .Later) }
+    if s.toasts.len() > toasts { c.after(std.time.seconds(if s.toasts[s.toasts.len() - 1].undo { 9 } else { 5 }), .Later) }
 }
 
 pub fn handle(mut s: State, move m: Msg) {
@@ -45,7 +46,7 @@ pub fn handle(mut s: State, move m: Msg) {
             s.start()
         }
         .Tick => s.tick()
-        .Later => { let now = s.clock.now; s.toasts.retain({ t => now - t.at < TOAST }) }
+        .Later => { let now = s.clock.now; s.toasts.retain({ t => now - t.at < (if t.undo { UNDO } else { TOAST }) }); if s.toasts.find_index({ t => t.undo }) is .None { s.undo = .None } }
         .Answer { ask, status, body } => answer(mut s, ask, status, body)
         .Push { body } => push(mut s, body)
         .Live { on } => { if on && !s.live && s.phase is .In { s.load_everything() }; s.live = on }
@@ -59,7 +60,7 @@ pub fn handle(mut s: State, move m: Msg) {
         .SystemLook { dark } => s.system_dark = dark
         .Updated { ok, why } => updated(mut s, ok, why)
         .Clicked { path } => { s.orders.push(.Show); handle(mut s, .OpenPath { path: path.clone() }) }
-        .Window { focused } => s.focused = focused
+        .Window { focused } => { s.focused = focused; if !focused { s.let_go(.None) } }
         .FocusAt { .. } => {}
         .Say { text, bad } => s.say(text, bad)
 
@@ -81,11 +82,21 @@ pub fn handle(mut s: State, move m: Msg) {
         .Disconnect { id } => s.net.ask(.Phone, "DELETE", "/api/desktop/phone/devices/${encode(id)}")
         .Refresh => if s.phase is .In { s.net.ask(.Silent, "POST", "/api/refresh", .Json { text: "{}" }); s.load_everything(); retry_code(mut s) }
 
-        .Section { to } => { if to is .board { show_board(mut s) } else { s.section = to }; s.filtering = false; s.finding = false; s.swipe = .None }
+        .Section { to } => { s.carry = .None; if to is .board { show_board(mut s) } else { s.section = to }; s.filtering = false; s.finding = false; s.swipe = .None }
         .OpenTicket { id } => open_ticket(mut s, id)
         .CloseTicket => s.ticket = .None
         .Slide { column, by } => { let at = s.slide(column); s.slides.insert(column.clone(), Wheel { y: at.y + by }) }
         .Drag { column, by } => { let at = s.slide(column); s.slides.insert(column.clone(), Wheel { y: at.y, drag: by }) }
+        .Grab { carry } => if s.carry is .None { s.carry = .Some(carry.clone()) }
+        .Carry { x, y } => s.carry_to(x, y)
+        .LetGo { to } => {
+            let pressed: u64 = match s.carry { .Some(c) => if c.lifted { 0 } else { c.card.id }, .None => 0 }
+            s.let_go(to)
+            if pressed != 0 { open_ticket(mut s, pressed) }
+        }
+        .Haul => s.haul()
+        .MoveTicket { id, to } => s.move_ticket(id, to)
+        .UndoMove => s.undo_move()
         .Status { to } => { s.status = to; s.load_prs(to) }
         .More => more(mut s)
         .OpenPr { id } => open_pr(mut s, id)
@@ -520,6 +531,7 @@ priv fn copy_log(mut s: State) {
 }
 
 priv fn escape(mut s: State) {
+    if s.carry is .Some(_) { s.let_go(.None); return }
     if s.menu is .Some(_) { s.menu = .None; return }
     if !s.sheets.is_empty() { let _ = s.sheets.try_pop(); return }
     if s.filtering { let name = match s.section { .prs => "prs", .pipelines => "runs", .board => "board" }; s.texts.insert(name, ""); s.search_anew(); return }
