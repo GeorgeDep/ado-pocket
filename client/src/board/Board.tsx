@@ -1,7 +1,7 @@
-import { ChevronDownIcon, GearIcon, ProjectIcon } from '@primer/octicons-react';
+import { ChevronDownIcon, GearIcon, IterationsIcon, ProjectIcon } from '@primer/octicons-react';
 import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { matches } from '../../../shared/search';
-import type { Board, BoardColumn, Card, Person } from '../../../shared/types';
+import type { Board, BoardColumn, Card, Person, Sprint, Team } from '../../../shared/types';
 import { useBoard, useTeams } from '../api';
 import { refreshLists, Search } from '../ListFrame';
 import { setPrefs, usePrefs } from '../prefs';
@@ -20,11 +20,14 @@ const STILL_MS = 120;
 const cardsOf = (column: BoardColumn) => column.groups.flatMap((g) => g.cards);
 
 function useChosenBoard(enabled: boolean) {
-  const { boardTeam, boardLevel } = usePrefs();
+  const { boardTeam, boardLevel, boardSprints } = usePrefs();
   const teams = useTeams().data ?? [];
-  const query = useBoard(boardTeam, boardLevel, enabled && teams.length > 0);
-  const team = teams.find((t) => t.id === (query.data?.team ?? boardTeam)) ?? teams[0];
-  return { teams, team, query };
+  const wanted = teams.find((t) => t.id === boardTeam) ?? teams[0];
+  const choice = boardSprints[wanted?.id ?? ''] ?? '';
+  const query = useBoard(boardTeam, boardLevel, choice, enabled && teams.length > 0);
+  const team = teams.find((t) => t.id === query.data?.team) ?? wanted;
+  const sprint = query.data?.sprints.find((s) => (choice === 'current' ? s.when : s.id) === choice);
+  return { teams, team, query, choice, sprint };
 }
 
 export function BoardMenu({ className }: { className: string }) {
@@ -67,6 +70,34 @@ export function BoardMenu({ className }: { className: string }) {
   );
 }
 
+type SprintProps = { team: Team; sprints: Sprint[]; choice: string; sprint: Sprint | undefined };
+
+function SprintMenu({ team, sprints, choice, sprint }: SprintProps) {
+  const phone = usePhone();
+  const { boardSprints } = usePrefs();
+  const item = (label: string, to: string): MenuItem => ({
+    label,
+    checked: to === (sprint ? choice : ''),
+    onSelect: () => setPrefs({ boardSprints: { ...boardSprints, [team.id]: to } }),
+  });
+  const current = sprints.find((s) => s.when === 'current');
+  const named = (list: Sprint[]): MenuItem[] =>
+    list.length > 0 ? ['divider', ...list.map((s) => item(s.name, s.id))] : [];
+  const items = [
+    item('All sprints', ''),
+    ...(current ? [item(`Current · ${current.name}`, 'current')] : []),
+    ...named(sprints.filter((s) => s.when === 'future' || (s === current && choice === s.id))),
+    ...named(sprints.filter((s) => s.when === 'past')),
+  ];
+  return (
+    <Menu title="Choose a sprint" items={items} className={sprint ? 'sprint-pick on' : 'sprint-pick'}>
+      <IterationsIcon />
+      {(sprint || !phone) && <span className="ellipsis">{sprint?.name ?? 'All sprints'}</span>}
+      <ChevronDownIcon size={12} />
+    </Menu>
+  );
+}
+
 type Props = {
   me: Person;
   hidden: boolean;
@@ -78,7 +109,7 @@ type Props = {
 export function BoardPane({ me, hidden, selected, tabs, onSettings }: Props) {
   const phone = usePhone();
   const { boardMine } = usePrefs();
-  const { query } = useChosenBoard(!hidden);
+  const { query, team, choice, sprint } = useChosenBoard(!hidden);
   const [text, setText] = useState('');
   const board = query.data;
   const filter = `${boardMine} ${text.trim()}`;
@@ -100,6 +131,10 @@ export function BoardPane({ me, hidden, selected, tabs, onSettings }: Props) {
       })),
     [board, boardMine, text, me.id],
   );
+  const sprints = team && board && board.sprints.length > 0 && (
+    <SprintMenu team={team} sprints={board.sprints} choice={choice} sprint={sprint} />
+  );
+  const waiting = query.isPlaceholderData;
   const tools = (
     <>
       <Search name="Board" text={text} onText={setText} />
@@ -129,18 +164,23 @@ export function BoardPane({ me, hidden, selected, tabs, onSettings }: Props) {
       ) : (
         <div className="board-head">
           {tabs}
-          <div className="board-tools">{tools}</div>
+          <div className="board-tools">
+            {sprints}
+            {tools}
+          </div>
         </div>
       )}
       {query.isError && !board && <Failure error={query.error} onRetry={query.refetch} />}
-      {!board && !query.isError && <Bones rows={12} />}
-      {board && (
+      {phone && waiting && <div className="board-strip">{sprints}</div>}
+      {(waiting || (!board && !query.isError)) && <Bones rows={12} />}
+      {board && !waiting && (
         <Columns
-          key={`${board.team}/${board.level}`}
+          key={`${board.team}/${board.level}/${sprint?.id}`}
+          sprints={sprints}
           board={board}
           columns={columns}
           filter={filter}
-          filtered={boardMine || text.trim() !== ''}
+          filtered={Boolean(sprint) || boardMine || text.trim() !== ''}
           selected={selected}
         />
       )}
@@ -151,6 +191,7 @@ export function BoardPane({ me, hidden, selected, tabs, onSettings }: Props) {
 const countOf = (column: BoardColumn) => `${cardsOf(column).length}${column.more ? '+' : ''}`;
 
 type ColumnsProps = {
+  sprints: ReactNode;
   board: Board;
   columns: BoardColumn[];
   filter: string;
@@ -158,7 +199,7 @@ type ColumnsProps = {
   selected: number | null;
 };
 
-function Columns({ board, columns, filter, filtered, selected }: ColumnsProps) {
+function Columns({ sprints, board, columns, filter, filtered, selected }: ColumnsProps) {
   const phone = usePhone();
   const track = useRef<HTMLDivElement>(null);
   const names = useRef<HTMLDivElement>(null);
@@ -246,19 +287,22 @@ function Columns({ board, columns, filter, filtered, selected }: ColumnsProps) {
   return (
     <>
       {phone && (
-        <div className="board-names" role="tablist" aria-label="Columns" ref={names}>
-          {columns.map((c, i) => (
-            <button
-              key={c.id}
-              type="button"
-              role="tab"
-              aria-selected={i === at}
-              onClick={() => go(i, 'smooth')}
-            >
-              {c.name}
-              <span className="count">{countOf(c)}</span>
-            </button>
-          ))}
+        <div className="board-strip">
+          {sprints}
+          <div className="board-names" role="tablist" aria-label="Columns" ref={names}>
+            {columns.map((c, i) => (
+              <button
+                key={c.id}
+                type="button"
+                role="tab"
+                aria-selected={i === at}
+                onClick={() => go(i, 'smooth')}
+              >
+                {c.name}
+                <span className="count">{countOf(c)}</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
       <div

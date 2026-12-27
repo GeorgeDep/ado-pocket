@@ -396,10 +396,12 @@ export const useTeams = () =>
     staleTime: TEAMS_STALE_MS,
   });
 
-export const useBoard = (team: string, level: string, enabled: boolean) =>
+export const useBoard = (team: string, level: string, sprint: string, enabled: boolean) =>
   useQuery({
-    queryKey: ['board', team, level],
-    queryFn: () => call<Board>('GET', `/board?${new URLSearchParams({ team, level })}`),
+    queryKey: ['board', team, level, sprint],
+    queryFn: () => call<Board>('GET', `/board?${new URLSearchParams({ team, level, sprint })}`),
+    placeholderData: (before, query) =>
+      query?.queryKey[1] === team && query.queryKey[2] === level ? before : undefined,
     enabled,
     refetchInterval: BOARD_POLL_MS,
   });

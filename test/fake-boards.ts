@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { RawIdentity } from '../server/ado/raw';
-import type { RawBoard, RawColumn, RawItemComment, RawItemType } from '../server/board/ado';
+import type { RawBoard, RawColumn, RawItemComment, RawItemType, RawSprint } from '../server/board/ado';
 
 type Where = { column: string; done?: boolean; lane?: string };
 type Text = string | { markdown: string };
@@ -10,6 +10,7 @@ type Spec = {
   title: string;
   state: string;
   area?: string;
+  sprint?: string;
   to?: RawIdentity;
   on?: Record<string, Where>;
   parent?: number;
@@ -159,10 +160,41 @@ const AREAS: Record<string, { name: string; area: string }> = {
   [PAYMENTS]: { name: 'Payments', area: '\\Payments' },
   [PLATFORM]: { name: 'Platform', area: '\\Platform' },
 };
+const SPRINT_DAYS = 14;
+const NOW_IN_SPRINT = 5;
+const midnight = (days: number) => `${ago(-days * DAY).slice(0, 10)}T00:00:00Z`;
+
+type SprintSpec = { path: string; from?: number; to?: number };
+
+const SPRINT_NAMES: Record<number, string> = {
+  22: "Priya's 100% tidy-up",
+  26: 'Getting ready for the busiest weeks of the whole year, with every team',
+};
+/** Sprint 24 is the one that runs today, and six of them make a release. */
+const sprintPath = (n: number) => `Release ${Math.ceil(n / 6)}\\${SPRINT_NAMES[n] ?? `Sprint ${n}`}`;
+const sprintSpec = (n: number): SprintSpec => {
+  const from = (n - 24) * SPRINT_DAYS - NOW_IN_SPRINT;
+  return { path: sprintPath(n), from, to: from + SPRINT_DAYS - 3 };
+};
+const sprintAt = (hoursAgo: number) =>
+  sprintPath(24 - Math.ceil((hoursAgo / DAY - NOW_IN_SPRINT) / SPRINT_DAYS));
+const SPRINTS: Record<string, SprintSpec[]> = {
+  [STOREFRONT]: [
+    { path: 'Someday' },
+    ...Array.from({ length: 27 }, (_, i) => sprintSpec(i + 1)),
+    { path: 'Release 4', from: sprintSpec(19).from, to: sprintSpec(24).to },
+  ],
+  [PAYMENTS]: [
+    { path: 'Payments 1\\Sprint 1', from: -30, to: -20 },
+    { path: 'Payments 1\\Sprint 2', from: -16, to: -2 },
+    { path: 'Payments 2\\Sprint 1', from: 2, to: 16 },
+  ],
+  [PLATFORM]: [],
+};
 const HIDDEN: Record<string, string[]> = { [STOREFRONT]: ['Microsoft.EpicCategory'] };
 
 /** Reads the part of WIQL that the app writes: comparisons joined by AND and OR, with brackets around them. */
-function matcher(where: string, me: RawIdentity, project: string) {
+function matcher(where: string, me: RawIdentity, project: string, isIteration: (path: string) => boolean) {
   const tokens = [...where.matchAll(/\[[^\]]+\]|'(?:[^']|'')*'|@\w+(?:\s*-\s*\d+)?|>=|[=(),]|\w+/g)].map(
     ([t]) => t,
   );
@@ -209,6 +241,8 @@ function matcher(where: string, me: RawIdentity, project: string) {
       return (fields) => all.includes(held(fields));
     }
     const wanted = value();
+    if (name === 'System.IterationPath' && !isIteration(wanted))
+      throw new Error('TF51011: The specified iteration path does not exist.');
     if (operator === '=') return (fields) => held(fields) === wanted;
     if (operator === '>=') return (fields) => held(fields) >= wanted;
     if (operator === 'UNDER')
@@ -248,7 +282,12 @@ export function createFakeBoards(o: {
   const priya: RawIdentity = { id: 'aaaaaaaa-0000-4000-8000-000000000004', displayName: 'Priya Shah - Acme' };
   const noah: RawIdentity = { id: 'aaaaaaaa-0000-4000-8000-000000000005', displayName: 'Noah Lind' };
   const tickets = new Map<number, Spec>();
-  const state = { access: 'full' as 'full' | 'refused' | 'off', asked: [] as string[] };
+  const state = {
+    access: 'full' as 'full' | 'refused' | 'off',
+    asked: [] as string[],
+    sprints: structuredClone(SPRINTS),
+    sprintsFail: false,
+  };
   let base = '';
   const shot = (id: number, name: string) =>
     `${base}/${project.id}/_apis/wit/attachments/${guid(id)}?fileName=${name}`;
@@ -300,37 +339,59 @@ export function createFakeBoards(o: {
     }));
     add(
       { id: 4200, type: 'Epic', title: 'Buying without an account', state: 'Active' },
-      { id: 4210, type: 'Feature', title: 'Guest checkout', state: 'Active', to: ana, parent: 4200 },
+      {
+        id: 4210,
+        sprint: 'Release 4',
+        type: 'Feature',
+        title: 'Guest checkout',
+        state: 'Active',
+        to: ana,
+        parent: 4200,
+      },
       {
         id: 4211,
+        sprint: sprintPath(24),
         type: 'Feature',
         title: 'A basket that follows you',
         state: 'Active',
         to: me,
         parent: 4200,
       },
-      { id: 4212, type: 'Feature', title: 'Gift cards', state: 'New', parent: 4200 },
-      { id: 4213, type: 'Feature', title: 'Faster search', state: 'Closed', to: lee },
-      story(4330, 'Show the delivery date before the address is filled in', { parent: 4210 }),
-      story(4331, 'Remember the last used delivery address', { to: priya, parent: 4210 }),
-      story(4332, 'Let shoppers save a basket for later', { parent: 4211 }),
+      { id: 4212, sprint: 'Release 5', type: 'Feature', title: 'Gift cards', state: 'New', parent: 4200 },
+      { id: 4213, sprint: sprintPath(22), type: 'Feature', title: 'Faster search', state: 'Closed', to: lee },
+      story(4330, 'Show the delivery date before the address is filled in', {
+        sprint: sprintPath(25),
+        parent: 4210,
+      }),
+      story(4331, 'Remember the last used delivery address', {
+        sprint: sprintPath(24),
+        to: priya,
+        parent: 4210,
+      }),
+      story(4332, 'Let shoppers save a basket for later', { sprint: 'Someday', parent: 4211 }),
       {
         id: 4333,
+        sprint: sprintPath(24),
         type: 'Bug',
         title: 'Voucher field accepts spaces',
         state: 'New',
       },
-      story(4334, 'Sort search results by price', { to: lee }),
-      story(4335, 'Write down how long an order may stay unpaid', { area: '\\Payments' }),
+      story(4334, 'Sort search results by price', { sprint: sprintPath(26), to: lee }),
+      story(4335, 'Write down how long an order may stay unpaid', {
+        sprint: 'Payments 2\\Sprint 1',
+        area: '\\Payments',
+      }),
       story(4336, 'Offer a printable packing slip'),
       story(4325, 'Ask for the phone number only when the carrier needs it', {
+        sprint: sprintPath(24),
         on: ready?.doing,
         to: me,
         parent: 4210,
       }),
-      story(4326, 'Explain why a voucher was refused', { on: ready?.doing }),
+      story(4326, 'Explain why a voucher was refused', { sprint: sprintPath(24), on: ready?.doing }),
       {
         id: 4327,
+        sprint: sprintPath(25),
         type: 'Investigation',
         title: 'Find out why the search index grows every night',
         state: 'New',
@@ -339,6 +400,7 @@ export function createFakeBoards(o: {
       },
       {
         id: 4321,
+        sprint: sprintPath(24),
         type: 'User Story',
         title: 'Keep the basket when a shopper signs in halfway through the checkout',
         state: 'Active',
@@ -391,6 +453,7 @@ export function createFakeBoards(o: {
       },
       { id: 4342, type: 'Task', title: 'Measure how often it happens', state: 'New', parent: 4321 },
       story(4322, 'Pay with a saved card', {
+        sprint: 'Payments 1\\Sprint 2',
         state: 'Active',
         area: '\\Payments',
         on: building?.doing,
@@ -415,12 +478,14 @@ export function createFakeBoards(o: {
         },
       }),
       story(4323, 'Show the total with delivery in the basket', {
+        sprint: sprintPath(24),
         state: 'Active',
         on: building?.done,
         to: lee,
       }),
       {
         id: 4318,
+        sprint: sprintPath(24),
         type: 'Bug',
         title: 'Items are counted twice after going back from the payment page',
         state: 'Active',
@@ -434,19 +499,25 @@ export function createFakeBoards(o: {
       story(
         4319,
         'Make the address form usable with a screen reader, including the list of suggested addresses, the note about deliveries to islands and every message that appears while the shopper is still typing',
-        { state: 'Active', on: review?.doing, to: priya },
+        { sprint: sprintPath(24), state: 'Active', on: review?.doing, to: priya },
       ),
       {
         id: 4317,
+        sprint: sprintPath(22),
         type: 'Bug',
         title: 'Prices show three decimals in the order email',
         state: 'Active',
         on: review?.done,
         to: noah,
       },
-      story(4315, 'Tell the warehouse when an order is cancelled', { state: 'Resolved', to: lee }),
+      story(4315, 'Tell the warehouse when an order is cancelled', {
+        sprint: sprintPath(24),
+        state: 'Resolved',
+        to: lee,
+      }),
       {
         id: 4314,
+        sprint: 'Payments 1\\Sprint 2',
         type: 'Bug',
         title: 'Refunds are listed under the wrong day',
         state: 'Resolved',
@@ -481,6 +552,7 @@ export function createFakeBoards(o: {
         state: 'Closed',
         to: i === 120 ? me : owners[i % 4],
         changedHoursAgo: 20 + i * 14,
+        sprint: sprintAt(20 + i * 14),
       });
     }
     add({
@@ -489,10 +561,16 @@ export function createFakeBoards(o: {
       title: 'Open the shop',
       state: 'Closed',
       to: me,
+      sprint: sprintPath(1),
       changedHoursAgo: 800 * DAY,
     });
   }
 
+  const iterationOf = (path?: string) => (path ? `${project.name}\\${path}` : project.name);
+  const isIteration = (path: string) =>
+    [...Object.values(state.sprints).flat(), ...tickets.values()].some(
+      (s) => iterationOf('path' in s ? s.path : s.sprint) === path,
+    );
   const areaOf = (s: Spec) => `${project.name}${s.area ?? ''}`;
   const isOn = (s: Spec, board: BoardSpec) => {
     const area = `${project.name}${AREAS[board.team]?.area}`;
@@ -505,6 +583,7 @@ export function createFakeBoards(o: {
       'System.Id': s.id,
       'System.TeamProject': s.project ?? project.name,
       'System.AreaPath': areaOf(s),
+      'System.IterationPath': iterationOf(s.sprint),
       'System.Title': s.title,
       'System.WorkItemType': s.type,
       'System.State': s.state,
@@ -583,6 +662,27 @@ export function createFakeBoards(o: {
       values: [{ value, includeChildren: true }],
     });
   });
+  work.get('/teamsettings/iterations', (c) => {
+    if (state.sprintsFail) return c.json({ message: 'VS402881: The iterations could not be read.' }, 500);
+    const today = midnight(0);
+    const all = (state.sprints[c.req.param('team')] ?? []).map(({ path, from, to }): RawSprint => {
+      const startDate = from === undefined ? null : midnight(from);
+      const finishDate = to === undefined ? null : midnight(to);
+      const timeFrame =
+        !startDate || !finishDate || startDate > today ? 'future' : finishDate < today ? 'past' : 'current';
+      const name = path.split('\\').at(-1) ?? '';
+      const at = Object.values(SPRINTS)
+        .flat()
+        .findIndex((s) => s.path === path);
+      return {
+        id: guid(700_000 + at),
+        name,
+        path: iterationOf(path),
+        attributes: { startDate, finishDate, timeFrame },
+      };
+    });
+    return c.json({ count: all.length, value: all });
+  });
   api.route('/', work);
 
   api.post(`/${project.name}/_apis/wit/wiql`, async (c) => {
@@ -590,7 +690,7 @@ export function createFakeBoards(o: {
     const [, where = '', by = '', direction] =
       /^SELECT \[System\.Id\] FROM WorkItems WHERE (.+) ORDER BY \[([^\]]+)\] (ASC|DESC)$/.exec(query) ?? [];
     try {
-      const test = matcher(where, me, project.name);
+      const test = matcher(where, me, project.name, isIteration);
       const found = [...tickets.values()].map(fieldsOf).filter(test);
       const compare = (a: Record<string, unknown>, b: Record<string, unknown>) =>
         String(a[by] ?? '').localeCompare(String(b[by] ?? ''), 'en', { numeric: true });

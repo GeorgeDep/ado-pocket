@@ -14,6 +14,7 @@ import {
   field,
   placeName,
   placeOf,
+  sprintList,
   type Types,
   ticketRef,
 } from './map';
@@ -23,7 +24,8 @@ const SETUP_MS = 10 * 60_000;
 const CARDS_MS = 20_000;
 const LINKED_PRS = 30;
 const CONCURRENCY = 6;
-const LIMITS = { incoming: 200, inProgress: 1000, outgoing: 50 };
+const IN_FULL = 1000;
+const LIMITS = { incoming: 200, inProgress: IN_FULL, outgoing: 50 };
 const PHASES = ['incoming', 'inProgress', 'outgoing'] as const;
 const TEXTS = [
   ['Description', 'System.Description'],
@@ -83,19 +85,33 @@ export function createBoards() {
     const [team = '', id = ''] = key.split('/');
     return ado.board(team, id);
   });
-  const boards = remembered(CARDS_MS, async (key): Promise<Board> => {
-    const [team = ''] = key.split('/');
-    const [{ levels, areas, order }, board, known] = await Promise.all([setup(team), layout(key), types()]);
+  const sprints = remembered(CARDS_MS, async (team: string) => sprintList(await ado.sprints(team)));
+  const lastSprints = new Map<string, ReturnType<typeof sprintList>>();
+  const sprintsOf = async (team: string) => {
+    try {
+      lastSprints.set(team, await sprints(team));
+    } catch (e) {
+      console.error('Could not read the sprints:', (e as Error).message);
+    }
+    return lastSprints.get(team) ?? [];
+  };
+  const cards = remembered(CARDS_MS, async (key): Promise<Omit<Board, 'sprints'>> => {
+    const [team = '', id = '', sprint = ''] = key.split('/');
+    const [{ levels, areas, order }, board, known] = await Promise.all([
+      setup(team),
+      layout(`${team}/${id}`),
+      types(),
+    ]);
     const more = new Set<(typeof PHASES)[number]>();
     const found = await Promise.all(
       PHASES.map(async (phase) => {
-        const wiql = boardQuery(board, areas, phase, { order });
+        const wiql = boardQuery(board, areas, phase, { order, sprint });
         if (!wiql) return [];
-        const limit = LIMITS[phase];
+        const limit = sprint ? IN_FULL : LIMITS[phase];
         const ids = await ado.query(wiql, limit + 1);
         if (ids.length <= limit) return ids;
         more.add(phase);
-        const mine = boardQuery(board, areas, phase, { order, mine: true });
+        const mine = boardQuery(board, areas, phase, { order, sprint, mine: true });
         return [...ids.slice(0, limit), ...(mine ? await ado.query(mine, limit) : [])];
       }),
     );
@@ -150,14 +166,18 @@ export function createBoards() {
 
   return {
     teams,
-    async board(wantedTeam?: string, wantedLevel?: string): Promise<Board> {
+    async board(wantedTeam?: string, wantedLevel?: string, wantedSprint?: string): Promise<Board> {
       const all = await teams();
       const team = all.find((t) => t.id === wantedTeam) ?? all[0];
       if (!team) throw new AdoError('There is no board to show', 404);
-      const { levels, usual } = await setup(team.id);
+      const [{ levels, usual }, listed] = await Promise.all([setup(team.id), sprintsOf(team.id)]);
       const level = levels.find((l) => l.name === wantedLevel) ?? usual;
-      if (!level) return { team: team.id, level: '', levels: [], columns: [] };
-      return boards(`${team.id}/${level.id}`);
+      if (!level) return { team: team.id, level: '', levels: [], sprints: [], columns: [] };
+      const sprint = listed.find((s) => (wantedSprint === 'current' ? s.when : s.id) === wantedSprint);
+      return {
+        ...(await cards(`${team.id}/${level.id}/${sprint?.path ?? ''}`)),
+        sprints: listed.map(({ id, name, when }) => ({ id, name, when })),
+      };
     },
     async ticket(id: number, team?: string): Promise<Ticket> {
       const [item, known, all] = await Promise.all([ado.item(id), types(), teams().catch(() => [])]);
@@ -206,7 +226,7 @@ export function createBoards() {
       };
     },
     forget() {
-      for (const held of [teams, types, setup, layout, boards]) held.forget();
+      for (const held of [teams, types, setup, layout, sprints, cards]) held.forget();
     },
   };
 }

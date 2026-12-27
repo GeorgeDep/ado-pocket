@@ -1,7 +1,16 @@
-import type { Board, Card, CardGroup, Person, TicketIcon, TicketRef, TicketType } from '../../shared/types';
+import type {
+  Board,
+  Card,
+  CardGroup,
+  Person,
+  Sprint,
+  TicketIcon,
+  TicketRef,
+  TicketType,
+} from '../../shared/types';
 import { person } from '../ado/map';
 import type { RawIdentity } from '../ado/raw';
-import type { RawAreas, RawBoard, RawColumn, RawItemType, RawWorkItem } from './ado';
+import type { RawAreas, RawBoard, RawColumn, RawItemType, RawSprint, RawWorkItem } from './ado';
 
 export const RECENT_DAYS = 183;
 const NEUTRAL = '#6e7781';
@@ -71,6 +80,48 @@ function inAreas({ field: { referenceName }, values }: RawAreas) {
   return `(${parts.join(' OR ')})`;
 }
 
+const lastOf = (path: string, parts: number) => path.split('\\').slice(-parts).join('\\');
+
+/** As much of the end of a path as tells it from the others: releases often number their sprints alike. */
+function nameAmong(path: string, all: string[]) {
+  for (let parts = 1; ; parts++) {
+    const name = lastOf(path, parts);
+    if (name === path || !all.some((other) => other !== path && lastOf(other, parts) === name)) return name;
+  }
+}
+
+const startOf = ({ attributes }: RawSprint) => attributes.startDate ?? '';
+const finishOf = ({ attributes }: RawSprint) => attributes.finishDate ?? '';
+const latestFirst = (a: RawSprint, b: RawSprint) =>
+  startOf(b).localeCompare(startOf(a)) || finishOf(a).localeCompare(finishOf(b));
+const soonestFirst = (a: RawSprint, b: RawSprint) =>
+  Number(!startOf(a)) - Number(!startOf(b)) ||
+  startOf(a).localeCompare(startOf(b)) ||
+  finishOf(a).localeCompare(finishOf(b));
+
+/** A release that a team selects next to the sprints in it is not the sprint it works in. */
+function currentSprint(all: RawSprint[]): RawSprint | undefined {
+  const holdsOthers = (s: RawSprint) => all.some((other) => other.path.startsWith(`${s.path}\\`));
+  const latest = (when: 'past' | 'current', from: RawSprint[]) =>
+    from.filter((s) => s.attributes.timeFrame === when).sort(latestFirst)[0];
+  const sprints = all.filter((s) => !holdsOthers(s));
+  return latest('current', sprints) ?? latest('past', sprints) ?? latest('current', all);
+}
+
+export function sprintList(all: RawSprint[]): (Sprint & { path: string })[] {
+  const current = currentSprint(all);
+  const paths = all.map((s) => s.path);
+  const listed = (when: Sprint['when'], from: RawSprint[]) =>
+    from.map(({ id, path }) => ({ id, name: nameAmong(path, paths), when, path }));
+  const others = all.filter((s) => s !== current);
+  const isPast = (s: RawSprint) => s.attributes.timeFrame === 'past';
+  return [
+    ...listed('current', current ? [current] : []),
+    ...listed('future', others.filter((s) => !isPast(s)).sort(soonestFirst)),
+    ...listed('past', others.filter(isPast).sort(latestFirst)),
+  ];
+}
+
 type Phase = RawColumn['columnType'];
 
 /** A state that columns of several phases share belongs to the middle of the board, which is loaded in full. */
@@ -101,7 +152,7 @@ export function boardQuery(
   board: RawBoard,
   areas: RawAreas,
   phase: Phase,
-  { order, mine = false }: { order: string | null; mine?: boolean },
+  { order, sprint, mine = false }: { order: string | null; sprint: string; mine?: boolean },
 ): string | null {
   const states = inStates(board, phase);
   if (!states || areas.values.length === 0) return null;
@@ -110,7 +161,8 @@ export function boardQuery(
     '[System.TeamProject] = @project',
     inAreas(areas),
     states,
-    ...(done ? [`[System.ChangedDate] >= @today - ${RECENT_DAYS}`] : []),
+    ...(sprint ? [`[System.IterationPath] = ${quoted(sprint)}`] : []),
+    ...(done && !sprint ? [`[System.ChangedDate] >= @today - ${RECENT_DAYS}`] : []),
     ...(mine ? ['[System.AssignedTo] = @me'] : []),
   ];
   const by = done ? '[System.ChangedDate] DESC' : order ? `[${order}] ASC` : '[System.Id] ASC';

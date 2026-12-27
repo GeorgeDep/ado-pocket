@@ -472,6 +472,37 @@ test('narrows the board to tickets of the person and to a word', async ({ app })
   await expect(here(page).getByText('No tickets match')).toBeVisible();
 });
 
+test('narrows the board to a sprint, and remembers it for the team', async ({ app }) => {
+  const page = await app.open('/board');
+  await page.setViewportSize({ width: 320, height: 568 });
+  const sprint = here(page).getByRole('button', { name: 'Choose a sprint' });
+  const choose = async (button: string, name: string | RegExp) => {
+    await here(page).getByRole('button', { name: button }).tap();
+    await page.getByRole('menuitemradio', { name }).tap();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  };
+  await expect(named(page, /^New/)).toHaveText('New8');
+  const cards = await page.locator('.board-columns').boundingBox();
+  await choose('Choose a sprint', 'Current · Sprint 24');
+  await expect(sprint).toHaveText('Sprint 24');
+  await expect(named(page, /^New/)).toHaveText('New2');
+  expect(await page.locator('.board-columns').boundingBox()).toEqual(cards);
+  await here(page).getByRole('tab', { name: 'Mine', exact: true }).tap();
+  await expect(named(page, /^In progress/)).toHaveText('In progress2');
+  await here(page).getByRole('tab', { name: 'All', exact: true }).tap();
+
+  await choose('Choose a sprint', /^Getting ready for the busiest weeks/);
+  await expect(named(page, /^New/)).toHaveText('New1');
+  await expect(named(page, /^New/)).toBeInViewport({ ratio: 1 });
+  await choose('Choose a board', 'Platform');
+  await expect(column(page, 'Ideas')).toBeAttached();
+  await expect(sprint).toHaveCount(0);
+  await choose('Choose a board', 'Checkout');
+  await page.reload();
+  await expect(sprint).toHaveText(/^Getting ready/);
+  await expect(named(page, /^New/)).toHaveText('New1');
+});
+
 test('opens what a ticket refers to, and goes back through it', async ({ app }) => {
   const page = await app.open('/items/4321');
   await here(page).getByRole('link', { name: '#4318' }).tap();
