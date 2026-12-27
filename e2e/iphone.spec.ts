@@ -384,3 +384,121 @@ test('opens the whole file from a diff and returns to the same place in it', asy
   await expect(here(page).getByText('5 of 5')).toBeVisible();
   expect(await scroller.evaluate((el) => el.scrollTop)).toBe(150);
 });
+
+const column = (page: Page, name: string) => here(page).getByRole('region', { name, exact: true });
+const named = (page: Page, name: RegExp) => here(page).getByRole('tab', { name });
+
+test('swipes through the board, opens a ticket and comes back to the same place', async ({ app }) => {
+  const page = await app.open('/');
+  await here(page).getByRole('tab', { name: 'Board' }).tap();
+  await expect(named(page, /^New/)).toHaveAttribute('aria-selected', 'true');
+  await expect(column(page, 'New')).toBeInViewport({ ratio: 1 });
+  await expect(column(page, 'Ready')).toBeInViewport();
+  await page.locator('.board-columns').evaluate((el) => el.scrollBy({ left: 300, behavior: 'smooth' }));
+  await expect(named(page, /^Ready/)).toHaveAttribute('aria-selected', 'true');
+
+  await named(page, /^Closed/).tap();
+  await expect(column(page, 'Closed')).toBeInViewport({ ratio: 1 });
+  await expect(named(page, /^Closed/)).toHaveText('Closed51+');
+  const scroller = column(page, 'Closed').locator('.scroll');
+  await scroller.evaluate((el) => el.scrollTo({ top: 900 }));
+  const card = column(page, 'Closed').getByRole('link', { name: /4088/ });
+  const before = await card.boundingBox();
+  await card.tap();
+  await expect(here(page).getByRole('heading', { level: 1 })).toBeVisible();
+  await here(page).getByRole('button', { name: 'Back' }).tap();
+  await expect(named(page, /^Closed/)).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => card.boundingBox()).toEqual(before);
+});
+
+test('a refresh of the board keeps the card someone looks at in place', async ({ app, page }) => {
+  await page.clock.install();
+  await app.open('/board');
+  const scroller = column(page, 'New').locator('.scroll');
+  const card = column(page, 'New').getByRole('link', { name: /4336/ });
+  await expect(card).toBeAttached();
+  await scroller.evaluate((el) => el.scrollTo({ top: 200 }));
+  const before = await card.boundingBox();
+  await app.addTicket(4001, 'Came in on top');
+  await page.evaluate(() => fetch('/api/refresh', { method: 'POST' }));
+  await page.clock.runFor(61_000);
+  await expect(column(page, 'New').getByText('Came in on top')).toBeAttached();
+  expect(Math.abs(((await card.boundingBox())?.y ?? 0) - (before?.y ?? 0))).toBeLessThanOrEqual(1);
+});
+
+test('the board and a ticket fit the width of every phone', async ({ app }) => {
+  const page = await app.open('/board');
+  const tabs = page.locator('.tab-bar').getByRole('tab');
+  for (const width of [390, 375, 360, 320]) {
+    await page.setViewportSize({ width, height: 568 });
+    for (const [path, inside] of [
+      ['/board', '.card'],
+      ['/items/4321', '.ticket > *, .detail li > *, .comment > *'],
+    ] as const) {
+      await page.goto(app.url + path);
+      await expect(here(page).locator(inside).first()).toBeVisible();
+      if (path === '/board') {
+        await expect(tabs).toHaveCount(3);
+        const squeezed = await tabs.locator('span:not(.count)').evaluateAll((els) =>
+          els.filter((el) => {
+            const [text, tab] = [el, el.parentElement as Element].map((e) => e.getBoundingClientRect());
+            return !text || !tab || text.width > tab.width || text.height > 24;
+          }),
+        );
+        expect(squeezed).toEqual([]);
+      }
+      const wide = await here(page)
+        .locator(inside)
+        .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+      expect(Math.max(...wide)).toBeLessThanOrEqual(width - 32);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+  }
+});
+
+test('narrows the board to tickets of the person and to a word', async ({ app }) => {
+  const page = await app.open('/board');
+  await page.setViewportSize({ width: 320, height: 568 });
+  const mine = here(page).getByRole('tab', { name: 'Mine', exact: true });
+  await expect(mine).toBeInViewport({ ratio: 1 });
+  await mine.tap();
+  await expect(named(page, /^Ready/)).toHaveAttribute('aria-selected', 'true');
+  await expect(named(page, /^In progress/)).toHaveText('In progress2');
+  await here(page).getByLabel('Filter board').fill('refunds');
+  await expect(column(page, 'Testing').getByRole('link')).toHaveCount(1);
+  await expect(named(page, /^Testing/)).toHaveAttribute('aria-selected', 'true');
+  await expect(column(page, 'Testing')).toBeInViewport({ ratio: 1 });
+  await here(page).getByLabel('Filter board').fill('nothing like this');
+  await expect(here(page).getByText('No tickets match')).toBeVisible();
+});
+
+test('opens what a ticket refers to, and goes back through it', async ({ app }) => {
+  const page = await app.open('/items/4321');
+  await here(page).getByRole('link', { name: '#4318' }).tap();
+  await expect(here(page).getByText('Repro steps')).toBeVisible();
+  await here(page)
+    .getByRole('link', { name: /Spell out one hundred/ })
+    .tap();
+  await expect(page).toHaveURL(/\/pr\/101$/);
+  await here(page)
+    .getByRole('link', { name: /^#4321 Keep the basket/ })
+    .tap();
+  await expect(page).toHaveURL(/\/items\/4321$/);
+  for (const url of [/\/pr\/101$/, /\/items\/4318$/, /\/items\/4321$/, /\/board$/]) {
+    await here(page).getByRole('button', { name: 'Back' }).tap();
+    await expect(page).toHaveURL(url);
+  }
+  expect(await app.writes()).toEqual([]);
+});
+
+test('remembers the chosen team and level', async ({ app }) => {
+  const page = await app.open('/board');
+  for (const name of ['Payments', 'Features']) {
+    await here(page).getByRole('button', { name: 'Choose a board' }).tap();
+    await page.getByRole('menuitemradio', { name }).tap();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+  await expect(here(page).getByText('Payments · Features')).toBeVisible();
+  await page.reload();
+  await expect(here(page).getByText('Payments · Features')).toBeVisible();
+});

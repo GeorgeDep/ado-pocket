@@ -21,20 +21,24 @@ function apply(event: ServerEvent) {
   if (event.type === 'azure') queryClient.invalidateQueries();
 }
 
+const followed = [
+  'session',
+  'prs',
+  'found',
+  'pr',
+  'files',
+  'drafts',
+  'runs',
+  'run',
+  'tests',
+  'prRuns',
+  'environments',
+  'board',
+  'ticket',
+];
+
 const catchUp = () => {
-  for (const key of [
-    'session',
-    'prs',
-    'found',
-    'pr',
-    'files',
-    'drafts',
-    'runs',
-    'run',
-    'tests',
-    'prRuns',
-    'environments',
-  ]) {
+  for (const key of followed) {
     queryClient.invalidateQueries({ queryKey: [key] });
   }
 };

@@ -4,12 +4,13 @@ import {
   GitPullRequestIcon,
   type Icon,
   PlusIcon,
+  ProjectIcon,
   RepoIcon,
   RocketIcon,
   SearchIcon,
 } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
-import { call, queryClient, useRepos } from './api';
+import { call, queryClient, useRepos, useTeams } from './api';
 import { setPrefs, usePrefs } from './prefs';
 import { navigate, paths, type Section } from './router';
 import { usePhone } from './ui/hooks';
@@ -22,7 +23,7 @@ export async function refreshLists() {
   try {
     await call('POST', '/refresh');
     await Promise.all(
-      ['prs', 'found', 'runs', 'environments'].map((key) =>
+      ['prs', 'found', 'runs', 'environments', 'board'].map((key) =>
         queryClient.invalidateQueries({ queryKey: [key] }),
       ),
     );
@@ -60,15 +61,18 @@ export function useRepoFilter(): { items: MenuItem[]; label: string } {
 const sections: { id: Section; label: string; path: string; icon: Icon }[] = [
   { id: 'prs', label: 'Pull requests', path: paths.list, icon: GitPullRequestIcon },
   { id: 'pipelines', label: 'Pipelines', path: paths.pipelines, icon: RocketIcon },
+  { id: 'board', label: 'Board', path: paths.board, icon: ProjectIcon },
 ];
 
 type SectionTabsProps = { section: Section; waiting: Record<Section, number>; className: string };
 
 export function SectionTabs({ section, waiting, className }: SectionTabsProps) {
   const phone = usePhone();
+  const hasBoard = Boolean(useTeams().data?.length);
+  const shown = sections.filter((s) => s.id !== 'board' || hasBoard);
   return (
     <div className={className} role="tablist" aria-label="Section">
-      {sections.map(({ id, label, path, icon: SectionIcon }) => (
+      {shown.map(({ id, label, path, icon: SectionIcon }) => (
         <button
           key={id}
           type="button"
@@ -77,11 +81,28 @@ export function SectionTabs({ section, waiting, className }: SectionTabsProps) {
           onClick={() => navigate(path, { replace: true, animate: false })}
         >
           {phone && <SectionIcon size={24} />}
-          <span>{label}</span>
+          <span data-text={label}>{label}</span>
           {waiting[id] > 0 && <span className="count">{waiting[id]}</span>}
         </button>
       ))}
     </div>
+  );
+}
+
+type SearchProps = { name: string; text: string; onText: (text: string) => void };
+
+export function Search({ name, text, onText }: SearchProps) {
+  return (
+    <label className="search">
+      <SearchIcon />
+      <input
+        type="search"
+        placeholder="Filter"
+        aria-label={`Filter ${name.toLowerCase()}`}
+        value={text}
+        onChange={(e) => onText(e.target.value)}
+      />
+    </label>
   );
 }
 
@@ -101,18 +122,7 @@ export function ListFrame(props: FrameProps) {
   const { name, hidden, views, text, onText, addLabel, onAdd, onSettings, children } = props;
   const phone = usePhone();
   const filter = useRepoFilter();
-  const search = (
-    <label className="search">
-      <SearchIcon />
-      <input
-        type="search"
-        placeholder="Filter"
-        aria-label={`Filter ${name.toLowerCase()}`}
-        value={text}
-        onChange={(e) => onText(e.target.value)}
-      />
-    </label>
-  );
+  const search = <Search name={name} text={text} onText={onText} />;
   return (
     <section className="pane list-pane" aria-label={name} hidden={hidden}>
       {phone ? (

@@ -2,6 +2,7 @@ import { KebabHorizontalIcon, PlusIcon, SyncIcon, XIcon } from '@primer/octicons
 import { type FormEvent, type ReactNode, useState } from 'react';
 import type { Person, PrDetail } from '../../../shared/types';
 import { usePeople, usePrAction, usePrRuns } from '../api';
+import { TicketLink } from '../board/bits';
 import { StageIcons } from '../pipelines/RunList';
 import { paths } from '../router';
 import { Avatar, CheckIconFor, RunIcon, VoteIcon } from '../ui/bits';
@@ -127,9 +128,9 @@ export function Details({ pr }: { pr: PrDetail }) {
         <ul>
           {pr.workItems.map((w) => (
             <li key={w.id}>
-              <a className="clamp" href={w.url} target="_blank" rel="noreferrer">
+              <TicketLink className="clamp" href={w.url}>
                 #{w.id} {w.title}
-              </a>
+              </TicketLink>
               {pr.canEdit && (
                 <button
                   type="button"

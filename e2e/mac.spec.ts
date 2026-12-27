@@ -424,9 +424,46 @@ test('follows a run and a pull request until told not to', async ({ app }) => {
   expect(await app.writes()).toEqual([]);
 });
 
-test('links a work item to Azure DevOps', async ({ app }) => {
+test('opens a ticket beside the board and keeps the board where it was', async ({ app }) => {
+  const page = await app.open('/');
+  await page.getByRole('tab', { name: 'Board' }).click();
+  await page.getByRole('button', { name: 'Choose a board' }).click();
+  await page.getByRole('menuitemradio', { name: 'Platform' }).click();
+  await expect(page.getByRole('region', { name: 'Ideas' })).toBeVisible();
+  await expect(page.locator('.board-column')).toHaveCount(20);
+  const columns = page.locator('.board-columns');
+  await columns.evaluate((el) => el.scrollTo({ left: 1200 }));
+  await page.getByRole('link', { name: /Move the nightly jobs/ }).click();
+  await expect(page).toHaveURL(/\/items\/4350$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Move the nightly jobs to the new scheduler',
+  );
+  await expect(page.locator('.byline')).toHaveText('Active BuildNLNoah Lind');
+  await expect(page.locator('.card[aria-current]')).toBeInViewport({ ratio: 1 });
+  expect(await columns.evaluate((el) => el.scrollLeft)).toBe(1200);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.ticket')).toHaveCount(0);
+  expect(await columns.evaluate((el) => el.scrollLeft)).toBe(1200);
+});
+
+test('opens the ticket a pull request mentions', async ({ app }) => {
   const page = await app.open('/pr/101');
-  await expect(page.getByRole('link', { name: '#4321' })).toHaveAttribute(
+  await page.getByRole('link', { name: '#4321', exact: true }).click();
+  await expect(page).toHaveURL(/\/items\/4321$/);
+  await expect(page.locator('.ticket').getByRole('cell', { name: '1 mug 1 plate' })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/pr\/101$/);
+});
+
+test('has no board for someone without access to boards', async ({ app }) => {
+  await app.boardAccess('refused');
+  const page = await app.open('/board');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('tab', { name: 'Pipelines' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Board' })).toHaveCount(0);
+  await expect(page.getByText('Your Azure sign-in has expired')).toHaveCount(0);
+  await page.goto(`${app.url}/pr/101`);
+  await expect(page.getByRole('link', { name: '#4321', exact: true })).toHaveAttribute(
     'href',
     /^http:\/\/127\.0\.0\.1:\d+\/_workitems\/edit\/4321$/,
   );

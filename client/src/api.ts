@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import type {
+  Board,
   ChangedFile,
   CodeFile,
   Draft,
@@ -32,7 +33,9 @@ import type {
   Session,
   StepLog,
   Suggestion,
+  Team,
   TestFailure,
+  Ticket,
   Token,
 } from '../../shared/types';
 import type { Compare, TestId } from './router';
@@ -40,6 +43,8 @@ import { toast } from './ui/Toast';
 
 const RUN_POLL_MS = 5000;
 const SEARCH_POLL_MS = 3000;
+const BOARD_POLL_MS = 60_000;
+const TEAMS_STALE_MS = 10 * 60_000;
 
 export class ApiError extends Error {
   constructor(
@@ -383,3 +388,25 @@ export function useSetViewed(prId: number) {
     [client, prId],
   );
 }
+
+export const useTeams = () =>
+  useQuery({
+    queryKey: ['teams'],
+    queryFn: () => call<Team[]>('GET', '/boards'),
+    staleTime: TEAMS_STALE_MS,
+  });
+
+export const useBoard = (team: string, level: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['board', team, level],
+    queryFn: () => call<Board>('GET', `/board?${new URLSearchParams({ team, level })}`),
+    enabled,
+    refetchInterval: BOARD_POLL_MS,
+  });
+
+export const useTicket = (id: number | null, team: string) =>
+  useQuery({
+    queryKey: ['ticket', id, team],
+    queryFn: () => call<Ticket>('GET', `/tickets/${id}?${new URLSearchParams({ team })}`),
+    enabled: id !== null,
+  });

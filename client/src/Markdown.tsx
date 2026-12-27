@@ -6,6 +6,7 @@ import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { useSession } from './api';
+import { TicketLink } from './board/bits';
 import { openPictures, pictureUrl } from './images';
 import { paths } from './router';
 import { CodeBlock } from './Suggestion';
@@ -69,11 +70,7 @@ const components: Components = {
         </Link>
       );
     }
-    return (
-      <a href={href} target="_blank" rel="noreferrer">
-        {children}
-      </a>
-    );
+    return <TicketLink href={href}>{children}</TicketLink>;
   },
   img({ src, alt = '' }) {
     const url = pictureUrl(String(src ?? ''));

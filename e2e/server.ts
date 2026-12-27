@@ -21,6 +21,11 @@ Bun.serve({
       ado.state.denied = new Set(url.searchParams.getAll('permission').map(Number));
       forgetPermissions();
     }
+    if (url.pathname === '/boards') ado.boards.state.access = url.searchParams.get('access') as 'refused';
+    if (url.pathname === '/ticket') {
+      const { id, ...ticket } = Object.fromEntries(url.searchParams) as Record<string, string>;
+      ado.boards.add({ type: 'Bug', state: 'New', title: '', ...ticket, id: Number(id) });
+    }
     if (url.pathname === '/commit') {
       const { branch = '', path = '' } = Object.fromEntries(url.searchParams);
       ado.commit(branch, [{ path, body: 'More\n' }]);
