@@ -2,7 +2,7 @@ import { afterAll, beforeEach, expect, test } from 'bun:test';
 import { forgetPermissions } from '../server/ado/permissions';
 import type { ChangedFile, FileDiff, ListedPr, PrDetail, PrSummary, Token } from '../shared/types';
 import { ado, origin } from './env';
-import { ana, me } from './fake-ado';
+import { ana, me, PROJECT_NAME, REPO } from './fake-ado';
 import { harness } from './harness';
 
 const { alerts, watcher, cookie, request, close } = harness('data');
@@ -303,6 +303,14 @@ test('uploads an image and serves it back', async () => {
   const image = await send('GET', `/attachment?url=${encodeURIComponent(url)}`);
   expect(image.headers.get('content-type')).toBe('image/png');
   expect(new Uint8Array(await image.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+});
+
+test('opens a picture with a stray percent sign in its name', async () => {
+  const url = `${ado.url}/${PROJECT_NAME}/_apis/git/repositories/${REPO}/pullRequests/101/attachments/100% done.svg`;
+  ado.state.attachments.set('101/100% done.svg', '<svg/>');
+  const picture = await send('GET', `/attachment?url=${encodeURIComponent(url)}`);
+  expect([picture.status, picture.headers.get('content-type')]).toEqual([200, 'image/svg+xml']);
+  expect(await picture.text()).toBe('<svg/>');
 });
 
 test('alerts only about what needs me, once', async () => {

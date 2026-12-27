@@ -69,6 +69,7 @@ const CSP = [
 const FOREVER = 'private, max-age=31536000, immutable';
 const ATTACHMENT =
   /\/_apis\/(git\/repositories\/[^/]+\/pullRequests\/\d+\/attachments\/[^/?]+|wit\/attachments\/[0-9a-f-]+)$/i;
+const STRAY_PERCENT = /%(?![0-9a-f]{2})/gi;
 const IMAGE_TYPES: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
@@ -309,9 +310,8 @@ export function createApp(deps: Deps) {
   app.get('/api/attachment', async (c) => {
     const url = inOrganization(c.req.query('url') ?? '', config.adoBase);
     if (!url || !ATTACHMENT.test(url.pathname)) throw bad('That is not an attachment');
-    const res = await adoFetch(url.href, { accept: '*/*' });
-    const name = url.searchParams.get('fileName') ?? decodeURIComponent(url.pathname);
-    const type = imageType(name);
+    const res = await adoFetch(url.href.replace(STRAY_PERCENT, '%25'), { accept: '*/*' });
+    const type = imageType(url.searchParams.get('fileName') ?? url.pathname);
     return new Response(res.body, {
       headers: {
         'Content-Type': type ?? 'application/octet-stream',

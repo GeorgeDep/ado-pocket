@@ -19,6 +19,7 @@ type Spec = {
   comments?: { by: RawIdentity; text: Text; hoursAgo: number }[];
   changedHoursAgo?: number;
   prs?: number[];
+  links?: { rel: string; url: string }[];
   project?: string;
 };
 type BoardSpec = RawBoard & { team: string; level: string };
@@ -26,6 +27,7 @@ type BoardSpec = RawBoard & { team: string; level: string };
 export const STOREFRONT = '55555555-5555-4555-8555-000000000001';
 export const PAYMENTS = '55555555-5555-4555-8555-000000000002';
 export const PLATFORM = '55555555-5555-4555-8555-000000000003';
+const LOCKED_PROJECT = '88888888-8888-4888-8888-888888888888';
 const NO_LANE = '00000000-0000-0000-0000-000000000000';
 const EXPEDITE = '66666666-6666-4666-8666-000000000001';
 const ORDER = 'Microsoft.VSTS.Common.StackRank';
@@ -256,6 +258,28 @@ export function createFakeBoards(o: {
     [guid(3), o.picture('Payment page', '#1192e8')],
   ]);
 
+  function everyLink() {
+    const own = `${project.id}%2F${guid(9)}%2F`;
+    const hidden = `${base}/_apis/wit/workItems/9001`;
+    return [
+      { rel: 'Hyperlink', url: 'https://example.com/report?done=100%' },
+      { rel: 'AttachedFile', url: `${base}/_apis/wit/attachments/${guid(4)}` },
+      ...[
+        `Git/Commit/${own}4b825dc642cb6eb9a060e54bf8d69288fbee4904`,
+        `Git/Ref/${own}GBfeature%2F100%25`,
+        `Git/PullRequestId/${LOCKED_PROJECT}%2F${guid(9)}%2F7`,
+        `Git/PullRequestId/${own}404`,
+        'Git/PullRequestId/100%',
+        'Build/Build/9001',
+        `Wiki/WikiPage/${own}Discounts%2050%25`,
+        'VersionControl/Changeset/12',
+      ].map((path) => ({ rel: 'ArtifactLink', url: `vstfs:///${path}` })),
+      { rel: 'System.LinkTypes.Related', url: hidden },
+      { rel: 'System.LinkTypes.Hierarchy-Forward', url: hidden },
+      { rel: 'System.LinkTypes.Remote.Related', url: 'https://dev.azure.com/other/_apis/wit/workItems/12' },
+    ];
+  }
+
   const add = (...specs: Spec[]) => {
     for (const s of specs) tickets.set(s.id, s);
   };
@@ -372,6 +396,7 @@ export function createFakeBoards(o: {
         on: building?.doing,
         to: ana,
         parent: 4210,
+        links: everyLink(),
         description: {
           markdown: [
             '## Why',
@@ -605,6 +630,7 @@ export function createFakeBoards(o: {
     });
   });
   api.get(`/${project.name}/_apis/wit/workitemtypes`, (c) => c.json({ count: TYPES.length, value: TYPES }));
+  api.get(`/${LOCKED_PROJECT}/*`, (c) => c.text('', 401));
   api.get('/_apis/wit/workitems/:id', (c) => {
     const id = Number(c.req.param('id'));
     const found = tickets.get(id);
@@ -630,6 +656,7 @@ export function createFakeBoards(o: {
           .filter((t) => t.parent === id)
           .map((t) => link('System.LinkTypes.Hierarchy-Forward', t.id)),
         ...o.linkedPrs(id).map((url) => ({ rel: 'ArtifactLink', url, attributes: { name: 'Pull Request' } })),
+        ...(found.links ?? []),
       ],
     });
   });

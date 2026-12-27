@@ -134,6 +134,19 @@ test('describes a ticket in full', async () => {
   expect((await request('/api/tickets/1', { headers: { cookie } })).status).toBe(404);
 });
 
+test('a ticket opens whatever it links to', async () => {
+  boards.add({ id: 4401, type: 'Bug', title: 'Under a hidden one', state: 'New', parent: 9001 });
+  expect((await ok<Ticket>('/tickets/4401')).parent).toBeNull();
+  boards.tickets.delete(4401);
+  expect(await ok<Ticket>('/tickets/4322')).toMatchObject({
+    title: 'Pay with a saved card',
+    parent: { id: 4210 },
+    children: [],
+    prs: [],
+  });
+  expect(await ok<{ azure: string }>('/session')).toMatchObject({ azure: 'ok' });
+});
+
 test('ticket pictures open, and nothing else of a ticket does', async () => {
   const text = (await ok<Ticket>('/tickets/4321')).texts[0]?.content ?? '';
   const [, picture = ''] = /!\[Basket on a phone\]\(([^)]+)\)/.exec(text) ?? [];

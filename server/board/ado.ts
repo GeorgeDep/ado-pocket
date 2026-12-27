@@ -130,6 +130,6 @@ export const linkedPr = (owner: string, id: string) =>
     status: 'active' | 'completed' | 'abandoned';
     isDraft: boolean;
     repository: { name: string };
-  }>(`${owner}/_apis/git/pullrequests/${id}`);
+  }>(`${owner}/_apis/git/pullrequests/${id}`, { refusable: true });
 
 export const isRefused = (e: unknown) => e instanceof AdoError && [403, 404].includes(e.status);
