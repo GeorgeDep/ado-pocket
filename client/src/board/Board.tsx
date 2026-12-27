@@ -20,6 +20,7 @@ import { accepts, indexIn, inGroup, withEveryGroup } from './places';
 
 const PLACE = 'board-column';
 const STILL_MS = 120;
+const SPRINT_LINE = 18;
 
 const cardsOf = (column: BoardColumn) => column.groups.flatMap((g) => g.cards);
 
@@ -74,6 +75,15 @@ export function BoardMenu({ className }: { className: string }) {
   );
 }
 
+function onTwoLines(name: string) {
+  if (name.length <= SPRINT_LINE) return name;
+  const breaks = [...name.matchAll(/ /g)].map(({ index }) => index).reverse();
+  const longest = (at: number) => Math.max(at, name.length - at - 1);
+  const best = breaks.sort((a, b) => longest(a) - longest(b))[0];
+  if (best === undefined || longest(best) > SPRINT_LINE) return name;
+  return `${name.slice(0, best)}\n${name.slice(best + 1)}`;
+}
+
 type SprintProps = { team: Team; sprints: Sprint[]; choice: string; sprint: Sprint | undefined };
 
 function SprintMenu({ team, sprints, choice, sprint }: SprintProps) {
@@ -95,9 +105,15 @@ function SprintMenu({ team, sprints, choice, sprint }: SprintProps) {
   ];
   return (
     <Menu title="Choose a sprint" items={items} className={sprint ? 'sprint-pick on' : 'sprint-pick'}>
-      <IterationsIcon />
-      {(sprint || !phone) && <span className="ellipsis">{sprint?.name ?? 'All sprints'}</span>}
-      {!(phone && sprint) && <ChevronDownIcon size={12} />}
+      {phone && sprint ? (
+        <span>{onTwoLines(sprint.name)}</span>
+      ) : (
+        <>
+          <IterationsIcon />
+          {!phone && <span className="ellipsis">{sprint?.name ?? 'All sprints'}</span>}
+          <ChevronDownIcon size={12} />
+        </>
+      )}
     </Menu>
   );
 }
