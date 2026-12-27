@@ -75,6 +75,17 @@ test('goes from a run to a failed test, its picture, and back', async ({ app }) 
   await expect(here(page).getByText('3 failed tests')).toBeVisible();
 });
 
+test('shows all of a failed test in the run', async ({ app }) => {
+  const page = await app.open('/runs/9002');
+  const failed = here(page).getByRole('link', { name: /shows the total of an order/ });
+  const message = failed.locator('code');
+  await expect(message).toContainText('Received: "€ 0.00"');
+  for (const width of [390, 375, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await message.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+  }
+});
+
 test('opens pictures full screen, and back closes them', async ({ app }) => {
   const page = await app.open('/pr/101');
   await page.getByRole('button', { name: 'Open image: Before' }).tap();
@@ -126,6 +137,29 @@ test('rejects with a comment, then merges with a bypass', async ({ app }) => {
   await merge.getByRole('button', { name: 'Bypass and merge' }).tap();
   await expect(here(page).locator('.state')).toHaveText('Completed');
   expect((await app.writes()).map((w) => w.method)).toEqual(['POST', 'PUT', 'PATCH']);
+});
+
+test('keeps the buttons of the merge sheet inside its edges', async ({ app }) => {
+  const page = await app.open('/pr/101');
+  await here(page).getByRole('button', { name: 'Merge' }).tap();
+  const buttons = page
+    .getByRole('dialog', { name: 'Merge into main' })
+    .getByRole('button', { name: /^(Merge when ready|Bypass and merge)$/ });
+  await expect(buttons).toHaveCount(2);
+  for (const width of [390, 375, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const boxes = await buttons.evaluateAll((els) =>
+      els.map((el) => {
+        const { left, right } = el.getBoundingClientRect();
+        return { left, right, cut: el.scrollWidth > el.clientWidth };
+      }),
+    );
+    for (const { left, right, cut } of boxes) {
+      expect(left).toBeGreaterThanOrEqual(16);
+      expect(right).toBeLessThanOrEqual(width - 16);
+      expect(cut).toBe(false);
+    }
+  }
 });
 
 test('never scrolls sideways', async ({ app }) => {
