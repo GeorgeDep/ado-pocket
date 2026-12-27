@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './app';
+import { expect, reached, test } from './app';
 
 const here = (page: Page) => page.locator('.screen[data-place="here"]');
 
@@ -629,16 +629,19 @@ test('a long press offers to copy and share a pull request, and nothing of the b
     };
     Object.assign(navigator, { share: shared, canShare: () => true });
   });
+  await page.clock.install();
   await app.open('/');
   const row = here(page).getByRole('link', { name: /Spell out one hundred/ });
   await expect(row).toHaveCSS('-webkit-user-select', 'none');
   await expect(row).toHaveCSS('-webkit-user-drag', 'none');
 
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
   await touch(row, 'touchstart');
   await touch(row, 'touchmove', 30);
-  await page.waitForTimeout(700);
+  await page.clock.runFor(700);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await touch(row, 'touchend', 30)).toBe(true);
+  await page.clock.resume();
 
   await touch(row, 'touchstart');
   const sheet = page.getByRole('dialog', { name: /Spell out one hundred/ });
@@ -680,7 +683,7 @@ test('a held card is carried to the next column without anything of Safari in th
   expect(await send('touchmove', x + 102, y + 31)).toBe(false);
   await expect(page.locator('.card-air')).toBeVisible();
   expect(await send('touchmove', width - 6, y + 60)).toBe(true);
-  await expect(named(page, /^Ready/)).toHaveAttribute('aria-selected', 'true');
+  await reached(page, 'Ready');
   await send('touchmove', width / 2, y + 60);
   await expect(column(page, 'Ready').locator('.card-gap')).toBeVisible();
   expect(await send('touchend', width / 2, y + 60)).toBe(true);
