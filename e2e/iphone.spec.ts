@@ -207,9 +207,47 @@ test('keeps the filter and the tabs in place from section to section', async ({ 
   expect(await places('Filter pipelines', /^Deployments/)).toEqual(first);
   await section('Board');
   await expect(named(page, /^New/)).toBeVisible();
-  const button = await here(page).getByRole('button', { name: 'Choose a sprint' }).boundingBox();
-  expect(button?.x).toBe(0);
-  expect(await places('Filter board', /^New/)).toEqual(first.with(3, (first[3] ?? 0) + (button?.width ?? 0)));
+  expect(await places('Filter board', /^New/)).toEqual(first);
+});
+
+test.describe('with a sprint that has a long name', () => {
+  test.use({ serviceWorkers: 'block' });
+  for (const size of [75, 100, 130]) {
+    test(`shows a long sprint in the title at a text size of ${size} %`, async ({ app, page }) => {
+      await page.addInitScript((size) => {
+        const prefs = JSON.parse(localStorage.getItem('prefs') ?? '{}');
+        localStorage.setItem('prefs', JSON.stringify({ ...prefs, size }));
+      }, size);
+      await page.route(/\/api\/board\?/, async (route) => {
+        const response = await route.fetch();
+        const body = (await response.text()).replaceAll('"Sprint 24"', '"Northwind Platform Sprint 24"');
+        await route.fulfill({ response, body });
+      });
+      await app.open('/board');
+      const sprint = here(page).getByRole('button', { name: 'Choose a sprint' });
+      await sprint.tap();
+      await page.getByRole('menuitemradio', { name: /^Current/ }).tap();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      const name = sprint.getByText('Northwind Platform Sprint 24');
+      for (const width of [440, 390, 375, 320]) {
+        await page.setViewportSize({ width, height: 640 });
+        await expect(name).toBeInViewport({ ratio: 1 });
+        expect(await name.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+        const [bar, strip, button, settings] = await Promise.all(
+          [
+            here(page).locator('.nav-bar:visible'),
+            here(page).getByRole('tablist', { name: 'Columns' }),
+            sprint,
+            here(page).getByRole('button', { name: 'Settings' }),
+          ].map((part) => part.boundingBox()),
+        );
+        expect([strip?.x, strip?.width]).toEqual([0, width]);
+        expect(button?.height).toBeLessThanOrEqual(bar?.height ?? 0);
+        expect((button?.x ?? 0) + (button?.width ?? 0)).toBeLessThanOrEqual((settings?.x ?? 0) + 0.5);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      }
+    });
+  }
 });
 
 test('shows the status bar a new colour in front of an open sheet', async ({ app, page }) => {

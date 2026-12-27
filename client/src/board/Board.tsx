@@ -97,7 +97,7 @@ function SprintMenu({ team, sprints, choice, sprint }: SprintProps) {
     <Menu title="Choose a sprint" items={items} className={sprint ? 'sprint-pick on' : 'sprint-pick'}>
       <IterationsIcon />
       {(sprint || !phone) && <span className="ellipsis">{sprint?.name ?? 'All sprints'}</span>}
-      <ChevronDownIcon size={12} />
+      {!(phone && sprint) && <ChevronDownIcon size={12} />}
     </Menu>
   );
 }
@@ -170,6 +170,7 @@ export function BoardPane({ me, hidden, selected, tabs, onSettings }: Props) {
         <>
           <header className="nav-bar">
             <BoardMenu className="nav-title" />
+            {sprints}
             <button type="button" className="icon-button" aria-label="Settings" onClick={onSettings}>
               <GearIcon size={20} />
             </button>
@@ -186,12 +187,10 @@ export function BoardPane({ me, hidden, selected, tabs, onSettings }: Props) {
         </div>
       )}
       {query.isError && !board && <Failure error={query.error} onRetry={query.refetch} />}
-      {phone && waiting && <div className="board-strip">{sprints}</div>}
       {(waiting || (!board && !query.isError)) && <Bones rows={12} />}
       {board && !waiting && (
         <Columns
           key={`${board.team}/${board.level}/${sprint?.id}`}
-          sprints={sprints}
           board={board}
           columns={columns}
           filter={filter}
@@ -206,7 +205,6 @@ export function BoardPane({ me, hidden, selected, tabs, onSettings }: Props) {
 const countOf = (column: BoardColumn) => `${cardsOf(column).length}${column.more ? '+' : ''}`;
 
 type ColumnsProps = {
-  sprints: ReactNode;
   board: Board;
   columns: BoardColumn[];
   filter: string;
@@ -214,7 +212,7 @@ type ColumnsProps = {
   selected: number | null;
 };
 
-function Columns({ sprints, board, columns: current, filter, filtered, selected }: ColumnsProps) {
+function Columns({ board, columns: current, filter, filtered, selected }: ColumnsProps) {
   const phone = usePhone();
   const track = useRef<HTMLDivElement>(null);
   const names = useRef<HTMLDivElement>(null);
@@ -313,24 +311,21 @@ function Columns({ sprints, board, columns: current, filter, filtered, selected 
   return (
     <>
       {phone && (
-        <div className="board-strip">
-          {sprints}
-          <div className="board-names" role="tablist" aria-label="Columns" ref={names}>
-            {columns.map((c, i) => (
-              <button
-                key={c.id}
-                type="button"
-                role="tab"
-                aria-selected={i === at}
-                data-closed={(carried && !accepts(c, carried.card.type)) || undefined}
-                data-named={carried?.named === i || undefined}
-                onClick={() => go(i, 'smooth')}
-              >
-                {c.name}
-                <span className="count">{countOf(c)}</span>
-              </button>
-            ))}
-          </div>
+        <div className="board-names" role="tablist" aria-label="Columns" ref={names}>
+          {columns.map((c, i) => (
+            <button
+              key={c.id}
+              type="button"
+              role="tab"
+              aria-selected={i === at}
+              data-closed={(carried && !accepts(c, carried.card.type)) || undefined}
+              data-named={carried?.named === i || undefined}
+              onClick={() => go(i, 'smooth')}
+            >
+              {c.name}
+              <span className="count">{countOf(c)}</span>
+            </button>
+          ))}
         </div>
       )}
       <div

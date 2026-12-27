@@ -3599,28 +3599,54 @@ select:focus-visible {
     top: 25px;
   }
 
-  .board-strip {
-    display: flex;
+  .nav-bar .sprint-pick {
     flex: none;
-    height: 42px;
+    justify-content: center;
+    min-width: 44px;
+    max-width: 66%;
+    height: 44px;
   }
-  .board:has([data-here] > [data-scrolled]) .board-strip {
-    box-shadow: inset 0 -1px var(--line);
+  .nav-bar .sprint-pick:not(.on) {
+    gap: 4px;
   }
-  .board-strip .sprint-pick {
-    flex: none;
-    max-width: max(42%, min(132px, 54%));
-    padding: 0 10px 0 var(--edge);
-    border-right: 1px solid var(--line);
+  .nav-bar .sprint-pick.on {
+    padding: 0 4px 0 6px;
+  }
+  .nav-title:has(+ .sprint-pick.on) {
+    container-type: inline-size;
+  }
+  .nav-title:has(+ .sprint-pick.on) > :first-child {
+    display: none;
+  }
+  @container (max-width: 4.5rem) {
+    .nav-title:has(+ .sprint-pick.on) > :first-child {
+      display: block;
+    }
+    .nav-title:has(+ .sprint-pick.on) > :not(:first-child) {
+      display: none;
+    }
+  }
+  .nav-bar .sprint-pick .ellipsis {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    max-width: 126px;
+    font-size: var(--text-small);
+    line-height: 1.25;
+    text-align: left;
+    white-space: normal;
   }
   .board-names {
     position: relative;
     display: flex;
-    flex: 1;
-    min-width: 0;
+    flex: none;
+    height: 42px;
     padding: 0 calc(var(--edge) - 10px);
     overflow-x: auto;
     scrollbar-width: none;
+  }
+  .board:has([data-here] > [data-scrolled]) .board-names {
+    box-shadow: inset 0 -1px var(--line);
   }
   .board-names::-webkit-scrollbar {
     display: none;

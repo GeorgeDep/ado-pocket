@@ -451,32 +451,24 @@ test('undoing a move within a sprint puts the ticket back among those of other s
   await expect.poll(() => idsIn(page, 'New')).toEqual(before);
 });
 
-test('a card over the sprint button is over no column, not over a name behind the button', async ({
-  app,
-}) => {
+test('a card held at the left edge brings the first name back while a sprint is chosen', async ({ app }) => {
   const page = await app.open('/board');
   await narrow(page, 'Sprint 24');
-  await onBoard(page)
-    .getByRole('tab', { name: /Testing/ })
-    .tap();
+  const strip = onBoard(page).locator('.board-names');
+  await strip.getByRole('tab', { name: /Testing/ }).tap();
   await expect(chosen(page)).toHaveText(/Testing/);
+  await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
   await page.waitForTimeout(600);
   const touch = await finger(page);
   await touch.down(await middle(cardOf(page, 4315)));
   await expect(page.locator('.card-air')).toBeVisible();
-  await touch.move(await middle(onBoard(page).getByRole('button', { name: 'Choose a sprint' })));
-  await expect(page.locator('.board-names [data-named]')).toHaveCount(0);
-  await expect
-    .poll(() =>
-      onBoard(page)
-        .locator('.board-names')
-        .evaluate((el) => el.scrollLeft),
-    )
-    .toBe(0);
+  await touch.move({ x: 24, y: (await middle(strip)).y });
+  await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBe(0);
+  await expect(page.locator('.board-names [data-named]')).toHaveText(/^New/);
+  await reached(page, 'New');
   await touch.up();
-  await expect(page.locator('.card-air')).toHaveCount(0);
-  expect(await idsIn(page, 'Testing')).toEqual([4315]);
-  expect(await patches(app)).toBe(0);
+  await expect(page.getByText('Moved to New')).toBeVisible();
+  await expect.poll(() => idsIn(page, 'New')).toContain(4315);
 });
 
 test('a still press lifts a ticket, and opens the menu of a pull request in it', async ({ app }) => {
