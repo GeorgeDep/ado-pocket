@@ -2779,10 +2779,11 @@ dialog {
 input[role="switch"] {
   appearance: none;
   flex: none;
-  width: 38px;
-  aspect-ratio: 38 / 23;
+  box-sizing: content-box;
+  width: 34px;
+  height: 19px;
   padding: 2px;
-  border-radius: 12px;
+  border-radius: 99px;
   background: var(--faint);
   transition: background-color 180ms;
 }
@@ -3983,9 +3984,8 @@ select:focus-visible {
     --fixed-text: 15px;
   }
   input[role="switch"] {
-    width: 51px;
-    aspect-ratio: 51 / 31;
-    border-radius: 16px;
+    width: 47px;
+    height: 27px;
   }
   input[role="switch"]:checked {
     background: var(--good);
