@@ -335,6 +335,8 @@ priv fn done(mut s: State, call: Call, status: i32, body: [u8]) {
             if area.starts_with("general:") && call.path.ends_with("/threads") { if read<NewId>(status, body) is .Some(n) { s.reveal = .Some(Reveal { pr, thread: n.id, middle: false }) } }
             sent(mut s, area)
         }
+        .Said { area } => if read<SavedTicketComment>(status, body) is .Some(x) { comment_saved(mut s, area, x) }
+        .Unsaid { ticket, comment } => comment_gone(mut s, ticket, comment)
         .Resolve { area, pr: id, thread } => { sent(mut s, area); s.call(Call { method: "PATCH", path: "/api/prs/$id/threads/$thread", body: "{\"status\":\"fixed\"}" }) }
         .Applied { pr: id, thread } => with_pr(mut s, id, { mut p => { let _ = p.folds.remove(thread) } })
         .OpenPr => if read<NewId>(status, body) is .Some(n) { s.sheets = []; let _ = s.areas.remove("description"); s.load_prs(.active); open_pr(mut s, n.id) }

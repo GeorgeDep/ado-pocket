@@ -14,6 +14,25 @@ pub struct Fitting {
     pub size: u32 = USUAL
     priv spots: Vec<Spot> = []
     priv frames: u64 = 0
+    /// Asks to bring the comments of the ticket to the top.
+    pub reach: bool = false
+    priv ticket: TicketFit = TicketFit {}
+}
+
+pub const STORY: str = "page:ticket"
+pub const TALK: str = "page:talk"
+
+/// What was at the top of a ticket or of its comments, or the box being written in. The part `down` places after the
+/// start of `name` is the same one after the comments went beside the ticket or back below it, when `id` is gone.
+priv struct Held { id: ui.Id, name: str, down: u64, share: f32, under: Option<f32> }
+
+priv struct TicketFit {
+    held: Vec<Held> = []
+    writing: str = ""
+    /// Where both pages were left. While nobody scrolls, `held` stays what it is, so dragging there and back ends where it began.
+    left: Vec<f32> = []
+    waits: bool = false
+    frames: u64 = 0
 }
 
 pub fn State.zoom(s: State) -> f32 { s.prefs.size.to_f32() / 100.0 }
@@ -64,6 +83,107 @@ pub fn fit_size(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, look: Look
     }
     r.restore_slot(at, move w)
     r.wake_now()
+}
+
+/// Gives a ticket the width asked for. What is read and written in it stays where it is.
+pub fn fit_ticket(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look: Look, mut g: Rig) needs { ui.WindowHost } {
+    if look.ticket == s.prefs.ticketWidth && !g.fit.ticket.waits && !g.fit.reach { return }
+    let .Some(at) = r.find_slot(ui.app.MAIN) else { return }
+    let taken = r.take_slot(at)
+    let .Some(w) = move taken else { return }
+    if g.fit.ticket.waits {
+        if w.session.scene.frames != g.fit.ticket.frames {
+            g.fit.ticket.waits = false
+            hold(mut w.session.scene, look, g.fit.ticket.held)
+            g.fit.ticket.left = left_at(w.session.scene, look)
+            for h in g.fit.ticket.held { if h.under is .Some(_) && node_of(w.session.scene, h.id) is .None { s.orders.push(.Focus { area: h.name.clone() }) } }
+        }
+    } else if look.ticket != s.prefs.ticketWidth {
+        let writing = if on_ticket(s.typing()) { s.typing() } else { "" }
+        if g.fit.ticket.left != left_at(w.session.scene, look) || g.fit.ticket.writing != writing { g.fit.ticket.held = held_in(w.session.scene, look, writing); g.fit.ticket.writing = writing }
+        look.ticket = s.prefs.ticketWidth
+        g.fit.ticket.waits = true
+        g.fit.ticket.frames = w.session.scene.frames
+    } else {
+        g.fit.reach = false
+        if part_of(w.session.scene, look, "talk", 0) is .Some(i) { bring(mut w.session.scene, look, STORY, i, 20.0) }
+    }
+    w.session.invalidate()
+    r.restore_slot(at, move w)
+    r.wake_now()
+}
+
+priv fn left_at(scene: ui.Scene<Msg>, look: Look) -> Vec<f32> { [match look.spots.lookup_str(page) { .Some(id) => scene.eph.scroll_of(id), .None => -1.0 } for page in [STORY, TALK]] }
+
+priv fn part_of(scene: ui.Scene<Msg>, look: Look, name: str, down: u64) -> Option<u64> {
+    let at = look.anchors.find_index({ a => a.0 == name })?
+    let i = node_of(scene, look.anchors[at].1)?
+    .Some(if i + down < scene.slab.v.decl.end[i].to_u64() { i + down } else { i })
+}
+
+priv fn held_in(scene: ui.Scene<Msg>, look: Look, writing: str) -> Vec<Held> {
+    let out: Vec<Held> = []
+    for page in [STORY, TALK] {
+        let .Some(list) = look.spots.lookup_str(page) else { continue }
+        let .Some(i) = node_of(scene, list) else { continue }
+        let edge = scene.slab.laid.target[i].y + scene.eph.scroll_of(list)
+        if !writing.is_empty() && (page == TALK || !look.spots.contains_str(TALK)) { if part_of(scene, look, writing, 0) is .Some(j) {
+            out.push(Held { id: scene.slab.v.decl.id[j], name: writing.clone(), down: 0, share: 0.0, under: .Some(std.num.max(scene.slab.laid.target[j].y - edge, 0.0)) })
+            if page == TALK { continue }
+        } }
+        if scene.eph.scroll_of(list) <= 0.0 { continue }
+        let .Some(j) = first_shown(scene, i, edge) else { continue }
+        let row = scene.slab.laid.target[j]
+        let (name, down) = ("", 0u64)
+        for a in look.anchors { if node_of(scene, a.1) is .Some(n) { if n <= j && j < scene.slab.v.decl.end[n].to_u64() { name = a.0.clone(); down = j - n } } }
+        out.push(Held { id: scene.slab.v.decl.id[j], name, down, share: (edge - row.y) / row.h, under: .None })
+    }
+    out
+}
+
+priv fn first_shown(scene: ui.Scene<Msg>, root: u64, edge: f32) -> Option<u64> {
+    let found: Option<u64> = .None
+    let at = root
+    while true {
+        let next: Option<u64> = .None
+        let j = at + 1
+        while j < scene.slab.v.decl.end[at].to_u64() {
+            let row = scene.slab.laid.target[j]
+            if row.h > 0.0 && row.y + row.h > edge { next = .Some(j); break }
+            j = std.num.max(scene.slab.v.decl.end[j].to_u64(), j + 1)
+        }
+        let .Some(n) = next else { break }
+        found = next
+        if scene.slab.laid.target[n].y >= edge { break }
+        at = n
+    }
+    found
+}
+
+priv fn hold(mut scene: ui.Scene<Msg>, look: Look, held: Vec<Held>) {
+    let talk: Option<u64> = match look.spots.lookup_str(TALK) { .Some(id) => node_of(scene, id), .None => .None }
+    for h in held {
+        if talk is .None && h.under is .None && held.find_index({ x => x.under is .Some(_) }) is .Some(_) { continue }
+        let found = node_of(scene, h.id)
+        if found is .None { found = part_of(scene, look, h.name, h.down) }
+        let .Some(j) = found else { continue }
+        let page = match talk { .Some(t) => if j > t && j < scene.slab.v.decl.end[t].to_u64() { TALK } else { STORY }, .None => STORY }
+        let row = scene.slab.laid.target[j]
+        bring(mut scene, look, page, j, match h.under { .Some(u) => u, .None => -h.share * row.h })
+        if talk is .None { return }
+    }
+}
+
+/// Scrolls the page until the part is `under` its top, or as near as leaves a part that fits it whole.
+priv fn bring(mut scene: ui.Scene<Msg>, look: Look, page: str, part: u64, under: f32) {
+    let .Some(list) = look.spots.lookup_str(page) else { return }
+    let .Some(i) = node_of(scene, list) else { return }
+    let (frame, row) = (scene.slab.laid.target[i], scene.slab.laid.target[part])
+    let view = ui.engine.scroll_viewport_h(scene.slab.v.decl, i, frame)
+    let most = std.num.max(ui.engine.content_h_laid(scene.slab.v.decl, i, scene.slab.laid.target) - view, 0.0)
+    let to = row.y - frame.y - std.num.min(under, std.num.max(view - row.h, 0.0))
+    let _ = scene.eph.scroll_by(list, to - scene.eph.scroll_of(list), most, scene.now_ns)
+    scene.scroll_moved = true
 }
 
 pub fn node_of(scene: ui.Scene<Msg>, id: ui.Id) -> Option<u64> { scene.slab.v.decl.id.find_index({ x => x == id }) }

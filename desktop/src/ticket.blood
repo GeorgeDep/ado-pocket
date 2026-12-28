@@ -20,8 +20,30 @@ priv fn state_mark(look: Look, mut v: ui.View<Msg>, key: str, state: TicketState
     }
 }
 
+pub const WIDEST_TICKET: f32 = 1270.0
+pub const LEAST_TICKET: f32 = 430.0
+priv const LEAST_BOARD: f32 = 300.0
+/// From this width on, the comments are beside the ticket.
+priv const TWO: f32 = 896.0
+priv const TALK_HEAD: f32 = 20.0
+priv const SAID_HEAD: f32 = 24.0
+priv const SAID_PAD: f32 = 10.0
+
+pub fn ticket_width(asked: u32, room: f32) -> f32 {
+    let wanted = if asked == 0 { std.num.clamp(room * 0.44, LEAST_TICKET, 760.0) } else { asked.to_f32() }
+    std.f32.round(std.num.clamp(wanted, LEAST_TICKET, widest_ticket(room)))
+}
+
+fn widest_ticket(room: f32) -> f32 { std.num.clamp(room - LEAST_BOARD, LEAST_TICKET, WIDEST_TICKET) }
+
+pub fn toggle_widest(mut s: State, from: f32, room: f32) {
+    if from < widest_ticket(room) - 1.0 { s.narrower = s.prefs.ticketWidth; s.prefs.ticketWidth = WIDEST_TICKET.to_u32() } else { s.prefs.ticketWidth = s.narrower }
+}
+
 pub fn draw_ticket(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { Mac } {
     let .Some(t) = s.ticket else { return }
+    let talks: Option<u64> = match t.detail.value { .Some(d) => if d.canComment || !d.comments.is_empty() { .Some(d.comments.len()) } else { .None }, .None => .None }
+    let two = wide >= TWO && talks is .Some(_)
     v.row("head", ui.Box { w: .Fill, h: .Fixed(BOARD_HEAD - 1.0), gap: 6.0, align: .Center, pad: inset(INSET, 0.0, INSET - 6.0, 0.0) }) { mut v =>
         if t.detail.value is .Some(d) {
             type_icon(look, mut v, "type", d.r#type, 14.0)
@@ -29,36 +51,63 @@ pub fn draw_ticket(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) nee
         }
         v.spacer("mid", .Fill, .Fixed(1.0))
         v.row("tools", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
+            if !two && talks is .Some(n) { talk_button(look, mut v, n) }
             if t.detail.value is .Some(_) { menu_button(look, mut v, "more", "kebab-horizontal", "Ticket", .Ticket) }
             icon_button(look, mut v, "close", "x", "Close", .CloseTicket)
         }
     }
     rule(look, mut v, "head-line")
     match t.detail.value {
-        .Some(d) => ticket_page(mut look, mut v, s, d, std.num.min(wide - 2.0 * INSET, PAGE_WIDE))
+        .Some(d) => if two { side_by_side(mut look, mut v, s, d, wide) } else {
+            let page = std.num.min(wide - 2.0 * INSET, PAGE_WIDE)
+            v.row("body", ui.Box { w: .Fill, h: .Fill }) { mut v => story(mut look, mut v, d, page) { mut look, mut v => if talks is .Some(_) { v.spacer("talk-gap", .Fill, .Fixed(20.0)); rule(look, mut v, "talk-line"); v.spacer("talk-room", .Fill, .Fixed(14.0)); ticket_talk(mut look, mut v, s, d, page) } } }
+        }
         .None => if t.detail.why.is_empty() { bones(look, mut v, "bones", 14) } else { failure(look, mut v, "why", t.detail.why) }
     }
 }
 
-priv fn ticket_page(mut look: Look, mut v: ui.View<Msg>, s: State, d: Ticket, wide: f32) needs { Mac } {
+priv fn talk_button(look: Look, mut v: ui.View<Msg>, n: u64) {
     let p = look.p
+    v.row("talk", ui.Box { w: .Hug, min_w: 28.0, h: .Fixed(28.0), gap: 5.0, align: .Center, justify: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press), radius: 6.0 }) }) { mut v =>
+        v.on_click(.ShowTalk)
+        symbol(mut v, "icon", "comment", 14.0, p.muted)
+        if n > 0 { say(mut v, "n", "$n", regular(SMALL), p.muted) }
+    }
+    v.describe(0u8, if n > 0 { plural(n, "comment") } else { "Comment" })
+}
+
+priv fn side_by_side(mut look: Look, mut v: ui.View<Msg>, s: State, d: Ticket, wide: f32) needs { Mac } {
+    let right = std.f32.round(std.num.clamp(wide * 0.42, 340.0, 540.0))
+    v.row("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        story(mut look, mut v, d, wide - right - 1.0 - 2.0 * INSET) { _, _ => {} }
+        v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(look.p.line) }) })
+        look.spots.insert(TALK.clone(), v.scope_id().child("said${d.id}"))
+        look.spots.insert("talk-list", v.scope_id().child("said${d.id}"))
+        v.scroll("said${d.id}", ui.Box { w: .Fixed(right), h: .Fill }) { mut v =>
+            v.col("page", ui.Box { w: .Fill, h: .Hug, pad: inset(INSET, 20.0, INSET, 48.0) }) { mut v => ticket_talk(mut look, mut v, s, d, right - 2.0 * INSET) }
+        }
+    }
+}
+
+priv fn story(mut look: Look, mut v: ui.View<Msg>, d: Ticket, wide: f32, below: |mut Look, mut ui.View<Msg>| -> ()) needs { Mac } {
+    look.spots.insert(STORY.clone(), v.scope_id().child("ticket${d.id}"))
+    look.spots.insert("talk-list", v.scope_id().child("ticket${d.id}"))
     v.scroll("ticket${d.id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("page", ui.Box { w: .Fill, h: .Hug, pad: inset(INSET, 20.0, INSET, 48.0) }) { mut v =>
-            v.text_box("title", d.title, .Fixed(wide), .Hug, v.style(ui.Style { font: semibold(TITLE), color: .Some(p.text) }))
+            v.text_box("title", d.title, .Fixed(wide), .Hug, v.style(ui.Style { font: semibold(TITLE), color: .Some(look.p.text) }))
             v.spacer("title-gap", .Fill, .Fixed(8.0))
             byline(mut look, mut v, d, wide)
             for i in 0..d.texts.len() {
                 let x = d.texts[i]
                 v.spacer("text-gap$i", .Fill, .Fixed(16.0))
-                if x.name != "Description" { say(mut v, "text-name$i", x.name, semibold(HEADING), p.text); v.spacer("name-gap$i", .Fill, .Fixed(8.0)) }
+                if x.name != "Description" { say(mut v, "text-name$i", x.name, semibold(HEADING), look.p.text); v.spacer("name-gap$i", .Fill, .Fixed(8.0)) }
                 let _ = draw_text(mut look, mut v, "text$i", with_names(x.content, d.mentions, true), wide)
             }
             v.spacer("under", .Fill, .Fixed(6.0))
             if d.parent is .Some(up) { section_head(look, mut v, "Parent", wide, .None); ticket_row(look, mut v, "parent", up, wide) }
             if !d.children.is_empty() { section_head(look, mut v, "Children", wide, .None); for c in d.children { ticket_row(look, mut v, "child${c.id}", c, wide) } }
             if !d.prs.is_empty() { section_head(look, mut v, "Pull requests", wide, .None); for x in d.prs { ticket_pr(look, mut v, x, wide) } }
-            if !d.comments.is_empty() { v.spacer("comments-gap", .Fill, .Fixed(20.0)) }
-            v.col("comments", ui.Box { w: .Fixed(wide), h: .Hug, gap: 12.0 }) { mut v => for c in d.comments { ticket_comment(mut look, mut v, s, d, c, wide) } }
+            below(mut look, mut v)
         }
     }
 }
@@ -109,15 +158,118 @@ priv fn ticket_pr(look: Look, mut v: ui.View<Msg>, x: TicketPr, wide: f32) {
     }
 }
 
-priv fn ticket_comment(mut look: Look, mut v: ui.View<Msg>, s: State, d: Ticket, c: TicketComment, wide: f32) needs { Mac } {
-    v.row("comment${c.id}", ui.Box { w: .Fixed(wide), h: .Hug, gap: 10.0, pad: ui.Insets.xy(13.0, 11.0), style: v.style(card_style(look)) }) { mut v =>
-        avatar(mut look, mut v, "who", c.author, 24.0)
-        v.col("main", ui.Box { w: .Fixed(wide - 60.0), h: .Hug, gap: 2.0 }) { mut v =>
-            v.row("head", ui.Box { w: .Fill, h: .Fixed(24.0), gap: 7.0, align: .Center }) { mut v =>
-                say(mut v, "name", c.author.name, semibold(BODY), look.p.text)
-                say(mut v, "age", s.clock.age(c.createdAt), regular(SMALL), look.p.muted)
+pub fn in_order(comments: [TicketComment], newest: bool) -> Vec<TicketComment> {
+    let n = comments.len()
+    [comments[if newest { n - 1 - i } else { i }].clone() for i in 0..n]
+}
+
+pub fn State.ticket_people(s: State) -> Vec<Person> {
+    let .Some(t) = s.ticket else { return [] }
+    let .Some(d) = t.detail.value else { return [] }
+    let out: Vec<Person> = []
+    for i in 0..d.comments.len() { out.push(d.comments[d.comments.len() - 1 - i].author.clone()) }
+    if d.assignee is .Some(x) { out.push(x.clone()) }
+    d.mentions.for_each { id, name => out.push(Person { id: id.clone(), name: name.clone() }) }
+    out
+}
+
+pub fn comment_saved(mut s: State, area: str, saved: SavedTicketComment) {
+    if area.starts_with("ticket:") { s.areas.modify(area, { mut a => a = TextArea { focused: a.focused, rev: a.rev + 1 } }) } else { s.unwrite(area) }
+    let id = std.text.parse_u64(area_parts(area)[1]) ?? 0
+    let .Some(d) = s.ticket_shown(id) else { return }
+    saved.mentions.for_each { person, name => d.mentions.insert(person.clone(), name.clone()) }
+    if d.comments.find_index({ c => c.id == saved.comment.id }) is .Some(at) { d.comments[at] = saved.comment.clone() } else { d.comments.push(saved.comment.clone()) }
+    change_ticket(mut s, d)
+}
+
+pub fn comment_gone(mut s: State, ticket: u64, comment: u64) {
+    let .Some(d) = s.ticket_shown(ticket) else { return }
+    d.comments.retain({ c => c.id != comment })
+    change_ticket(mut s, d)
+}
+
+priv fn State.ticket_shown(s: State, id: u64) -> Option<Ticket> {
+    let .Some(t) = s.ticket else { return .None }
+    if t.id == id { t.detail.value.clone() } else { .None }
+}
+
+/// Also asks for the ticket again: an answer that was on its way does not know of the change yet.
+priv fn change_ticket(mut s: State, d: Ticket) {
+    edit(mut s.ticket, { mut t => t.detail.value = .Some(d.clone()); t.detail.rev += 1 })
+    s.load_ticket()
+}
+
+priv fn ticket_talk(mut look: Look, mut v: ui.View<Msg>, s: State, d: Ticket, wide: f32) needs { Mac } {
+    let newest = s.prefs.newestFirst
+    look.spots.insert("talk", v.scope_id().child("talk"))
+    look.talk.made = s.talk_made("ticket${d.id}", wide)
+    look.talk.wide = wide
+    v.col("talk", ui.Box { w: .Fixed(wide), h: .Hug, gap: TALK_GAP }) { mut v =>
+        look.anchors = [("talk", v.scope_id())]
+        v.row("head", ui.Box { w: .Fill, h: .Fixed(TALK_HEAD), gap: 8.0, align: .Center }) { mut v =>
+            say(mut v, "title", "Comments", semibold(HEADING), look.p.text)
+            if !d.comments.is_empty() { badge(look, mut v, "n", "${d.comments.len()}") }
+        }
+        let area = "ticket:${d.id}"
+        if d.canComment && newest { ticket_box(mut look, mut v, "box", s, area, "Comment", wide, Ways { main: "Comment", cancel: false }) }
+        if !d.comments.is_empty() {
+            v.col("card", ui.Box { w: .Fixed(wide), h: .Hug, pad: ui.Insets.all(1.0), style: v.style(card_style(look)) }) { mut v =>
+                let all = in_order(d.comments, newest)
+                for i in 0..all.len() {
+                    if i > 0 { rule(look, mut v, "line${all[i].id}") }
+                    ticket_comment(mut look, mut v, s, d, all[i], wide - 2.0)
+                }
             }
-            let _ = draw_text(mut look, mut v, "text", with_names(c.content, d.mentions, true), wide - 60.0)
+        }
+        if d.canComment && !newest { ticket_box(mut look, mut v, "box", s, area, "Comment", wide, Ways { main: "Comment", cancel: false }) }
+    }
+}
+
+pub fn ticket_rows(mut look: Look, s: State, d: Ticket, wide: f32) -> Vec<TalkRow> needs { Mac } {
+    let out: Vec<TalkRow> = [TalkRow { key: "head", top: 0.0, tall: TALK_HEAD }]
+    let top = TALK_HEAD + TALK_GAP
+    if d.canComment { let tall = composer_height(mut look, s, "ticket:${d.id}", wide); out.push(TalkRow { key: "new", top, tall }); top += tall + TALK_GAP }
+    top += 1.0
+    for c in in_order(d.comments, true) {
+        let area = "ticket-edit:${d.id}:${c.id}"
+        let w = said_wide(wide - 2.0)
+        let body = if s.writes(area) && d.canComment { composer_height(mut look, s, area, w) } else { text_height(mut look, with_names(c.content, d.mentions, true), w) }
+        let tall = 2.0 * SAID_PAD + SAID_HEAD + said_gap(wide - 2.0) + body
+        out.push(TalkRow { key: "comment${c.id}", top, tall })
+        top += tall + 1.0
+    }
+    out
+}
+
+priv fn is_narrow(wide: f32) -> bool { wide <= 480.0 }
+priv fn said_wide(wide: f32) -> f32 { if is_narrow(wide) { wide - 24.0 } else { wide - 58.0 } }
+priv fn said_gap(wide: f32) -> f32 { if is_narrow(wide) { 4.0 } else { 2.0 } }
+
+priv fn ticket_box(mut look: Look, mut v: ui.View<Msg>, key: str, s: State, area: str, hint: str, wide: f32, ways: Ways) needs { Mac } {
+    look.anchors.push((area.clone(), v.scope_id().child(key)))
+    draw_composer(mut look, mut v, key, s, area, hint, wide, ways)
+}
+
+priv fn ticket_comment(mut look: Look, mut v: ui.View<Msg>, s: State, d: Ticket, c: TicketComment, wide: f32) needs { Mac } {
+    let q = look.p
+    let narrow = is_narrow(wide)
+    let w = said_wide(wide)
+    let key = "comment${c.id}"
+    look.anchors.push((key.clone(), v.scope_id().child(key)))
+    v.col(key, ui.Box { w: .Fixed(wide), h: .Hug, gap: said_gap(wide), pad: ui.Insets.xy(12.0, SAID_PAD) }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, h: .Fixed(SAID_HEAD), gap: 10.0, align: .Center }) { mut v =>
+            avatar(mut look, mut v, "who", c.author, 24.0)
+            v.row("said", ui.Box { w: .Fill, h: .Fill, gap: 7.0, align: .Center }) { mut v =>
+                let age = "${s.clock.age(c.createdAt)}${if c.edited { ", edited" } else { "" }}"
+                say(mut v, "name", look.widths.cut(c.author.name, semibold(BODY), wide - 100.0 - look.widths.of(age, regular(SMALL))), semibold(BODY), q.text)
+                say(mut v, "age", age, regular(SMALL), q.muted)
+            }
+            if c.mine && d.canComment { menu_button(look, mut v, "more", "kebab-horizontal", "Comment", .Said { comment: c.id }, 24.0) }
+        }
+        v.col("body", ui.Box { w: .Fill, h: .Hug, pad: inset(if narrow { 0.0 } else { 34.0 }, 0.0, 0.0, 0.0) }) { mut v =>
+            let area = "ticket-edit:${d.id}:${c.id}"
+            if s.writes(area) && d.canComment { ticket_box(mut look, mut v, "edit", s, area, "Edit comment", w, Ways { main: "Save" }) }
+            else { let _ = draw_text(mut look, mut v, "text", with_names(c.content, d.mentions, true), w) }
         }
     }
 }

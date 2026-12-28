@@ -19,7 +19,7 @@ pub struct TalkLook {
 @derive(Copy)
 pub struct Reveal { pub pr: u64, pub thread: u64, pub middle: bool }
 
-priv const TALK_GAP: f32 = 12.0
+pub const TALK_GAP: f32 = 12.0
 priv const EVENT: f32 = 20.0
 
 priv fn last_said(t: Thread) -> str { t.comments[t.comments.len() - 1].createdAt.clone() }
@@ -74,11 +74,11 @@ priv fn talk_rows(mut look: Look, s: State, p: PrView, d: PrDetail, wide: f32) -
     out
 }
 
-priv fn State.talk_made(s: State, id: u64, wide: f32) -> str { "$id $wide ${s.prefs.newestFirst} ${s.prefs.size}" }
+pub fn State.talk_made(s: State, name: str, wide: f32) -> str { "$name $wide ${s.prefs.newestFirst} ${s.prefs.size}" }
 
 pub fn draw_talk(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrDetail, wide: f32) needs { Mac } {
     look.spots.insert("talk", v.scope_id().child("timeline"))
-    look.talk.made = s.talk_made(d.id, wide)
+    look.talk.made = s.talk_made("${d.id}", wide)
     look.talk.wide = wide
     look.talk.drawn = talk_rows(mut look, s, p, d, wide)
     v.col("timeline", ui.Box { w: .Fill, h: .Hug, gap: TALK_GAP }) { mut v =>
@@ -111,7 +111,8 @@ pub fn row_of(area: str) -> str {
     let parts = area_parts(area)
     if parts.len() < 2 { return "" }
     match parts[0].clone() {
-        "general" => "new"
+        "general" | "ticket" => "new"
+        "ticket-edit" => if parts.len() < 3 { "" } else { "comment${parts[2]}" }
         "reply" | "edit" | "draft" => if parts.len() < 3 { "" } else if parts[0] == "draft" { "draft${parts[2]}" } else { "thread${parts[2]}" }
         _ => ""
     }
@@ -143,12 +144,14 @@ priv fn shift_of(was: [TalkRow], now: [TalkRow], area: str, from: f32, view: f32
 /// Runs between two frames, so what is above can come, go or fold without a frame in which the rest has moved.
 pub fn hold_talk(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look: Look) needs { ui.WindowHost, Mac } {
     let id: u64 = match s.pr { .Some(p) => if s.section is .prs && p.file is .None && p.reading is .None { p.id } else { 0 }, .None => 0 }
+    let ticket: Option<Ticket> = match s.ticket { .Some(t) => if s.section is .board { t.detail.value.clone() } else { .None }, .None => .None }
+    let name = match ticket { .Some(d) => "ticket${d.id}", .None => if id == 0 { "" } else { "$id" } }
     let list = look.spots.lookup_str("talk-list")
     let column = look.spots.lookup_str("talk")
     if !s.prefs.newestFirst { s.reveal = .None }
-    if !s.prefs.newestFirst || id == 0 || list is .None || column is .None || look.talk.made != s.talk_made(id, look.talk.wide) { s.scrolled = false; return }
+    if !s.prefs.newestFirst || name.is_empty() || list is .None || column is .None || look.talk.made != s.talk_made(name, look.talk.wide) { s.scrolled = false; return }
     let now: Vec<TalkRow> = []
-    if s.pr is .Some(p) { if p.detail.value is .Some(d) { now = talk_rows(mut look, s, p, d, look.talk.wide) } }
+    if ticket is .Some(d) { now = ticket_rows(mut look, s, d, look.talk.wide) } else if s.pr is .Some(p) { if p.detail.value is .Some(d) { now = talk_rows(mut look, s, p, d, look.talk.wide) } }
     let same = look.talk.held_for == look.talk.made
     let was = std.mem.replace(mut look.talk.held, [x.clone() for x in now])
     look.talk.held_for = look.talk.made.clone()
@@ -165,7 +168,7 @@ pub fn hold_talk(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look:
         let above = if same { start - look.talk.start } else { 0.0 }
         look.talk.start = start
         let from = y - start + above
-        if s.scrolled && y <= 0.0 { edit(mut s.pr, { mut p => p.touched = false }) }
+        if s.scrolled && y <= 0.0 && id != 0 { edit(mut s.pr, { mut p => p.touched = false }) }
         s.scrolled = y > 0.0
         let (px, py) = (w.session.scene.eph.pointer_x, w.session.scene.eph.pointer_y)
         let over = px >= frame.x && px < frame.x + frame.w && py >= frame.y && py < frame.y + frame.h

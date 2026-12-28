@@ -146,13 +146,7 @@ priv fn review_box(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: 
     let a = s.areas.lookup_str(area) ?? TextArea {}
     let people = s.suggested(area)
     v.col("review", ui.Box { w: .Fixed(wide), h: .Hug, style: v.style(ui.Style { bg: .Some(q.bg), border: .Some(if a.focused { q.accent } else { q.field_line }), border_w: 1.0, radius: 8.0, clip_children: true }) }) { mut v =>
-        for i in 0..people.len() {
-            v.row_at("person", i, ui.Box { w: .Fill, h: .Fixed(28.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(row_style(look, i == 0)) }) { mut v =>
-                v.on_click(.Mention { area: area.clone(), person: people[i].clone() })
-                avatar(mut look, mut v, "who", people[i], 18.0)
-                fit(mut v, "name", people[i].name, regular(BODY), if i == 0 { q.on_accent } else { q.text })
-            }
-        }
+        draw_people(mut look, mut v, area, people)
         let _ = draw_area(mut look, mut v, "text", area, "Comment", a, wide - 2.0, 2)
         v.row("bar", ui.Box { w: .Fill, h: .Fixed(42.0), gap: 6.0, align: .Center, pad: ui.Insets.xy(7.0, 0.0) }) { mut v =>
             let busy = !s.uploading.is_empty() || s.sending("/api/prs/${d.id}/review")

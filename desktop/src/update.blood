@@ -85,6 +85,10 @@ pub fn handle(mut s: State, move m: Msg) {
         .Section { to } => { s.carry = .None; if to is .board { show_board(mut s) } else { s.section = to }; s.filtering = false; s.finding = false; s.swipe = .None }
         .OpenTicket { id } => open_ticket(mut s, id)
         .CloseTicket => s.ticket = .None
+        .Pressing { on } => s.keeps = if on { s.typing() } else { "" }
+        .TicketWidth { to } => s.prefs.ticketWidth = to
+        .WidestTicket { from, room } => toggle_widest(mut s, from, room)
+        .ShowTalk => s.orders.push(.ShowTalk)
         .Slide { column, by, over } => { let at = s.slide(column); s.slides.insert(column.clone(), Wheel { y: at.y + by }); s.over_board = over }
         .OverBoard { at } => s.over_board = at
         .Drag { column, by } => { let at = s.slide(column); s.slides.insert(column.clone(), Wheel { y: at.y, drag: by }) }
@@ -143,7 +147,8 @@ pub fn handle(mut s: State, move m: Msg) {
             let id = area_parts(area)
             if id.len() < 2 { return }
             if !s.uploading.contains(area) { s.uploading.push(area.clone()) }
-            s.net.ask(.Upload { area: area.clone() }, "POST", "/api/prs/${id[1]}/attachments?name=${encode(name)}", .Bytes { data: data.clone() })
+            let of = if on_ticket(area) { "tickets" } else { "prs" }
+            s.net.ask(.Upload { area: area.clone() }, "POST", "/api/$of/${id[1]}/attachments?name=${encode(name)}", .Bytes { data: data.clone() })
         }
         .Write { area, first } => {
             if !s.writing.contains(area) { s.writing.push(area.clone()) }
@@ -153,7 +158,7 @@ pub fn handle(mut s: State, move m: Msg) {
         }
         .Unwrite { area } => s.unwrite(area)
         .Send { area, how } => send(mut s, area, how)
-        .Mention { area, person } => mention(mut s, area, person)
+        .Mention { area, person } => { s.keeps = ""; mention(mut s, area, person) }
 
         .OpenMenu { at, menu } => s.menu = .Some(menu_of(s, at, menu))
         .CloseMenu => s.menu = .None
@@ -333,13 +338,13 @@ priv fn updated(mut s: State, ok: bool, why: str) {
 
 pub fn State.is_mid_way(s: State) -> bool {
     if !s.sheets.is_empty() || !s.typing().is_empty() { return true }
-    for name in s.areas.keys_view() { if name.starts_with("edit:") { return true } }
+    for name in s.areas.keys_view() { if name.starts_with("edit:") || name.starts_with("ticket-edit:") { return true } }
     false
 }
 
 pub fn State.unsent(s: State) -> Vec<Unsent> {
     let all: Vec<Unsent> = []
-    s.areas.for_each { name, a => if (name.starts_with("new:") || name.starts_with("reply:") || name.starts_with("review:") || name.starts_with("general:")) && !a.text.trim().is_empty() { all.push(Unsent { area: name.clone(), text: a.text.clone() }) } }
+    s.areas.for_each { name, a => if (name.starts_with("new:") || name.starts_with("reply:") || name.starts_with("review:") || name.starts_with("general:") || name.starts_with("ticket:")) && !a.text.trim().is_empty() { all.push(Unsent { area: name.clone(), text: a.text.clone() }) } }
     all.sort_by({ a, b => a.area.cmp(b.area) })
     all
 }
@@ -567,6 +572,9 @@ priv fn choose(mut s: State, at: u64) {
         handle(mut s, move next)
     }
 }
+
+/// Whether what is written in `area` is a comment on a ticket, new or edited.
+pub fn on_ticket(area: str) -> bool { area.starts_with("ticket:") || area.starts_with("ticket-edit:") }
 
 pub fn area_parts(area: str) -> Vec<str> { [p.clone() for p in area.split(":")] }
 

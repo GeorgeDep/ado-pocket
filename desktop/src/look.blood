@@ -46,6 +46,10 @@ pub struct Look {
     pub talk: TalkLook = TalkLook {}
     pub spots: Map<str, ui.Id> = std.Map.new<str, ui.Id>()
     pub bar: BarRoom = BarRoom {}
+    /// The width asked for a ticket that the drawing goes by.
+    pub ticket: u32 = 0
+    /// The comments and boxes of a ticket, which are elsewhere once they are beside it.
+    pub anchors: Vec<(str, ui.Id)> = []
 }
 
 @derive(Copy, Eq)

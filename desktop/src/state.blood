@@ -43,6 +43,8 @@ pub struct Prefs {
     pub listOpen: bool = true
     pub listWidth: u32 = 280
     pub filesWidth: u32 = 310
+    /// 0 until it is dragged.
+    pub ticketWidth: u32 = 0
     pub skipped: str = ""
 }
 
@@ -108,6 +110,8 @@ pub enum Then {
     Stay
     CloseSheet
     Sent { area: str }
+    Said { area: str }
+    Unsaid { ticket: u64, comment: u64 }
     Resolve { area: str, pr: u64, thread: u64 }
     Applied { pr: u64, thread: u64 }
     OpenPr
@@ -330,6 +334,8 @@ pub struct State {
     pub board_asked: i64 = 0
     pub sprints: Vec<Sprint> = []
     pub ticket: Option<TicketView> = .None
+    /// The width a ticket goes back to from its widest.
+    pub narrower: u32 = 0
     /// How far each column was scrolled so far, by its id; the board itself, sideways, has an empty one.
     pub slides: Map<str, Wheel> = std.Map.new<str, Wheel>()
     pub moves: Vec<Made> = []
@@ -344,6 +350,8 @@ pub struct State {
     pub texts: Map<str, str> = std.Map.new<str, str>()
     pub areas: Map<str, TextArea> = std.Map.new<str, TextArea>()
     pub writing: Vec<str> = []
+    /// The box that keeps the keyboard while an edge or a person to mention is pressed.
+    pub keeps: str = ""
     pub uploading: Vec<str> = []
     pub busy: Vec<str> = []
     pub menu: Option<Menu> = .None
@@ -396,6 +404,7 @@ pub enum Order {
     Notify { title: str, body: str, path: str }
     /// Puts the keyboard in a composer or, as `field:NAME`, in a field.
     Focus { area: str }
+    ShowTalk
     Show
     Look
 }
@@ -502,6 +511,10 @@ pub enum Msg {
     ToggleStage { id: str }
     OpenTicket { id: u64 }
     CloseTicket
+    TicketWidth { to: u32 }
+    Pressing { on: bool }
+    WidestTicket { from: f32, room: f32 }
+    ShowTalk
     Slide { column: str, by: f32, over: Option<(f32, f32)> = .None }
     Drag { column: str, by: Option<f32> }
     OverBoard { at: Option<(f32, f32)> }
@@ -552,6 +565,7 @@ pub enum MenuKind {
     Board
     Sprint
     Ticket
+    Said { comment: u64 }
     Move { id: u64 }
 }
 

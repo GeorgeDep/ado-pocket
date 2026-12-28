@@ -58,6 +58,7 @@ pub fn run_turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look: 
         if n != g.badge { g.badge = n; let _ = try ui.desktop.set_dock_badge(if n > 0 { .Some("$n") } else { .None }) }
     }
     fit_size(mut r, mut s, look, mut g)
+    fit_ticket(mut r, mut s, mut look, mut g)
     hold_talk(mut r, mut s, mut look)
     save(mut s, g)
     true
@@ -217,6 +218,7 @@ priv fn obey(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look: Loo
         .Relaunch => { save(mut s, g); Mac.relaunch(); r.request_quit() }
         .Notify { title, body, path } => if g.live { let _ = try ui.desktop.notify(ui.desktop.Notification { title: title.clone(), body: body.clone(), identifier: .Some(path.clone()) }) }
         .Focus { area } => if look.spots.lookup_str(area) is .Some(id) { post(mut r, mut s, .FocusAt { id }) } else { s.later.push((area.clone(), 3)) }
+        .ShowTalk => g.fit.reach = true
         .Show => if g.live { Mac.show() }
         .Look => s.net.ask(.Feed, "GET", FEED)
     }

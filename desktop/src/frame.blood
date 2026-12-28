@@ -7,6 +7,7 @@ priv const HANDLE: f32 = 7.0
 pub fn draw(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
     look.dress(s)
     look.spots = std.Map.new<str, ui.Id>()
+    look.anchors = []
     let p = look.p
     keys(look, mut v, s)
     look.marked = .None
@@ -209,10 +210,11 @@ priv fn columns(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
     }
 }
 
-priv fn handle_at(mut v: ui.View<Msg>, key: str, x: f32, moved: |f32| -> Msg) {
+pub fn handle_at(mut v: ui.View<Msg>, key: str, x: f32, moved: |f32| -> Msg, twice: Option<Msg> = .None) {
     v.row(key, ui.Box { w: .Fixed(x + HANDLE), h: .Fill, pad: inset(x, 0.0, 0.0, 0.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
         v.rect("grip", ui.Box { w: .Fixed(HANDLE), h: .Fill, style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(clear()), pressed_bg: .Some(clear()) }) })
-        v.on_drag { e => if e.kind is .Move { .Some(moved(e.x)) } else { .None } }
+        v.on_drag { e => match e.kind { .Move => if e.x != e.start_x { .Some(moved(e.rect.x + 3.0 + e.x - e.start_x)) } else { .None }, .Start => .Some(.Pressing { on: true }), _ => .Some(.Pressing { on: false }) } }
+        if twice is .Some(msg) { v.on_input { move e => match e.kind { .Down { button: .Left, clicks: 2 } => .Send(msg.clone()), _ => .Pass } } }
         v.decorative()
     }
 }
