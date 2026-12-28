@@ -3,8 +3,9 @@ import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, use
 import { flushSync } from 'react-dom';
 import { suggestionBlock, suggestionsIn } from '../../shared/suggestions';
 import type { Person } from '../../shared/types';
-import { call, usePeople } from './api';
+import { usePeople } from './api';
 import { usePrefs } from './prefs';
+import { useSpace } from './space';
 import { Avatar } from './ui/bits';
 import { toast } from './ui/Toast';
 
@@ -26,14 +27,8 @@ type Props = {
 };
 type Submit = (content: string) => Promise<unknown>;
 
-const saved = {
-  read: (key: string) => localStorage.getItem(`text:${key}`),
-  write: (key: string, value: string) =>
-    value ? localStorage.setItem(`text:${key}`, value) : localStorage.removeItem(`text:${key}`),
-};
-
-export const isUnsent = (storageKey: string) => saved.read(storageKey) !== null;
-export const forgetUnsent = (storageKey: string) => saved.write(storageKey, '');
+/** Where the text that is not sent yet is kept in the storage of the space. */
+export const unsentAt = (storageKey: string) => `text:${storageKey}`;
 
 export function toNames(content: string, mentions: Record<string, string>): string {
   return content.replace(/@<([0-9A-F-]{36})>/gi, (raw, id: string) => {
@@ -88,7 +83,9 @@ export function Composer(props: Props) {
     onCancel,
     actions,
   } = props;
-  const [text, setText] = useState(() => saved.read(storageKey) ?? initial);
+  const { call, storage } = useSpace();
+  const keep = (value: string) => storage.set(unsentAt(storageKey), value || null);
+  const [text, setText] = useState(() => storage.get(unsentAt(storageKey)) ?? initial);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(0);
   const [query, setQuery] = useState<string | null>(null);
@@ -102,7 +99,7 @@ export function Composer(props: Props) {
 
   const update = (value: string) => {
     setText(value);
-    saved.write(storageKey, value === initial ? '' : value);
+    keep(value === initial ? '' : value);
   };
   useLayoutEffect(() => {
     if (area.current) fit(area.current);
@@ -120,7 +117,7 @@ export function Composer(props: Props) {
   }, []);
   useAboveKeyboard(box);
 
-  const written = () => area.current?.value ?? saved.read(storageKey) ?? initial;
+  const written = () => area.current?.value ?? storage.get(unsentAt(storageKey)) ?? initial;
   const replace = (from: number, to: number, piece: string) => {
     const el = area.current;
     const now = written();
@@ -173,7 +170,7 @@ export function Composer(props: Props) {
     setBusy(true);
     try {
       await fn(content);
-      saved.write(storageKey, '');
+      keep('');
       setText('');
     } catch {
       // Whoever sends it tells why it failed, and the text stays.

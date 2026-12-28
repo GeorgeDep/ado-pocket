@@ -1,23 +1,23 @@
 import { GitPullRequestIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useState } from 'react';
-import type { Session } from '../../shared/types';
-import { call, queryClient } from './api';
+import type { Entrance } from '../../shared/types';
 import { addPasskey, signIn } from './auth';
+import { call, refreshEntrance } from './entrance';
 import { onPhone } from './Install';
 import { installed } from './notifications';
-import { navigate, useRoute } from './router';
+import { enterApp, useDoorway } from './router';
 
-export function SignIn({ session, setup }: { session: Session; setup: boolean }) {
+export function SignIn({ entrance, setup }: { entrance: Entrance; setup: boolean }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const code = setup ? window.location.hash.slice(1) : '';
-  const first = Boolean(code) && session.needsSetup;
+  const first = Boolean(code) && entrance.needsSetup;
   const go = async () => {
     setBusy(true);
     setError('');
     try {
       await (first ? addPasskey(code) : signIn());
-      if (setup) navigate('/', { replace: true, animate: false });
+      if (setup) enterApp();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -25,7 +25,7 @@ export function SignIn({ session, setup }: { session: Session; setup: boolean })
   };
   return (
     <Front title="ADO Pocket" error={error}>
-      {session.needsSetup && !first ? (
+      {entrance.needsSetup && !first ? (
         <p>Open the setup link to add the first passkey</p>
       ) : (
         <button type="button" className="button primary big" disabled={busy} onClick={go}>
@@ -57,7 +57,7 @@ let carried = (pathname === '/' && new URLSearchParams(search).get('join')) || '
 
 /** Lets this device in with a code from the Mac app: scanned, carried by the Home Screen icon, or typed. */
 export function Join() {
-  const { phone } = useRoute();
+  const { phone } = useDoorway();
   const [given] = useState(() => (phone === 'join' ? window.location.hash.slice(1) : carried));
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
@@ -69,8 +69,8 @@ export function Join() {
     try {
       const { next } = await call<{ next: string }>('POST', '/join', { code: value });
       if (onPhone && !installed) return window.location.replace(`/install?join=${next}`);
-      navigate('/', { replace: true, animate: false });
-      await queryClient.invalidateQueries();
+      enterApp();
+      await refreshEntrance();
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

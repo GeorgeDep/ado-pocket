@@ -399,6 +399,17 @@ svg {
   object-fit: cover;
 }
 
+.space-tile {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 25%;
+  background: oklch(52% 0.13 calc(var(--hue) * 45deg + 25deg));
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .checkbox {
   display: grid;
   place-items: center;
@@ -754,7 +765,7 @@ svg {
   flex: none;
 }
 .toolbar-button:hover:not(:disabled),
-.toolbar-button[aria-expanded="true"] {
+.toolbar-button:is([aria-expanded="true"], [data-menu-open]) {
   background: var(--press);
   color: var(--text);
 }
@@ -2865,6 +2876,15 @@ dialog {
 .scrim:has(+ .sheet[data-sizing]) {
   opacity: 0;
 }
+.sheet[open] ~ .scrim {
+  background: none;
+}
+.sheet[open]:has(~ .sheet[open])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--shade);
+}
 .sheet[data-sizing] {
   box-shadow: 0 0 28px rgb(0 0 0 / 0.28);
 }
@@ -2975,6 +2995,46 @@ dialog {
 .row.link.danger {
   color: var(--bad);
 }
+.row-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  overflow-wrap: anywhere;
+}
+.row-end.tone-warn {
+  flex: none;
+}
+.row:has(> .row-value) > span:first-child {
+  flex: none;
+}
+.row-value {
+  color: var(--muted);
+  text-align: right;
+}
+.row:disabled {
+  opacity: 0.4;
+}
+.projects {
+  display: grid;
+  gap: 6px;
+}
+.projects h3 {
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+.code-shown {
+  display: block;
+  margin: 8px 0;
+  font: 600 var(--text-title) / 1.6 var(--mono);
+  letter-spacing: 0.12em;
+  text-align: center;
+  user-select: all;
+}
+p.code-shown {
+  font: inherit;
+  letter-spacing: normal;
+}
 .row select {
   max-width: 65%;
 }
@@ -3057,6 +3117,10 @@ select:focus-visible {
 .field textarea {
   resize: vertical;
 }
+.field-row {
+  display: flex;
+  gap: 8px;
+}
 .field-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -3125,6 +3189,21 @@ select:focus-visible {
 .menu-check {
   width: 16px;
   flex: none;
+}
+.menu-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  padding-left: 16px;
+}
+.menu-end kbd {
+  min-width: 1ch;
+  font: inherit;
+  color: var(--muted);
+}
+.menu-rows button:is(:hover, :focus-visible) kbd {
+  color: inherit;
 }
 
 .toaster {
@@ -3447,13 +3526,24 @@ select:focus-visible {
   justify-content: flex-end;
 }
 .nav-bar .icon-button {
+  position: relative;
   width: 44px;
   height: 44px;
   color: var(--text);
 }
+.nav-bar .icon-button > .count {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  background: var(--danger);
+  color: #fff;
+}
 .nav-bar .to-talk {
   width: auto;
   font-size: var(--text-body);
+}
+.nav-side:first-child:has(.count) {
+  padding-right: 6px;
 }
 .nav-bar .icon-button:hover {
   background: none;
@@ -3560,6 +3650,9 @@ select:focus-visible {
   border-top: 1px solid var(--line);
   background: var(--alt);
 }
+.tab-bar .tabs {
+  display: contents;
+}
 .tab-bar button {
   position: relative;
   flex: 1;
@@ -3571,6 +3664,15 @@ select:focus-visible {
   color: var(--muted);
   font-size: var(--text-caption);
   font-weight: 500;
+}
+.tab-bar > button {
+  flex: 0 1 25%;
+  margin-left: auto;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 6px;
+}
+.tab-bar > button .ellipsis {
+  max-width: 100%;
 }
 .tab-bar button[aria-selected="true"] {
   color: var(--link);
@@ -4298,6 +4400,9 @@ select:focus-visible {
     order: 1;
     margin-left: auto;
     color: var(--link);
+  }
+  .menu-check:has(~ .menu-end) {
+    margin-left: 0;
   }
   .choices {
     margin-bottom: 14px;

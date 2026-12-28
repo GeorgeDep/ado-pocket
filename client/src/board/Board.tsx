@@ -4,9 +4,10 @@ import { matches } from '../../../shared/search';
 import type { Board, BoardColumn, Card, CardGroup, Person, Sprint, Team } from '../../../shared/types';
 import { useBoard, useTeams } from '../api';
 import { refreshLists, Search } from '../ListFrame';
-import { setPrefs, usePrefs } from '../prefs';
+import { useSpacePrefs } from '../prefs';
 import { paths } from '../router';
 import { safeInsets } from '../size';
+import { useSpace } from '../space';
 import { useKept, useKeptPlace, useKeptRef } from '../turning';
 import { Avatar, Bones, Failure, Segmented } from '../ui/bits';
 import { usePhone, useTabInView } from '../ui/hooks';
@@ -17,7 +18,7 @@ import { toast } from '../ui/Toast';
 import { TypeIcon } from './bits';
 import { type Carried, useCarry } from './carry';
 import { KeepPlace } from './KeepPlace';
-import { moveTicket, useMoved } from './moves';
+import { useMoved } from './moves';
 import { accepts, indexIn, inGroup, withEveryGroup } from './places';
 
 const PLACE = 'board-column';
@@ -27,7 +28,7 @@ const SPRINT_LINE = 18;
 const cardsOf = (column: BoardColumn) => column.groups.flatMap((g) => g.cards);
 
 export function useChosenBoard(enabled: boolean) {
-  const { boardTeam, boardLevel, boardSprints } = usePrefs();
+  const { boardTeam, boardLevel, boardSprints } = useSpacePrefs();
   const teams = useTeams().data ?? [];
   const wanted = teams.find((t) => t.id === boardTeam) ?? teams[0];
   const choice = boardSprints[wanted?.id ?? ''] ?? '';
@@ -38,6 +39,7 @@ export function useChosenBoard(enabled: boolean) {
 }
 
 export function BoardMenu({ className }: { className: string }) {
+  const { prefs } = useSpace();
   const phone = usePhone();
   const { teams, team, query } = useChosenBoard(true);
   const levels = query.data?.levels ?? [];
@@ -56,7 +58,7 @@ export function BoardMenu({ className }: { className: string }) {
       ? teams.map((t) => ({
           label: t.name,
           checked: t.id === team?.id,
-          onSelect: () => setPrefs({ boardTeam: t.id }),
+          onSelect: () => prefs.set({ boardTeam: t.id }),
         }))
       : []),
     ...(teams.length > 1 && levels.length > 1 ? (['divider'] as const) : []),
@@ -64,7 +66,7 @@ export function BoardMenu({ className }: { className: string }) {
       ? levels.map((l) => ({
           label: l,
           checked: l === level,
-          onSelect: () => setPrefs({ boardLevel: l }),
+          onSelect: () => prefs.set({ boardLevel: l }),
         }))
       : []),
   ];
@@ -90,11 +92,12 @@ type SprintProps = { team: Team; sprints: Sprint[]; choice: string; sprint: Spri
 
 function SprintMenu({ team, sprints, choice, sprint }: SprintProps) {
   const phone = usePhone();
-  const { boardSprints } = usePrefs();
+  const { prefs } = useSpace();
+  const { boardSprints } = useSpacePrefs();
   const item = (label: string, to: string): MenuItem => ({
     label,
     checked: to === (sprint ? choice : ''),
-    onSelect: () => setPrefs({ boardSprints: { ...boardSprints, [team.id]: to } }),
+    onSelect: () => prefs.set({ boardSprints: { ...boardSprints, [team.id]: to } }),
   });
   const current = sprints.find((s) => s.when === 'current');
   const named = (list: Sprint[]): MenuItem[] =>
@@ -130,7 +133,8 @@ type Props = {
 
 export function BoardPane({ me, hidden, selected, tabs, onSettings }: Props) {
   const phone = usePhone();
-  const { boardMine } = usePrefs();
+  const { prefs } = useSpace();
+  const { boardMine } = useSpacePrefs();
   const { query, team, choice, sprint } = useChosenBoard(!hidden);
   const [text, setText] = useKept('board/text', '');
   const board = useMoved(query.data);
@@ -178,7 +182,7 @@ export function BoardPane({ me, hidden, selected, tabs, onSettings }: Props) {
           { value: 'all', label: 'All' },
           { value: 'mine', label: 'Mine' },
         ]}
-        onChange={(v) => setPrefs({ boardMine: v === 'mine' })}
+        onChange={(v) => prefs.set({ boardMine: v === 'mine' })}
       />
     </>
   );
@@ -236,6 +240,8 @@ type ColumnsProps = {
 };
 
 function Columns({ board, columns: current, filter, filtered, selected }: ColumnsProps) {
+  const space = useSpace();
+  const { session } = space.storage;
   const phone = usePhone();
   const track = useRef<HTMLDivElement>(null);
   const names = useRef<HTMLDivElement>(null);
@@ -243,7 +249,7 @@ function Columns({ board, columns: current, filter, filtered, selected }: Column
   const still = useRef(0);
   const byHand = useRef(false);
   const [at, setAt] = useState(() => {
-    const known = current.findIndex((c) => c.id === sessionStorage.getItem(PLACE));
+    const known = current.findIndex((c) => c.id === session.get(PLACE));
     return Math.max(0, known);
   });
 
@@ -304,7 +310,7 @@ function Columns({ board, columns: current, filter, filtered, selected }: Column
     phone,
     enabled: board.canMove,
     go,
-    onDrop: (ticket, to) => moveTicket(board, ticket, to),
+    onDrop: (ticket, to) => space.moves.moveTicket(board, ticket, to),
   });
   const lifted = carried !== null;
   const shown = useMemo(
@@ -315,7 +321,7 @@ function Columns({ board, columns: current, filter, filtered, selected }: Column
   const id = columns[at]?.id;
   useEffect(() => {
     if (!id || !phone) return;
-    sessionStorage.setItem(PLACE, id);
+    session.set(PLACE, id);
     turnedAt.current = id;
   }, [id, phone]);
   useLayoutEffect(() => {
@@ -333,7 +339,7 @@ function Columns({ board, columns: current, filter, filtered, selected }: Column
       return offsetLeft + offsetWidth / 2 > from;
     });
     const shown = current[first]?.id;
-    if (shown) sessionStorage.setItem(PLACE, shown);
+    if (shown) session.set(PLACE, shown);
   };
   useTabInView(names, id, overNames);
 
@@ -404,7 +410,7 @@ function Columns({ board, columns: current, filter, filtered, selected }: Column
                 <span className="count">{countOf(column)}</span>
               </h2>
             )}
-            <PullRefresh onRefresh={refreshLists}>
+            <PullRefresh onRefresh={() => refreshLists(space)}>
               <ColumnCards
                 key={board.team}
                 column={column}

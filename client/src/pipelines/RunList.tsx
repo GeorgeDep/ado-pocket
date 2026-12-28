@@ -6,14 +6,15 @@ import { fetchRuns, isActive, useEnvironments, usePipelines, useRuns } from '../
 import { ago, dayLabel, runLabel, waitingLabel } from '../format';
 import { ListFrame, ListRow } from '../ListFrame';
 import { prRowMenu } from '../pr/PrMenu';
-import { type Prefs, setPrefs, usePrefs } from '../prefs';
+import { type SpacePrefs, useSpacePrefs } from '../prefs';
 import { paths } from '../router';
+import { useSpace } from '../space';
 import { useKept } from '../turning';
 import { Avatar, Bones, Failure, RunIcon, Segmented } from '../ui/bits';
 import { useMinuteTick, usePhone } from '../ui/hooks';
 import { toast } from '../ui/Toast';
 
-const views: { value: Prefs['runsView']; label: string }[] = [
+const views: { value: SpacePrefs['runsView']; label: string }[] = [
   { value: 'deployments', label: 'Deployments' },
   { value: 'all', label: 'All' },
   { value: 'environments', label: 'Environments' },
@@ -23,7 +24,8 @@ type Props = { hidden: boolean; selected: number | null; onRun: () => void; onSe
 
 export function RunList({ hidden, selected, onRun, onSettings }: Props) {
   useMinuteTick();
-  const { runsView, repos } = usePrefs();
+  const { prefs } = useSpace();
+  const { runsView, repos } = useSpacePrefs();
   const [text, setText] = useKept('runs/text', '');
   const canRun = usePipelines().data?.some((p) => p.canRun) ?? true;
   return (
@@ -35,7 +37,7 @@ export function RunList({ hidden, selected, onRun, onSettings }: Props) {
           label="View"
           value={runsView}
           options={views}
-          onChange={(view) => setPrefs({ runsView: view })}
+          onChange={(view) => prefs.set({ runsView: view })}
         />
       }
       text={text}
@@ -69,6 +71,7 @@ const groupOf = (run: RunSummary) => {
 type ListProps = { repos: string[]; text: string; selected: number | null };
 
 function Runs({ kind, repos, text, selected }: ListProps & { kind: RunKind }) {
+  const { call } = useSpace();
   const query = useRuns(kind, repos);
   const [older, setOlder] = useKept<{ runs: RunSummary[]; more: boolean } | null>(
     `runs/${kind}/${repos.join()}`,
@@ -85,7 +88,7 @@ function Runs({ kind, repos, text, selected }: ListProps & { kind: RunKind }) {
     const oldest = finished.map((r) => r.queuedAt).sort()[0];
     setLoading(true);
     try {
-      const page = await fetchRuns(kind, repos, oldest);
+      const page = await fetchRuns(call, kind, repos, oldest);
       setOlder({ runs: [...finished, ...page.runs], more: page.more });
     } catch (e) {
       toast.error((e as Error).message);

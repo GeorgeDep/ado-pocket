@@ -4,6 +4,7 @@ import { beside, type Size } from './arrange';
 import { openCompare } from './Compare';
 import { coverStatusBar } from './prefs';
 import { safeInsets } from './size';
+import type { SpaceClient } from './space';
 
 export type Picture = {
   src: string;
@@ -163,5 +164,5 @@ function closeOnBack(close: () => void): () => void {
 const ATTACHMENT =
   /\/_apis\/(git\/repositories\/[^/]+\/pullRequests\/\d+\/attachments\/|wit\/attachments\/)/i;
 
-export const pictureUrl = (src: string) =>
-  ATTACHMENT.test(src) ? `/api/attachment?url=${encodeURIComponent(src)}` : src;
+export const pictureUrl = ({ url }: SpaceClient, src: string) =>
+  ATTACHMENT.test(src) ? url(`/attachment?url=${encodeURIComponent(src)}`) : src;

@@ -1,38 +1,10 @@
-import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
-import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
-import { del, get, set } from 'idb-keyval';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Session } from '../../shared/types';
 import { App } from './App';
-import { queryClient } from './api';
 import { followTaps } from './notifications';
 import { applyTheme } from './prefs';
 import './styles.css';
 import { trackKeyboard } from './ui/hooks';
-
-const DAY = 24 * 3600_000;
-const persisted = new Set([
-  'session',
-  'prs',
-  'pr',
-  'files',
-  'drafts',
-  'repos',
-  'runs',
-  'run',
-  'prRuns',
-  'environments',
-  'pipelines',
-  'teams',
-  'board',
-  'ticket',
-]);
-const signedOut = (data: unknown) => (data as Session | undefined)?.signedIn === false;
-const persister = createAsyncStoragePersister({
-  storage: { getItem: (k) => get(k), setItem: (k, v) => set(k, v), removeItem: (k) => del(k) },
-  throttleTime: 2000,
-});
 
 const onHomeScreen = (navigator as { standalone?: boolean }).standalone === true;
 document.documentElement.toggleAttribute('data-home-screen', onHomeScreen);
@@ -48,21 +20,7 @@ const root = document.getElementById('root');
 if (root) {
   createRoot(root).render(
     <StrictMode>
-      <PersistQueryClientProvider
-        client={queryClient}
-        onSuccess={() => queryClient.invalidateQueries()}
-        persistOptions={{
-          persister,
-          maxAge: 7 * DAY,
-          buster: '6',
-          dehydrateOptions: {
-            shouldDehydrateQuery: ({ queryKey, state }) =>
-              state.status === 'success' && persisted.has(String(queryKey[0])) && !signedOut(state.data),
-          },
-        }}
-      >
-        <App />
-      </PersistQueryClientProvider>
+      <App />
     </StrictMode>,
   );
 }

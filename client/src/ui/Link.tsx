@@ -1,17 +1,18 @@
 import type { AnchorHTMLAttributes } from 'react';
-import { navigate } from '../router';
+import { useSpace } from '../space';
 
 type Props = AnchorHTMLAttributes<HTMLAnchorElement> & { to: string; over?: boolean };
 
 export function Link({ to, over, children, ...rest }: Props) {
+  const { href, navigation } = useSpace();
   return (
     <a
       {...rest}
-      href={to}
+      href={href(to)}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey) return;
         e.preventDefault();
-        navigate(to, { over });
+        navigation.navigate(to, { over });
       }}
     >
       {children}

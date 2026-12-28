@@ -1,7 +1,8 @@
 import { createContext, type ReactNode, useContext, useState } from 'react';
 import type { Suggestion } from '../../shared/types';
-import { queryClient, usePrAction } from './api';
+import { usePrAction } from './api';
 import { Tokens } from './pr/Tokens';
+import { useSpace } from './space';
 
 type Suggested = { pr: number; found: Suggestion[]; onApplied: () => void };
 export const SuggestedIn = createContext<Suggested | null>(null);
@@ -14,6 +15,7 @@ export function CodeBlock({ line, children }: { line: number | undefined; childr
 }
 
 function SuggestedChange({ pr, suggestion, onApplied }: Suggested & { suggestion: Suggestion }) {
+  const { queryClient } = useSpace();
   const act = usePrAction(pr);
   const [busy, setBusy] = useState(false);
   const apply = async () => {

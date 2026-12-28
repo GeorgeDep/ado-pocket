@@ -9,14 +9,15 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { suggestionsIn } from '../../shared/suggestions';
 import type { Comment, Draft, PrDetail, Thread, ThreadStatus } from '../../shared/types';
-import { call, fetchLines, queryClient, useFiles, usePrAction, useSuggestions } from './api';
+import { fetchLines, useFiles, usePrAction, useSuggestions } from './api';
 import { Composer, toNames } from './Composer';
 import { ago, fullDate, plural, splitPath, threadLabel } from './format';
 import { Markdown } from './Markdown';
 import { newId } from './plain';
 import { Tokens } from './pr/Tokens';
-import { everything, navigate, paths } from './router';
+import { everything, paths } from './router';
 import { SuggestedIn } from './Suggestion';
+import { useSpace } from './space';
 import { useKept } from './turning';
 import { Avatar } from './ui/bits';
 import { Menu, type MenuItem } from './ui/Menu';
@@ -41,6 +42,7 @@ export const peopleIn = (pr: PrDetail) => {
 type Props = { pr: PrDetail; thread: Thread; showPlace?: boolean };
 
 export function ThreadCard({ pr, thread, showPlace = false }: Props) {
+  const { call, queryClient } = useSpace();
   const act = usePrAction(pr.id);
   const own = `thread/${thread.id}/${showPlace}`;
   const [open, setOpen] = useKept(`${own}/open`, isOpen(thread) || thread.status === 'unknown');
@@ -158,6 +160,8 @@ export function ThreadCard({ pr, thread, showPlace = false }: Props) {
 }
 
 function Place({ pr, thread }: { pr: PrDetail; thread: Thread }) {
+  const space = useSpace();
+  const { navigate } = space.navigation;
   const { anchor } = thread;
   const files = useFiles(pr, everything);
   const file = files.data?.files.find((f) => f.path === anchor?.path || f.oldPath === anchor?.path);
@@ -166,7 +170,7 @@ function Place({ pr, thread }: { pr: PrDetail; thread: Thread }) {
   const from = lines ? Math.max(lines.start, lines.end - 4) : 0;
   const code = useQuery({
     queryKey: ['snippet', sha, anchor?.path, from, lines?.end],
-    queryFn: () => fetchLines(pr.repo.id, anchor?.path ?? '', sha ?? '', from, lines?.end ?? from),
+    queryFn: () => fetchLines(space, pr.repo.id, anchor?.path ?? '', sha ?? '', from, lines?.end ?? from),
     enabled: Boolean(lines && sha),
     staleTime: Number.POSITIVE_INFINITY,
   });
@@ -204,6 +208,7 @@ function Place({ pr, thread }: { pr: PrDetail; thread: Thread }) {
 type CommentProps = { pr: PrDetail; thread: Thread; comment: Comment; own: string; onApplied: () => void };
 
 function CommentView({ pr, thread, comment, own, onApplied }: CommentProps) {
+  const { call, queryClient } = useSpace();
   const act = usePrAction(pr.id);
   const [editing, setEditing] = useKept(`${own}/edit/${comment.id}`, false);
   const suggestions = useSuggestions(pr.id, suggestionsIn(comment.content).length > 0);
@@ -309,6 +314,7 @@ function CommentView({ pr, thread, comment, own, onApplied }: CommentProps) {
 }
 
 export function DraftCard({ draft, pr }: { draft: Draft; pr: PrDetail }) {
+  const { call, queryClient } = useSpace();
   const [editing, setEditing] = useKept(`draft/${draft.id}`, false);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['drafts', pr.id] });
   const remove = async () => {
@@ -388,6 +394,7 @@ export function NewCommentBox({
   onSent?: (thread: number) => void;
   storageKey: string;
 }) {
+  const { call, queryClient } = useSpace();
   const guard = (e: Error) => {
     toast.error(e.message);
     throw e;

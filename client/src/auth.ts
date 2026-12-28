@@ -4,7 +4,7 @@ import {
   startAuthentication,
   startRegistration,
 } from '@simplewebauthn/browser';
-import { call, queryClient } from './api';
+import { call, refreshEntrance } from './entrance';
 
 const cancelled = (e: unknown) =>
   (e as Error).name === 'NotAllowedError' || (e as Error).name === 'AbortError';
@@ -22,7 +22,7 @@ export async function addPasskey(code?: string) {
   );
   const response = await startRegistration({ optionsJSON }).catch(explain);
   await call('POST', '/passkey/register', { code, response });
-  await queryClient.invalidateQueries({ queryKey: ['session'] });
+  await refreshEntrance();
 }
 
 export async function signIn() {
@@ -33,5 +33,5 @@ export async function signIn() {
   );
   const response = await startAuthentication({ optionsJSON }).catch(explain);
   await call('POST', '/passkey/sign-in', response);
-  await queryClient.invalidateQueries();
+  await refreshEntrance();
 }

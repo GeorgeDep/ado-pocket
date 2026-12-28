@@ -17,9 +17,12 @@ import { type Point, stillPress } from './stillPress';
 
 export type MenuItem =
   | {
+      /** Tells apart items with the same label. */
+      key?: string;
       label: string;
       onSelect: () => void;
       icon?: ReactNode;
+      end?: ReactNode;
       danger?: boolean;
       checked?: boolean;
       staysOpen?: boolean;
@@ -70,18 +73,27 @@ export function Menu({ title, items, className, children, align = 'start', disab
   );
 }
 
-type Asked = { title: string; items: MenuItem[]; row: HTMLElement; at?: Point };
+type Asked = { id: number; title: string; items: MenuItem[]; row: HTMLElement; at?: Point };
 
 let asked: Asked | null = null;
+let lastId = 0;
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => {
   listeners.add(fn);
   return () => listeners.delete(fn);
 };
-function ask(next: Asked | null) {
+function show(next: Asked | null) {
   asked = next;
   for (const fn of listeners) fn();
 }
+function ask(menu: Omit<Asked, 'id'>) {
+  lastId += 1;
+  show({ id: lastId, ...menu });
+}
+
+/** Opens a menu that outlives the element it was asked from. */
+export const openMenu = (title: string, items: MenuItem[], from: HTMLElement) =>
+  ask({ title, items, row: from });
 
 /** The menu of whichever row was last pressed, right-clicked or asked for one with the keyboard. */
 export function RowMenu() {
@@ -92,17 +104,20 @@ export function RowMenu() {
     row?.setAttribute('data-menu-open', '');
     return () => row?.removeAttribute('data-menu-open');
   }, [row]);
-  useEffect(() => () => ask(null), [phone]);
+  useEffect(() => () => show(null), [phone]);
   if (!menu) return null;
+  const dismiss = () => {
+    if (asked === menu) show(null);
+  };
   if (phone) {
     return (
-      <Sheet title={menu.title} onClose={() => ask(null)}>
+      <Sheet key={menu.id} title={menu.title} onClose={dismiss}>
         <MenuRows items={menu.items} onDone={dismissSheet} />
       </Sheet>
     );
   }
   const close = () => {
-    flushSync(() => ask(null));
+    flushSync(dismiss);
     menu.row.focus({ preventScroll: true });
   };
   return (
@@ -145,7 +160,7 @@ export function MenuRows({ items, onDone }: { items: MenuItem[]; onDone: () => v
           <hr key={i} />
         ) : (
           <button
-            key={item.label}
+            key={item.key ?? item.label}
             type="button"
             role={checkable ? (item.staysOpen ? 'menuitemcheckbox' : 'menuitemradio') : 'menuitem'}
             aria-checked={checkable ? Boolean(item.checked) : undefined}
@@ -159,6 +174,7 @@ export function MenuRows({ items, onDone }: { items: MenuItem[]; onDone: () => v
             {checkable && <span className="menu-check">{item.checked && <CheckIcon />}</span>}
             {item.icon && <span className="menu-icon">{item.icon}</span>}
             <span>{item.label}</span>
+            {item.end && <span className="menu-end">{item.end}</span>}
           </button>
         ),
       )}
@@ -190,6 +206,7 @@ export function Popover({ anchor, at, align = 'start', onClose, children }: Popo
     const top = below + h > lowest ? Math.max(8, from.top - h - gap) : below;
     el.style.left = `${Math.min(Math.max(8 + safe.left, left), window.innerWidth - w - 8 - safe.right)}px`;
     el.style.top = `${top}px`;
+    return () => el.close();
   }, [anchor, at, align]);
   const step = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;

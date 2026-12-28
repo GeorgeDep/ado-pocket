@@ -10,6 +10,7 @@ import { TicketLink } from './board/bits';
 import { openPictures, pictureUrl } from './images';
 import { paths } from './router';
 import { CodeBlock } from './Suggestion';
+import { useSpace } from './space';
 import { Link } from './ui/Link';
 
 const MENTION = /@<([0-9A-F-]{36})>/gi;
@@ -59,6 +60,15 @@ const schema = {
   attributes: { ...defaultSchema.attributes, img: ['src', 'alt', 'width', 'height'] },
 };
 
+function Picture({ src, alt }: { src: string; alt: string }) {
+  const space = useSpace();
+  return (
+    <button type="button" className="picture" aria-label={alt ? `Open image: ${alt}` : 'Open image'}>
+      <img src={pictureUrl(space, src)} alt={alt} decoding="async" />
+    </button>
+  );
+}
+
 const components: Components = {
   a({ node, href = '', children }) {
     if (onlyPictures(node)) return children;
@@ -72,14 +82,7 @@ const components: Components = {
     }
     return <TicketLink href={href}>{children}</TicketLink>;
   },
-  img({ src, alt = '' }) {
-    const url = pictureUrl(String(src ?? ''));
-    return (
-      <button type="button" className="picture" aria-label={alt ? `Open image: ${alt}` : 'Open image'}>
-        <img src={url} alt={alt} decoding="async" />
-      </button>
-    );
-  },
+  img: ({ src, alt = '' }) => <Picture src={String(src ?? '')} alt={alt} />,
   pre({ node, children }) {
     return <CodeBlock line={node?.position?.start.line}>{children}</CodeBlock>;
   },

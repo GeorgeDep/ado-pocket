@@ -1,6 +1,6 @@
 import { KebabHorizontalIcon, ShareIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useState } from 'react';
-import { navigate } from './router';
+import { enterApp } from './router';
 import { Front } from './SignIn';
 
 type InstallPrompt = Event & { prompt: () => Promise<unknown> };
@@ -69,11 +69,7 @@ export function Install() {
           ))}
         </ol>
       )}
-      <button
-        type="button"
-        className="link-button"
-        onClick={() => navigate('/', { replace: true, animate: false })}
-      >
+      <button type="button" className="link-button" onClick={() => enterApp()}>
         Continue in the browser
       </button>
     </Front>

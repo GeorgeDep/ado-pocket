@@ -2,10 +2,11 @@ import { KebabHorizontalIcon } from '@primer/octicons-react';
 import { useState } from 'react';
 import type { Person, Ticket, TicketComment } from '../../../shared/types';
 import { useTicketComments } from '../api';
-import { Composer, forgetUnsent, isUnsent, toNames } from '../Composer';
+import { Composer, toNames, unsentAt } from '../Composer';
 import { ago, fullDate } from '../format';
 import { Markdown } from '../Markdown';
 import { usePrefs } from '../prefs';
+import { useSpace } from '../space';
 import { useKept } from '../turning';
 import { Avatar } from '../ui/bits';
 import { Menu } from '../ui/Menu';
@@ -57,8 +58,12 @@ export function TicketTalk({ ticket }: { ticket: Ticket }) {
 function CommentView({ ticket, comment }: { ticket: Ticket; comment: TicketComment }) {
   const { id, mentions, canComment, url } = ticket;
   const { edit } = useTicketComments(id);
+  const { storage } = useSpace();
   const storageKey = `ticket-edit:${id}:${comment.id}`;
-  const [editing, setEditing] = useKept(storageKey, canComment && comment.editable && isUnsent(storageKey));
+  const [editing, setEditing] = useKept(
+    storageKey,
+    canComment && comment.editable && storage.get(unsentAt(storageKey)) !== null,
+  );
   const [deleting, setDeleting] = useKept(`ticket-delete/${comment.id}`, false);
   return (
     <article className="comment" data-comment={comment.id}>
@@ -99,7 +104,7 @@ function CommentView({ ticket, comment }: { ticket: Ticket; comment: TicketComme
             initial={toNames(comment.content, mentions)}
             autoFocus
             onCancel={() => {
-              forgetUnsent(storageKey);
+              storage.set(unsentAt(storageKey), null);
               setEditing(false);
             }}
             actions={({ text, busy, submit }) => (

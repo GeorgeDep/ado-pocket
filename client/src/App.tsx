@@ -11,12 +11,21 @@ import {
   TagIcon,
   XIcon,
 } from '@primer/octicons-react';
-import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { IsRestoringProvider, QueryClientProvider } from '@tanstack/react-query';
+import {
+  Activity,
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { inRepos } from '../../shared/search';
-import type { Person, PrDetail, RunDetail, Session } from '../../shared/types';
+import type { Entrance, Person, PrDetail, RunDetail, Space } from '../../shared/types';
 import { AzureBanner } from './AzureBanner';
 import {
-  call,
   useDrafts,
   useFiles,
   usePr,
@@ -34,9 +43,11 @@ import { BoardMenu, BoardPane } from './board/Board';
 import { TypeIcon } from './board/bits';
 import { keepShown } from './board/steady';
 import { TicketMenu, TicketTalkButton, TicketView } from './board/Ticket';
+import { NoSpace } from './dialogs/AddSpace';
 import { EditPr, NewPr, type NewPrSeed } from './dialogs/PrForms';
 import { Settings } from './dialogs/Settings';
 import { TurnOnNotifications } from './dialogs/TurnOnNotifications';
+import { refreshEntrance, useEntrance } from './entrance';
 import { FollowPr, FollowRun } from './Follow';
 import { ago, plural, since } from './format';
 import { Install } from './Install';
@@ -65,11 +76,12 @@ import { Conversation } from './pr/Conversation';
 import { MergeSheet } from './pr/MergeSheet';
 import { type PrDialog, PrMenu } from './pr/PrMenu';
 import { ReviewForm } from './pr/Review';
-import { setPrefs, usePrefs } from './prefs';
+import { setPrefs, usePrefs, useSpacePrefs } from './prefs';
 import {
   beneath,
   type Compare,
-  navigate,
+  enterApp,
+  onNavigation,
   parsePath,
   paths,
   type Reading,
@@ -77,10 +89,16 @@ import {
   type Section,
   type Tab,
   type TestId,
+  useBase,
+  useDoorway,
   useNavigation,
 } from './router';
 import { Connect, Connected, Join, SignIn } from './SignIn';
+import { SpaceSwitch, Switching } from './SpaceSwitch';
 import { rem, scaled } from './size';
+import { SpaceContext, useSpace } from './space';
+import { keepPlace, pagesOf, settleSpaces, spaceClient } from './spaces';
+import { isFirstNew } from './storage';
 import { takeKept, useKept, useKeptPlace, useKeptRef } from './turning';
 import { Bones, Failure, RunIcon, Segmented } from './ui/bits';
 import { useLow, useMinuteTick, usePhone, useRoomy } from './ui/hooks';
@@ -91,32 +109,135 @@ import { dismissSheet, Sheet } from './ui/Sheet';
 import { Toaster } from './ui/Toast';
 
 export function App() {
-  const session = useSession();
-  const { route } = useNavigation();
-  if (session.isError && !session.data) return <Failure error={session.error} onRetry={session.refetch} />;
-  if (route.connect === 'done') return <Connected />;
-  if (!session.data) return <div className="splash" />;
-  if (!session.data.signedIn) {
-    return session.data.signIn === 'code' ? <Join /> : <SignIn session={session.data} setup={route.setup} />;
+  const entrance = useEntrance();
+  const doorway = useDoorway();
+  if (entrance.isError && !entrance.data)
+    return <Failure error={entrance.error} onRetry={entrance.refetch} />;
+  if (doorway.connect === 'done') return <Connected />;
+  if (!entrance.data) return <div className="splash" />;
+  if (!entrance.data.signedIn) {
+    return entrance.data.signIn === 'code' ? (
+      <Join />
+    ) : (
+      <SignIn entrance={entrance.data} setup={doorway.setup} />
+    );
   }
-  if (route.phone === 'join') return <Join />;
-  if (route.phone === 'install' && !installed) return <Install />;
-  if (route.connect === 'ask') return <Connect />;
+  if (doorway.phone === 'join') return <Join />;
+  if (doorway.phone === 'install' && !installed) return <Install />;
+  if (doorway.connect === 'ask') return <Connect />;
   return (
     <>
-      {session.data.azure === 'expired' && <AzureBanner />}
-      {session.data.me ? (
-        <Workspace session={session.data} me={session.data.me} />
-      ) : (
-        <Failure error={new Error("Can't reach Azure DevOps")} onRetry={session.refetch} />
-      )}
+      <Spaces entrance={entrance.data} />
+      <Switching spaces={entrance.data.spaces} />
+      <NotificationPrompt pushKey={entrance.data.pushKey} />
       <RowMenu />
       <Toaster />
     </>
   );
 }
 
+function Spaces({ entrance }: { entrance: Entrance }) {
+  const { spaces } = entrance;
+  const base = useBase();
+  const doorway = useDoorway();
+  const settled = useSettledSpaces(spaces);
+  const [visited, setVisited] = useState<string[]>([]);
+  const current = spaces.find((s) => pagesOf(s) === base);
+  const first = spaces.find((s) => s.home) ?? spaces[0];
+  const passing = doorway.setup || doorway.join || doorway.phone !== null;
+  useEffect(() => {
+    if (passing) enterApp();
+    else if (settled && !current && first) spaceClient(first).navigation.show({ replace: true });
+  }, [passing, settled, current, first]);
+  if (current && !visited.includes(current.id)) setVisited([...visited, current.id]);
+  if (!settled) return <div className="splash" />;
+  if (spaces.length === 0) return <NoSpace manages={entrance.manages} />;
+  return spaces
+    .filter((s) => visited.includes(s.id))
+    .map((space) => (
+      <Activity key={space.id} mode={space === current ? 'visible' : 'hidden'}>
+        <SpaceFrame space={space} />
+      </Activity>
+    ));
+}
+
+/** Whether what this device keeps is of these spaces only. */
+function useSettledSpaces(spaces: Space[]): boolean {
+  const known = spaces.map((s) => `${s.id}${s.home}`).join();
+  const [settled, setSettled] = useState('');
+  useEffect(() => {
+    settleSpaces(spaces)
+      .catch(() => {})
+      .finally(() => setSettled(known));
+  }, [known]);
+  return settled === known || !isFirstNew(spaces);
+}
+
+function SpaceFrame({ space }: { space: Space }) {
+  const client = spaceClient(space);
+  const [restoring, setRestoring] = useState(true);
+  useEffect(() => {
+    client.restored.then(() => setRestoring(false));
+    return onNavigation(() => keepPlace(client));
+  }, [client]);
+  return (
+    <SpaceContext value={client}>
+      <QueryClientProvider client={client.queryClient}>
+        <IsRestoringProvider value={restoring}>
+          <Inside />
+        </IsRestoringProvider>
+      </QueryClientProvider>
+    </SpaceContext>
+  );
+}
+
+function Inside() {
+  const session = useSession();
+  const signedOut = session.data?.signedIn === false;
+  useEffect(() => {
+    if (signedOut) refreshEntrance();
+  }, [signedOut]);
+  useLiveUpdates();
+  const { data } = session;
+  const me = signedOut ? null : data?.me;
+  const offline = session.isPending && session.isPaused && new Error('You are offline');
+  const failure = session.error || offline || (data?.azure === 'ok' && new Error("Can't reach Azure DevOps"));
+  return (
+    <>
+      {data?.azure === 'expired' && <AzureBanner />}
+      {me ? (
+        <Workspace me={me} />
+      ) : (
+        <OnlySwitch>
+          {failure && !signedOut && <Failure error={failure} onRetry={session.refetch} />}
+        </OnlySwitch>
+      )}
+    </>
+  );
+}
+
+/** What stays at hand while a space has nothing else to show. */
+function OnlySwitch({ children }: { children: ReactNode }) {
+  const phone = usePhone();
+  return (
+    <>
+      {!phone && (
+        <header className="toolbar">
+          <SpaceSwitch place="toolbar" />
+        </header>
+      )}
+      <main className="splash">{children}</main>
+      {phone && (
+        <nav className="tab-bar">
+          <SpaceSwitch place="tab-bar" />
+        </nav>
+      )}
+    </>
+  );
+}
+
 function useSeen(pr: PrDetail | undefined) {
+  const { call } = useSpace();
   const id = pr?.id;
   const unread = pr?.unread;
   useEffect(() => {
@@ -127,33 +248,33 @@ function useSeen(pr: PrDetail | undefined) {
     mark();
     document.addEventListener('visibilitychange', mark);
     return () => document.removeEventListener('visibilitychange', mark);
-  }, [id, unread]);
+  }, [call, id, unread]);
 }
 
 function useWaiting(): Record<Section, number> {
-  const { repos } = usePrefs();
+  const { id } = useSpace();
+  const { repos } = useSpacePrefs();
+  const elsewhere =
+    useEntrance().data?.spaces.reduce((sum, s) => sum + (s.id === id ? 0 : s.waiting), 0) ?? 0;
   const unread = usePrs('active').data?.prs.filter((p) => p.unread && inRepos(repos, p.repo.id)).length;
   const approvals = useRuns('deployments', repos).data?.runs.filter((r) => r.needsMe).length;
-  const total = unread === undefined || approvals === undefined ? undefined : unread + approvals;
+  const total = unread === undefined || approvals === undefined ? undefined : unread + approvals + elsewhere;
   useEffect(() => {
     if (total !== undefined) clearNotifications(total);
   }, [total]);
   return { prs: unread ?? 0, pipelines: approvals ?? 0, board: 0 };
 }
 
-function Workspace({ session, me }: { session: Session; me: Person }) {
+function Workspace({ me }: { me: Person }) {
+  const { navigate } = useSpace().navigation;
   const phone = usePhone();
   const { route, trail, animate } = useNavigation();
   const [settings, setSettings] = useState(false);
   const [seed, setSeed] = useState<NewPrSeed | null>(null);
   const [runSeed, setRunSeed] = useState<RunSeed | null>(null);
   const [dialog, setDialog] = useState<PrDialog>(null);
-  useLiveUpdates(true);
   const waiting = useWaiting();
 
-  useEffect(() => {
-    if (route.setup || route.join || route.phone) navigate('/', { replace: true, animate: false });
-  }, [route.setup, route.join, route.phone]);
   const teams = useTeams().data;
   const noBoard = route.section === 'board' && route.item === null && teams?.length === 0;
   useEffect(() => {
@@ -172,13 +293,13 @@ function Workspace({ session, me }: { session: Session; me: Person }) {
   const pr = usePr(route.pr).data;
   useSeen(pr);
   const run = useRun(route.run, false).data;
-  const ticket = useTicket(route.item, usePrefs().boardTeam).data;
+  const ticket = useTicket(route.item, useSpacePrefs().boardTeam).data;
   useCopyLinkKey((ticket ?? pr ?? run)?.url);
   const close = () => setDialog(null);
   return (
     <>
       {phone ? <Phone {...shell} trail={trail} animate={animate} /> : <Desktop {...shell} trail={trail} />}
-      {settings && <Settings session={session} onClose={() => setSettings(false)} />}
+      {settings && <Settings onClose={() => setSettings(false)} />}
       {seed && <NewPr seed={seed} onClose={() => setSeed(null)} />}
       {runSeed && <NewRun seed={runSeed} onClose={() => setRunSeed(null)} />}
       {pr && dialog === 'edit' && <EditPr pr={pr} onClose={close} />}
@@ -188,14 +309,13 @@ function Workspace({ session, me }: { session: Session; me: Person }) {
           <ReviewForm pr={pr} myVote={myVote(pr, me)} onDone={dismissSheet} />
         </Sheet>
       )}
-      <NotificationPrompt session={session} />
     </>
   );
 }
 
-function NotificationPrompt({ session }: { session: Session }) {
+function NotificationPrompt({ pushKey }: { pushKey: string }) {
   const { askedAboutNotifications } = usePrefs();
-  const push = useNotifications(session.pushKey);
+  const push = useNotifications(pushKey);
   if (askedAboutNotifications || !installed || !push.supported || !push.ready || push.on) return null;
   return (
     <TurnOnNotifications change={push.change} onClose={() => setPrefs({ askedAboutNotifications: true })} />
@@ -212,7 +332,10 @@ type ShellProps = {
   onDialog: (d: PrDialog) => void;
 };
 
-const searchOver = (id: number) => (text: string) => navigate(paths.search(id, text), { over: true });
+function useSearchOver(id: number) {
+  const { navigate } = useSpace().navigation;
+  return (text: string) => navigate(paths.search(id, text), { over: true });
+}
 
 const compareOf = ({ commit, since }: Route): Compare => ({ commit, since });
 
@@ -237,19 +360,21 @@ function Lists({ section, route, me, waiting, onSettings, onNew, onRun }: ListsP
         onSettings={onSettings}
       />
       {phone && <BoardPane me={me} hidden={section !== 'board'} selected={null} onSettings={onSettings} />}
-      {phone && <SectionTabs section={section} waiting={waiting} className="tab-bar" />}
+      {phone && <SectionTabs section={section} waiting={waiting} className="tabs" />}
     </>
   );
 }
 
 /** Returns to the screen of the phone that matches what the wide layout showed when the phone was turned. */
 function useReturn({ pr, tab }: Route) {
+  const { kept, navigation } = useSpace();
+  const { navigate } = navigation;
   useLayoutEffect(() => {
-    const search = takeKept<OpenSearch | null>('search');
-    const unasked = takeKept<Unasked | null>('unasked');
+    const search = takeKept<OpenSearch | null>(kept, 'search');
+    const unasked = takeKept<Unasked | null>(kept, 'unasked');
     if (search && search.pr === pr) {
       navigate(paths.search(search.pr, search.text), { over: true, animate: false });
-    } else if (unasked && tab === 'changes' && unasked.file === window.location.pathname) {
+    } else if (unasked && tab === 'changes' && unasked.file === navigation.snapshot().path) {
       navigate(unasked.list, { replace: true, animate: false });
     }
   }, []);
@@ -306,7 +431,7 @@ function Screen({ route, here, left, ...shell }: ShellProps & { here: boolean; l
 }
 
 function TicketScreen({ id }: { id: number }) {
-  const query = useTicket(id, usePrefs().boardTeam);
+  const query = useTicket(id, useSpacePrefs().boardTeam);
   const ticket = query.data;
   return (
     <>
@@ -391,13 +516,15 @@ function LeavingScreen() {
 type PrScreenProps = Pick<ShellProps, 'route' | 'me' | 'onNew' | 'onDialog'> & { id: number };
 
 function PrScreen({ id, route, me, onNew, onDialog }: PrScreenProps) {
+  const { navigate } = useSpace().navigation;
+  const searchOver = useSearchOver(id);
   const query = usePr(id);
   const pr = query.data;
   const { tab } = route;
   const shown = compareOf(route);
   const files = useFiles(pr, shown).data?.files.length;
   const conversation = pr ? pr.threads.length : 0;
-  const options: { value: Tab; label: React.ReactNode }[] = [
+  const options: { value: Tab; label: ReactNode }[] = [
     { value: 'conversation', label: <TabLabel text="Conversation" count={conversation} /> },
     { value: 'changes', label: <TabLabel text="Changes" count={files} /> },
     { value: 'commits', label: <TabLabel text="Commits" count={pr?.commits.length} /> },
@@ -436,7 +563,7 @@ function PrScreen({ id, route, me, onNew, onDialog }: PrScreenProps) {
           </div>
           <div className="tab-panel" hidden={tab !== 'changes'}>
             <PullRefresh onRefresh={query.refetch}>
-              <FileList pr={pr} compare={shown} selected={null} onSearch={() => searchOver(id)('')} />
+              <FileList pr={pr} compare={shown} selected={null} onSearch={() => searchOver('')} />
             </PullRefresh>
           </div>
           <div className="tab-panel" hidden={tab !== 'commits'}>
@@ -510,6 +637,7 @@ function PrActions({ pr, me, className, onDialog }: ActionsProps) {
 type FileScreenProps = { id: number; file: string; compare: Compare; onDialog: (d: PrDialog) => void };
 
 function FileScreen({ id, file, compare, onDialog }: FileScreenProps) {
+  const searchOver = useSearchOver(id);
   const pr = usePr(id).data;
   const set = useFiles(pr, compare);
   const drafts = useDrafts(id).data?.length ?? 0;
@@ -528,7 +656,7 @@ function FileScreen({ id, file, compare, onDialog }: FileScreenProps) {
       set={set.data}
       compare={compare}
       selected={file}
-      onSearch={searchOver(id)}
+      onSearch={searchOver}
       review={
         drafts > 0 &&
         pr.status === 'active' && (
@@ -542,6 +670,7 @@ function FileScreen({ id, file, compare, onDialog }: FileScreenProps) {
 }
 
 function ReadingScreen({ id, reading, here }: { id: number; reading: Reading; here: boolean }) {
+  const searchOver = useSearchOver(id);
   const query = usePr(id);
   const pr = query.data;
   if (!pr) {
@@ -553,7 +682,7 @@ function ReadingScreen({ id, reading, here }: { id: number; reading: Reading; he
     );
   }
   if (reading.path === null) return <SearchScreen pr={pr} text={reading.text} here={here} />;
-  return <CodeScreen pr={pr} path={reading.path} reading={reading} onSearch={searchOver(id)} />;
+  return <CodeScreen pr={pr} path={reading.path} reading={reading} onSearch={searchOver} />;
 }
 
 function useResize(name: 'listWidth' | 'filesWidth') {
@@ -646,6 +775,7 @@ function useTicketWidth() {
 
 function useFileKeys(pr: PrDetail | undefined, route: Route) {
   const set = useFiles(pr, compareOf(route)).data;
+  const { navigate } = useSpace().navigation;
   const setViewed = useSetViewed(pr?.id ?? 0);
   useEffect(() => {
     if (!pr || !set || route.reading) return;
@@ -671,6 +801,7 @@ function useFileKeys(pr: PrDetail | undefined, route: Route) {
 type OpenSearch = { pr: number; text: string };
 
 function useCodeSearch(route: Route) {
+  const { navigate } = useSpace().navigation;
   const { pr, reading } = route;
   const [text, setText] = useState<string | null>(null);
   const open = useKeptRef<OpenSearch | null>('search', null);
@@ -698,6 +829,7 @@ function useCodeSearch(route: Route) {
 }
 
 function Desktop({ trail, ...shell }: ShellProps & { trail: string[] }) {
+  const space = useSpace();
   const { route, me, onSettings, onNew, onRun, onDialog } = shell;
   const under = beneath(route, trail);
   const search = useCodeSearch(route);
@@ -713,7 +845,7 @@ function Desktop({ trail, ...shell }: ShellProps & { trail: string[] }) {
   const pr = prQuery.data;
   const run = runQuery.data;
   const onBoard = route.section === 'board';
-  const ticketQuery = useTicket(route.item, usePrefs().boardTeam);
+  const ticketQuery = useTicket(route.item, useSpacePrefs().boardTeam);
   const query = onBoard ? ticketQuery : route.run === null ? prQuery : runQuery;
   const opened = route.pr ?? route.run ?? route.item;
   const filter = useRepoFilter();
@@ -725,7 +857,7 @@ function Desktop({ trail, ...shell }: ShellProps & { trail: string[] }) {
 
   const fetchNow = async () => {
     setFetching(true);
-    await refreshLists();
+    await refreshLists(space);
     if (opened !== null) await query.refetch();
     setFetching(false);
   };
@@ -737,6 +869,7 @@ function Desktop({ trail, ...shell }: ShellProps & { trail: string[] }) {
     <div className="desktop">
       <header className="toolbar" ref={bar}>
         <div className="toolbar-end">
+          <SpaceSwitch place="toolbar" />
           <button
             type="button"
             className="toolbar-button"
@@ -878,6 +1011,7 @@ function Desktop({ trail, ...shell }: ShellProps & { trail: string[] }) {
 }
 
 function TicketPane({ query }: { query: ReturnType<typeof useTicket> }) {
+  const { navigate } = useSpace().navigation;
   const ticket = query.data;
   const { pane, style, handle } = useTicketWidth();
   return (
@@ -920,11 +1054,12 @@ type RunColumnsProps = {
   test: TestId | null;
   onRun: ShellProps['onRun'];
   width: string;
-  handle: React.ReactNode;
+  handle: ReactNode;
   onTouchMain: () => void;
 };
 
 function RunColumns({ run, step, test, onRun, width, handle, onTouchMain }: RunColumnsProps) {
+  const { navigate } = useSpace().navigation;
   const [dialog, setDialog] = useKept<RunDialog | null>(`run-dialog/${run.id}`, null);
   const summary = useRef<HTMLDivElement>(null);
   const inSummary = test === null && step === null;
@@ -992,6 +1127,7 @@ type SidebarProps = Pick<ShellProps, 'route' | 'me' | 'onDialog'> & {
 };
 
 function Sidebar({ pr, me, route, covered, onDialog, onSearch }: SidebarProps) {
+  const { navigate } = useSpace().navigation;
   const act = usePrAction(pr.id);
   const compare = compareOf(route);
   const files = useFiles(pr, compare).data?.files.length;
@@ -1080,14 +1216,15 @@ type MainProps = Pick<ShellProps, 'route' | 'onDialog' | 'onNew'> & {
 type Unasked = { file: string; list: string };
 
 function MainPane({ pr, route, covered, onDialog, onNew, onSearch }: MainProps) {
+  const { navigation } = useSpace();
   const compare = compareOf(route);
   const set = useFiles(pr, compare);
   const first = set.data?.files[0]?.path;
   const unasked = useKeptRef<Unasked | null>('unasked', null);
   useEffect(() => {
     if (!covered && route.tab === 'changes' && !route.file && first && !set.isPlaceholderData) {
-      navigate(paths.file(pr.id, first, compare), { replace: true });
-      unasked.current = { file: window.location.pathname, list: paths.changes(pr.id, compare) };
+      navigation.navigate(paths.file(pr.id, first, compare), { replace: true });
+      unasked.current = { file: navigation.snapshot().path, list: paths.changes(pr.id, compare) };
     }
   });
   if (route.tab !== 'changes') {

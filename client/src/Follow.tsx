@@ -2,16 +2,19 @@ import { BellFillIcon, BellIcon } from '@primer/octicons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { PrDetail, RunDetail } from '../../shared/types';
-import { call, isActive, useFollowing, useSession } from './api';
+import { isActive, useFollowing } from './api';
 import { TurnOnNotifications } from './dialogs/TurnOnNotifications';
+import { useEntrance } from './entrance';
 import { useNotifications } from './notifications';
+import { useSpace } from './space';
 import { toast } from './ui/Toast';
 
 type Props = { kind: 'run' | 'pr'; id: number; following: boolean; label: string; done: string };
 
 function Follow({ kind, id, following, label, done }: Props) {
+  const { call } = useSpace();
   const client = useQueryClient();
-  const push = useNotifications(useSession().data?.pushKey);
+  const push = useNotifications(useEntrance().data?.pushKey);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const Icon = following ? BellFillIcon : BellIcon;

@@ -1,10 +1,11 @@
 import { useId, useState } from 'react';
 import { inRepos } from '../../../shared/search';
 import type { GitRef, Parameter } from '../../../shared/types';
-import { call, queryClient, useBranches, useParameters, usePipelines, useRepos, useTags } from '../api';
+import { useBranches, useParameters, usePipelines, useRepos, useTags } from '../api';
 import { BranchField } from '../dialogs/PrForms';
-import { usePrefs } from '../prefs';
-import { navigate, paths } from '../router';
+import { useSpacePrefs } from '../prefs';
+import { paths } from '../router';
+import { useSpace } from '../space';
 import { Bones, Failure, Switch } from '../ui/bits';
 import { dismissSheet, Sheet } from '../ui/Sheet';
 import { toast } from '../ui/Toast';
@@ -12,7 +13,8 @@ import { toast } from '../ui/Toast';
 export type RunSeed = { pipeline?: number; ref?: GitRef; parameters?: Record<string, string> };
 
 export function NewRun({ seed, onClose }: { seed: RunSeed; onClose: () => void }) {
-  const { repos } = usePrefs();
+  const { call, queryClient, navigation } = useSpace();
+  const { repos } = useSpacePrefs();
   const known = usePipelines().data ?? [];
   const pipelines = known.filter((p) => p.canRun && (inRepos(repos, p.repoId) || p.id === seed.pipeline));
   const [picked, setPicked] = useState(seed.pipeline);
@@ -49,7 +51,7 @@ export function NewRun({ seed, onClose }: { seed: RunSeed; onClose: () => void }
       });
       queryClient.invalidateQueries({ queryKey: ['runs'] });
       dismissSheet();
-      navigate(paths.run(id));
+      navigation.navigate(paths.run(id));
     } catch (e) {
       toast.error((e as Error).message);
       setBusy(false);
