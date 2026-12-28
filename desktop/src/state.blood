@@ -95,6 +95,7 @@ pub enum Ask {
     Feed
     Azure
     Linked
+    LinkedTicket { id: u64 }
     Silent
     Done { call: Call }
 }

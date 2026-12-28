@@ -227,6 +227,15 @@ within 5 has_windows 1
 sleep 2
 picture link-file
 
+open -a "$app" "$shop/_workitems/edit/4321"
+within 10 asked _apis/wit/workitems/4321
+sleep 3
+picture link-ticket
+open -a "$app" https://dev.azure.com/acme/_workitems/edit/4322
+within 10 asked _apis/wit/workitems/4322
+sleep 3
+picture link-ticket-short
+
 for elsewhere in "$shop/_workitems/edit/5" https://dev.azure.com/acme/Archive/_git/app/pullrequest/104; do
   open -a "$app" "$elsewhere"
   within 20 runs Safari.app/Contents/MacOS/Safari

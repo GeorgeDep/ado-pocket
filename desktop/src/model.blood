@@ -35,6 +35,8 @@ pub struct Session {
     pub me: Option<Person> = .None
     pub azure: str = "ok"
     pub adoUrl: str = ""
+    /// Empty from a server older than the app.
+    pub projectUrl: str = ""
 }
 
 @derive(std.Json)

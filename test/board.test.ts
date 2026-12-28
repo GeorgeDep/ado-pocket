@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, test } from 'bun:test';
 import { createBoards } from '../server/board/service';
-import type { Board, BoardColumn, Sprint, Team, Ticket } from '../shared/types';
+import type { Board, BoardColumn, Session, Sprint, Team, Ticket } from '../shared/types';
 import { ado } from './env';
 import { ana, me } from './fake-ado';
 import { PAYMENTS, PLATFORM, STOREFRONT } from './fake-boards';
@@ -245,6 +245,8 @@ test('describes a ticket in full', async () => {
   expect(t.texts.map((x) => x.name)).toEqual(['Description', 'Acceptance criteria']);
   expect(t.comments.map((c) => c.author.name)).toEqual(['Ana Torres', 'Sam Reid', 'Priya Shah']);
   expect(t.comments[0]?.content).toBe('**@Sam Reid** does this include the wish list?');
+  const { projectUrl } = await ok<Session>('/session');
+  expect(t.url).toBe(`${projectUrl}/_workitems/edit/4321`);
   expect((await ok<Ticket>('/tickets/4318')).texts.map((x) => x.name)).toEqual(['Repro steps']);
   expect((await request('/api/tickets/1', { headers: { cookie } })).status).toBe(404);
 });

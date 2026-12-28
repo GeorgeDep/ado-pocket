@@ -160,6 +160,7 @@ export function createApp(deps: Deps) {
         : null,
       azure: azureState(),
       adoUrl: signedIn ? config.adoBase : '',
+      projectUrl: signedIn ? project : '',
       pushKey: push.publicKey,
     };
     return c.json(session);
