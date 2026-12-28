@@ -1,15 +1,57 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './app';
+import { drawnAt, expect, test } from './app';
 
 type App = Parameters<Parameters<typeof test>[2]>[0]['app'];
 
 const items = (page: Page) => page.locator('.timeline > *');
 const thread = (page: Page, id: number) => page.locator(`.timeline [data-thread="${id}"]`);
-const topOf = async (el: Locator) => (await el.boundingBox())?.y ?? Number.NaN;
+const topOf = async (el: Locator) => (await drawnAt(el)).y;
 /** Browsers scroll by whole pixels, so what is held can be off by a part of one. */
 const expectAt = async (el: Locator, at: number) =>
   expect(Math.abs((await topOf(el)) - at)).toBeLessThanOrEqual(1);
 const refresh = (page: Page) => page.evaluate(() => fetch('/api/refresh', { method: 'POST' }));
+
+/** Presses a button, and tells where `el` was then: Playwright first scrolls to a button that is out of sight. */
+async function press(button: Locator, el: Locator) {
+  const node = await el.elementHandle();
+  const at = node?.evaluate(
+    (shown) =>
+      new Promise<number>((resolve) => {
+        const onPress = () => resolve(shown.getBoundingClientRect().top);
+        document.addEventListener('pointerdown', onPress, { capture: true, once: true });
+      }),
+  );
+  await button.click();
+  return (await at) ?? Number.NaN;
+}
+
+/** Scrolls down and up again on every frame while something happens. */
+async function whileScrolling(el: Locator, happen: () => Promise<unknown>) {
+  const scrolling = await el.evaluateHandle((node) => {
+    const scroller = node.closest('.scroll');
+    let on = true;
+    const ended = new Promise<void>((resolve) => {
+      const down = () => {
+        if (!on) return resolve();
+        scroller?.scrollBy(0, 2);
+        requestAnimationFrame(up);
+      };
+      const up = () => {
+        scroller?.scrollBy(0, -2);
+        requestAnimationFrame(down);
+      };
+      down();
+    });
+    return {
+      stop: () => {
+        on = false;
+        return ended;
+      },
+    };
+  });
+  await happen();
+  await scrolling.evaluate((s) => s.stop());
+}
 
 async function longTalk(app: App) {
   const ids: number[] = [];
@@ -22,6 +64,7 @@ async function longTalk(app: App) {
 
 async function readAt(page: Page, id: number) {
   await expect(thread(page, id)).toBeVisible();
+  await expect(page.locator('.timeline .snippet')).toBeVisible();
   await thread(page, id).evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(300);
   return topOf(thread(page, id));
@@ -114,19 +157,75 @@ test('answering and resolving keep the place, and the answer brings the thread u
   await readAt(page, read);
   await thread(page, read).getByRole('button', { name: 'Reply' }).click();
   await thread(page, read).getByLabel('Reply').fill('Done');
-  await page.waitForTimeout(300);
-  const at = await topOf(thread(page, read));
-  await thread(page, read).locator('.composer').getByRole('button', { name: 'Reply', exact: true }).click();
+  // Of a thread that is cut off at the top, the end stays in place when the box closes.
+  await thread(page, read).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const send = thread(page, read).locator('.composer').getByRole('button', { name: 'Reply', exact: true });
+  const at = await press(send, thread(page, read));
   await expect(thread(page, read).locator('.comment')).toHaveCount(2);
   await expect(thread(page, read)).toBeInViewport();
   await expectAt(thread(page, read), at);
-  const resolved = await readAt(page, next);
-  await thread(page, next).getByRole('button', { name: 'Resolve' }).click();
+  await readAt(page, next);
+  const resolved = await press(
+    thread(page, next).getByRole('button', { name: 'Resolve' }),
+    thread(page, next),
+  );
   await expect(thread(page, next)).toHaveClass(/folded/);
   await page.waitForTimeout(300);
   await expectAt(thread(page, next), resolved);
   await page.reload();
   await expect(items(page).nth(1)).toContainText('Done');
+});
+
+test('answering keeps the place when someone else answers above', async ({ app }) => {
+  const ids = await longTalk(app);
+  const page = await app.open('/pr/101');
+  const [read = 0, above = 0] = [ids[6], ids[9]];
+  await readAt(page, read);
+  await thread(page, read).getByRole('button', { name: 'Reply' }).click();
+  const field = thread(page, read).getByLabel('Reply');
+  await field.fill('Done');
+  await thread(page, read).evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  await page.waitForTimeout(300);
+  await app.addReply(101, above, 'Someone was faster');
+  const at = await topOf(thread(page, read));
+  await whileScrolling(thread(page, read), async () => {
+    await field.press('Control+Enter');
+    await expect(thread(page, above)).toContainText('Someone was faster');
+    await expect(thread(page, read).locator('.comment')).toHaveCount(2);
+  });
+  await expectAt(thread(page, read), at);
+});
+
+test('news moves nothing while someone scrolls', async ({ app }) => {
+  const ids = await longTalk(app);
+  const page = await app.open('/pr/101');
+  const [read = 0] = [ids[6]];
+  const at = await readAt(page, read);
+  await whileScrolling(thread(page, read), async () => {
+    const added = await app.addThread(101, 'Out of nowhere');
+    await refresh(page);
+    await expect(thread(page, added)).toBeAttached();
+  });
+  await expectAt(thread(page, read), at);
+});
+
+test('a link to a new comment goes to it from the middle of the others', async ({ app }) => {
+  const ids = await longTalk(app);
+  const page = await app.open('/pr/101');
+  const [read = 0] = [ids[6]];
+  await readAt(page, read);
+  const added = await app.addThread(101, 'Just now');
+  await page.evaluate((path) => {
+    history.pushState(null, '', path);
+    dispatchEvent(new PopStateEvent('popstate'));
+  }, `/pr/101?thread=${added}`);
+  await refresh(page);
+  await expect(thread(page, added)).toHaveClass(/flash/);
+  await page.waitForTimeout(300);
+  await expect(thread(page, added)).toBeInViewport({ ratio: 1 });
+  const at = await topOf(thread(page, added));
+  await thread(page, added).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expectAt(thread(page, added), at);
 });
 
 test('a comment that is sent appears under the box, in view', async ({ app }) => {
@@ -166,6 +265,20 @@ test('the comments of a ticket follow the setting too', async ({ app, page }) =>
   await box.getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(said(page).last()).toContainText('And one more');
   await expect(said(page).last()).toBeInViewport({ ratio: 0.9 });
+});
+
+test('news on a ticket moves nothing while someone scrolls', async ({ app }) => {
+  const page = await app.open('/items/4322');
+  const read = comment(page, 'This is what comes back');
+  await read.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(300);
+  const at = await topOf(read);
+  await whileScrolling(read, async () => {
+    await app.addComment(4322, 'Out of nowhere');
+    await comeBack(page);
+    await expect(comment(page, 'Out of nowhere')).toBeAttached();
+  });
+  await expectAt(read, at);
 });
 
 for (const ticketWidth of [600, 1000])

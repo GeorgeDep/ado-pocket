@@ -1,7 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef } from 'react';
 
 type Item = { el: Element; mark: string | null };
-type Held = Item & { top: number; bottom: number };
+type Held = Item & { top: number; bottom: number; scrolled: number; around?: Held };
 type Talk = { list: string; items: string };
 
 const TIMELINE: Talk = { list: '.timeline', items: ':scope > *' };
@@ -19,6 +19,7 @@ export function useStill(
   { list, items }: Talk = TIMELINE,
 ) {
   const reading = useRef<() => boolean>(() => false);
+  const settle = useRef(() => {});
   useLayoutEffect(() => {
     const content = root.current;
     const timeline = content?.querySelector(list);
@@ -41,14 +42,17 @@ export function useStill(
       el.isConnected ? el : mark ? timeline.querySelector(mark) : null;
     const hold = (item: Item): Held => {
       const { top, bottom } = item.el.getBoundingClientRect();
-      return { ...item, top, bottom };
+      return { ...item, top, bottom, scrolled: scroller.scrollTop };
     };
     const find = (): Held | null => {
       const view = scroller.getBoundingClientRect();
       const field = document.activeElement;
       if (field instanceof HTMLTextAreaElement && timeline.contains(field)) {
         const { top, bottom } = field.getBoundingClientRect();
-        if (bottom > view.top && top < view.bottom) return hold({ el: field, mark: null });
+        if (bottom > view.top && top < view.bottom) {
+          const item = itemAt((el) => el.contains(field));
+          return { ...hold({ el: field, mark: null }), around: item && hold(itemOf(item)) };
+        }
       }
       if (scroller.scrollTop <= 0) return null;
       const last = pressed && elementOf(pressed);
@@ -59,21 +63,30 @@ export function useStill(
       const shown = itemAt((el) => el.getBoundingClientRect().bottom > middle);
       return shown ? hold(itemOf(shown)) : null;
     };
+    const holdNow = () => {
+      held = find();
+      // Chrome would make up for the same change once more.
+      content.style.overflowAnchor = held ? 'none' : '';
+    };
     const keep = () => {
       const now = scrolling();
       const turned = now !== scroller || now.clientWidth !== width;
       scroller = now;
       width = scroller.clientWidth;
-      const el = held && elementOf(held);
-      if (held && el && !turned) {
+      // A field goes away once its text is sent.
+      const was = held && !elementOf(held) ? held.around : held;
+      const el = was && elementOf(was);
+      if (was && el && !turned) {
         const { top, bottom } = el.getBoundingClientRect();
-        const cut = held.top < scroller.getBoundingClientRect().top;
-        const by = cut && bottom - top < held.bottom - held.top ? bottom - held.bottom : top - held.top;
+        const cut = was.top < scroller.getBoundingClientRect().top;
+        const moved = cut && bottom - top < was.bottom - was.top ? bottom - was.bottom : top - was.top;
+        const by = moved + scroller.scrollTop - was.scrolled;
         if (Math.abs(by) >= 1) scroller.scrollTop += by;
       }
-      held = find();
+      holdNow();
     };
 
+    settle.current = keep;
     reading.current = () => touched || scroller.scrollTop > 0;
     const observer = new ResizeObserver(keep);
     for (const part of [...content.children, ...timeline.children]) observer.observe(part);
@@ -81,13 +94,14 @@ export function useStill(
     const { signal } = quiet;
     const onScroll = () => {
       if (scroller.scrollTop <= 0) touched = false;
-      held = find();
+      keep();
     };
     const onPress = (e: Event) => {
+      keep();
       const item = itemAt((el) => el.contains(e.target as Node));
       touched = true;
       pressed = item ? itemOf(item) : null;
-      held = find();
+      holdNow();
     };
     const letGo = () => {
       pressed = null;
@@ -97,9 +111,13 @@ export function useStill(
     for (const type of ['pointerdown', 'focusin']) timeline.addEventListener(type, onPress, { signal });
     return () => {
       reading.current = () => false;
+      settle.current = () => {};
+      content.style.overflowAnchor = '';
       quiet.abort();
       observer.disconnect();
     };
   }, [root, on, size, list, items]);
+  // Before the effects that scroll to another comment, or what came above it would move them on from there.
+  useLayoutEffect(() => settle.current());
   return reading;
 }

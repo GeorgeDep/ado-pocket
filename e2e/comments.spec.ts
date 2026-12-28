@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './app';
+import { drawnAt, expect, test } from './app';
 
 const talk = (page: Page) => page.locator('.ticket-talk');
 const box = (page: Page) => talk(page).getByRole('textbox', { name: 'Comment', exact: true });
@@ -8,10 +8,10 @@ const send = (page: Page) => talk(page).getByRole('button', { name: 'Comment', e
 const menuOf = (page: Page, text: string) =>
   comments(page).filter({ hasText: text }).getByRole('button', { name: 'Comment' });
 const panel = (page: Page) => page.locator('.ticket-pane');
-const widthOf = async (page: Page) => (await panel(page).boundingBox())?.width ?? 0;
+const widthOf = async (page: Page) => (await drawnAt(panel(page))).width;
 const isBeside = async (page: Page) => {
-  const [story, said] = [await page.locator('.ticket-story').boundingBox(), await talk(page).boundingBox()];
-  return (said?.x ?? 0) >= (story?.x ?? 0) + (story?.width ?? 0) - 1;
+  const [story, said] = [await drawnAt(page.locator('.ticket-story')), await drawnAt(talk(page))];
+  return said.x >= story.x + story.width - 1;
 };
 
 async function drag(page: Page, to: number, release = true) {
@@ -198,7 +198,7 @@ test('what is read and written stays in place while the comments go beside and b
   await expect(comments(page)).toHaveCount(9);
   const read = comments(page).filter({ hasText: 'This is what comes back' });
   await read.evaluate((el) => el.scrollIntoView());
-  const topOf = async () => Math.round((await read.boundingBox())?.y ?? 0);
+  const topOf = async () => Math.round((await drawnAt(read)).y);
   const top = await topOf();
   await drag(page, 380, false);
   expect(await isBeside(page)).toBe(true);

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { test as base, type Page, type TestInfo } from '@playwright/test';
+import { test as base, type Locator, type Page, type TestInfo } from '@playwright/test';
 
 type Write = { method: string; path: string; body: Record<string, unknown> };
 type App = {
@@ -28,6 +28,19 @@ export const reached = (page: Page, column: string) =>
         .querySelector('.screen[data-place="here"] .board-names [aria-selected="true"]')
         ?.textContent?.startsWith(name),
     column,
+  );
+
+/** Where something is once a frame is drawn: before that the app may still have to put it back. */
+export const drawnAt = (el: Locator) =>
+  el.evaluate(
+    (node) =>
+      new Promise<{ x: number; y: number; width: number }>((resolve) => {
+        new ResizeObserver((_, observer) => {
+          observer.disconnect();
+          const { x, y, width } = node.getBoundingClientRect();
+          resolve({ x, y, width });
+        }).observe(node);
+      }),
   );
 
 const FIRST_PORT = 21_000;
