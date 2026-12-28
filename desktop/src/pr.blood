@@ -178,13 +178,14 @@ pub fn draw_pr(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs {
     let two = wide >= 900.0
     let room = std.num.min(wide - 2.0 * INSET, PAGE_WIDE)
     let main = if two { room - SIDE - 36.0 } else { room }
+    look.spots.insert("talk-list", v.scope_id().child("conversation${p.id}"))
     v.scroll("conversation${p.id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.row("page", ui.Box { w: .Fill, h: .Hug, gap: 36.0, pad: inset(INSET, 20.0, 20.0, 48.0) }) { mut v =>
             v.col("main", ui.Box { w: .Fixed(main), h: .Hug }) { mut v =>
                 head(mut look, mut v, s, p, d, main)
                 if !two { v.spacer("details-gap", .Fill, .Fixed(8.0)); details(mut look, mut v, s, p, d, main) }
                 v.spacer("timeline-gap", .Fill, .Fixed(18.0))
-                timeline(mut look, mut v, s, p, d, main)
+                draw_talk(mut look, mut v, s, p, d, main)
             }
             if two { v.col("side", ui.Box { w: .Fixed(SIDE), h: .Hug }) { mut v => details(mut look, mut v, s, p, d, SIDE) } }
         }
@@ -318,36 +319,5 @@ priv fn label_chip(look: Look, mut v: ui.View<Msg>, d: PrDetail, name: str) {
     v.row("label-$name", ui.Box { w: .Hug, h: .Fixed(22.0), gap: 2.0, align: .Center, pad: inset(9.0, 0.0, if d.canEdit { 3.0 } else { 9.0 }, 0.0), style: v.style(ui.Style { bg: .Some(q.button), corners: .Capsule }) }) { mut v =>
         say(mut v, "text", name, medium(SMALL), q.text)
         if d.canEdit { icon_button(look, mut v, "drop", "x", "Remove $name", .Call { call: Call { method: "DELETE", path: "/api/prs/${d.id}/labels/${encode(name)}" } }, 18.0) }
-    }
-}
-
-priv fn event_icon(k: EventKind) -> str { match k { .vote => "eye", .push => "repo-push", .reviewers => "people", .status => "git-merge", .other => "eye" } }
-
-pub fn threads_in_order(d: PrDetail) -> Vec<u64> {
-    let all: Vec<u64> = [i for i in 0..d.threads.len() if !d.threads[i].comments.is_empty()]
-    all.sort_by({ a, b => d.threads[a].comments[0].createdAt.cmp(d.threads[b].comments[0].createdAt) })
-    all
-}
-
-priv fn timeline(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrDetail, wide: f32) needs { Mac } {
-    let all: Vec<(str, bool, u64)> = []
-    for i in threads_in_order(d) { all.push((d.threads[i].comments[0].createdAt.clone(), true, i)) }
-    for i in 0..d.timeline.len() { all.push((d.timeline[i].at.clone(), false, i)) }
-    all.sort_by({ a, b => a.0.cmp(b.0) })
-    v.col("timeline", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
-        for x in all {
-            if x.1 { draw_thread(mut look, mut v, s, p, d, d.threads[x.2], wide, !(d.threads[x.2].anchor is .None)); continue }
-            let e = d.timeline[x.2]
-            v.row("event${e.id}", ui.Box { w: .Fill, h: .Fixed(20.0), gap: 7.0, align: .Center, pad: inset(4.0, 0.0, 0.0, 0.0) }) { mut v =>
-                symbol(mut v, "icon", event_icon(e.kind), 14.0, look.p.muted)
-                let who = match e.actor { .Some(a) => a.name.clone(), .None => "" }
-                let age = s.clock.age(e.at)
-                if !who.is_empty() { say(mut v, "who", who, semibold(BODY), look.p.text) }
-                say(mut v, "text", look.widths.cut(e.text, regular(BODY), wide - 60.0 - look.widths.of(who, semibold(BODY)) - look.widths.of(age, regular(SMALL))), regular(BODY), look.p.muted)
-                say(mut v, "age", age, regular(SMALL), look.p.muted)
-            }
-        }
-        for x in p.drafts { if x.anchor is .None { draw_draft(mut look, mut v, s, d, x, wide) } }
-        if d.canEdit { draw_composer(mut look, mut v, "new", s, "general:${d.id}", "Comment", wide, Ways { main: "Comment", other: "Add to review", other_how: .Review, cancel: false }) }
     }
 }

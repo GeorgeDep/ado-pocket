@@ -35,8 +35,16 @@ Bun.serve({
       const { branch = '', path = '' } = Object.fromEntries(url.searchParams);
       ado.commit(branch, [{ path, body: 'More\n' }]);
     }
-    if (url.pathname === '/thread')
-      return new Response(`${ado.addThread(Number(url.searchParams.get('pr')), ana, 'One more thing').id}`);
+    if (url.pathname === '/thread') {
+      const { pr, says = 'One more thing', hoursAgo = '0' } = Object.fromEntries(url.searchParams);
+      const at = new Date(Date.now() - Number(hoursAgo) * 3_600_000).toISOString();
+      return new Response(`${ado.addThread(Number(pr), ana, says, at).id}`);
+    }
+    if (url.pathname === '/reply') {
+      const { pr, thread, says = '' } = Object.fromEntries(url.searchParams);
+      const found = ado.state.threads.get(Number(pr))?.find((t) => t.id === Number(thread));
+      found?.comments.push(ado.comment(ana, says, 1));
+    }
     if (url.pathname === '/writes') return Response.json(ado.state.writes);
     if (url.pathname === '/pr') return Response.json(ado.state.prs.get(Number(url.searchParams.get('id'))));
     return new Response('ok');

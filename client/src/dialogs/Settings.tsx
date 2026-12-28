@@ -94,6 +94,11 @@ export function Settings({ session, onClose }: { session: Session; onClose: () =
         {!phone && (
           <Switch label="Side by side" checked={prefs.split} onChange={(split) => setPrefs({ split })} />
         )}
+        <Switch
+          label="Newest comments first"
+          checked={prefs.newestFirst}
+          onChange={(newestFirst) => setPrefs({ newestFirst })}
+        />
       </div>
       <div className="rows">
         {session.signIn === 'passkey' && (

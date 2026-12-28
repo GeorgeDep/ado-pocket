@@ -181,12 +181,15 @@ priv fn pr_came(mut s: State, id: u64, status: i32, body: [u8]) {
     let ok = settle(mut come, status, body)
     if come.value is .Some(d) { s.learn(d.url) }
     let stale = false
+    let reading = s.shows_pr(id) && (s.scrolled || !row_of(s.typing()).is_empty())
+    let shown = s.shows_pr(id)
     with_pr(mut s, id, { mut p =>
         if !ok { p.detail.why = come.why.clone(); return }
         let was = match p.detail.value { .Some(d) => "${d.baseSha}${d.headSha}", .None => "" }
         let now = match come.value { .Some(d) => "${d.baseSha}${d.headSha}", .None => "" }
         stale = was != now || p.files.value is .None
         p.detail = Loaded<PrDetail> { value: come.value.clone(), rev: p.detail.rev + 1 }
+        p.place_threads(reading || shown && p.touched)
         p.marks += 1
         if !p.voted { p.vote = first_vote(p, "") }
     })
@@ -294,6 +297,7 @@ pub fn foresee(mut s: State, call: Call) {
     let liked = parts.len() == 9 && parts[8] == "like"
     let comment = if liked { std.text.parse_u64(parts[7]) ?? 0 } else { 0 }
     with_pr(mut s, id, { mut p =>
+        p.touched = true
         if status is .Some(_) { let _ = p.folds.remove(thread) }
         edit(mut p.detail.value, { mut d => foresee_thread(mut d, thread, status, comment, call.body.contains("true"), me) })
         p.marks += 1
@@ -327,7 +331,10 @@ priv fn done(mut s: State, call: Call, status: i32, body: [u8]) {
     match call.then {
         .Stay => {}
         .CloseSheet => { let _ = s.sheets.try_pop() }
-        .Sent { area } => sent(mut s, area)
+        .Sent { area } => {
+            if area.starts_with("general:") && call.path.ends_with("/threads") { if read<NewId>(status, body) is .Some(n) { s.reveal = .Some(Reveal { pr, thread: n.id, middle: false }) } }
+            sent(mut s, area)
+        }
         .Resolve { area, pr: id, thread } => { sent(mut s, area); s.call(Call { method: "PATCH", path: "/api/prs/$id/threads/$thread", body: "{\"status\":\"fixed\"}" }) }
         .Applied { pr: id, thread } => with_pr(mut s, id, { mut p => { let _ = p.folds.remove(thread) } })
         .OpenPr => if read<NewId>(status, body) is .Some(n) { s.sheets = []; let _ = s.areas.remove("description"); s.load_prs(.active); open_pr(mut s, n.id) }

@@ -44,7 +44,8 @@ export function takeKept<T>(key: string): T | undefined {
   return left.held.current as T;
 }
 
-type Place = { mark: string | null; path: number[]; passed: number; letter: number | null } | 'end' | null;
+type Spot = { mark: string | null; path: number[] };
+type Place = (Spot & ({ passed: number; letter: number | null } | { written: true })) | 'end' | null;
 
 const MARKS = ['data-ticket', 'data-thread', 'data-at', 'href'];
 
@@ -82,22 +83,37 @@ function letterAt(text: Text, edge: number): number {
 
 const edgeOf = (scroller: Element) => scroller.getBoundingClientRect().top + scroller.clientTop;
 
+function spotOf(el: Element, root: Element): Spot {
+  const { mark = null, marked = root } = markOf(el, root) ?? {};
+  const path: number[] = [];
+  for (let at = el; at !== marked && at.parentElement; at = at.parentElement)
+    path.unshift([...at.parentElement.children].indexOf(at));
+  return { mark, path };
+}
+
+/** With the newest comments first a field can be far below the edge, and a turned phone shows less below it. */
+function fieldIn(root: Element, scroller: Element): Element | null {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLTextAreaElement) || !root.contains(field) || !field.closest('[data-newest]'))
+    return null;
+  const { top, bottom } = field.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  return bottom > view.top && top < view.bottom ? field : null;
+}
+
 function placeIn(root: Element, scroller: Element): Place {
+  const field = fieldIn(root, scroller);
+  if (field) return { ...spotOf(field, root), written: true };
   const edge = edgeOf(scroller);
   const { top, bottom } = root.getBoundingClientRect();
   if (scroller.scrollTop <= 0 || top >= edge || bottom <= edge) return null;
   if (scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 1) return 'end';
   const shown = firstShown(root, edge);
   if (!shown) return null;
-  const { mark = null, marked = root } = markOf(shown, root) ?? {};
-  const path: number[] = [];
-  for (let at = shown; at !== marked && at.parentElement; at = at.parentElement)
-    path.unshift([...at.parentElement.children].indexOf(at));
   const box = shown.getBoundingClientRect();
   const text = textIn(shown);
   return {
-    mark,
-    path,
+    ...spotOf(shown, root),
     passed: (edge - box.top) / box.height,
     letter: text && box.top < edge ? letterAt(text, edge) : null,
   };
@@ -120,6 +136,10 @@ function goTo(place: Place, root: Element, scroller: Element) {
     el = next;
   }
   if (!el || el === root) return;
+  if ('written' in place) {
+    el.scrollIntoView({ block: 'nearest' });
+    return;
+  }
   const { top, height } = el.getBoundingClientRect();
   const text = whole && place.letter !== null ? textIn(el) : null;
   const to = text
@@ -181,11 +201,12 @@ export function useKeptPlace(key: string, root: RefObject<HTMLElement | null>, r
 
     const quiet = new AbortController();
     const { signal } = quiet;
-    const onScroll = () => {
+    const onChange = () => {
       window.clearTimeout(settled);
       settled = window.setTimeout(remember, SETTLED_MS);
     };
-    scroller.addEventListener('scroll', onScroll, { passive: true, signal });
+    for (const type of ['scroll', 'focusin', 'focusout'])
+      scroller.addEventListener(type, onChange, { passive: true, signal });
     for (const type of ['touchstart', 'wheel', 'pointerdown'])
       scroller.addEventListener(type, () => release(), { passive: true, signal });
     return () => {

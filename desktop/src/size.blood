@@ -66,7 +66,7 @@ pub fn fit_size(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, look: Look
     r.wake_now()
 }
 
-priv fn node_of(scene: ui.Scene<Msg>, id: ui.Id) -> Option<u64> { scene.slab.v.decl.id.find_index({ x => x == id }) }
+pub fn node_of(scene: ui.Scene<Msg>, id: ui.Id) -> Option<u64> { scene.slab.v.decl.id.find_index({ x => x == id }) }
 
 priv fn pin_of(scene: ui.Scene<Msg>, look: Look, name: str, zoom: f32) -> Option<Pin> {
     let sheet = scene.slab.laid.target[node_of(scene, look.spots.lookup_str("sheet")?)?]

@@ -10,6 +10,7 @@ export type Prefs = {
   wrap: boolean;
   split: boolean;
   ignoreSpace: boolean;
+  newestFirst: boolean;
   listOpen: boolean;
   listWidth: number;
   filesWidth: number;
@@ -33,6 +34,7 @@ const defaults: Prefs = {
   wrap: phoneSized.matches,
   split: false,
   ignoreSpace: false,
+  newestFirst: true,
   listOpen: true,
   listWidth: 280,
   filesWidth: 310,

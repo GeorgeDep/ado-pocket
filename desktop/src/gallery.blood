@@ -70,7 +70,7 @@ pub fn open_gallery(mut s: State, url: str) {
             if p.files.value is .Some(set) { for f in set.files { if f.path == path { all = versions_of(d, f); file = true } } }
         } else {
             pictures_in(read_markdown(d.description, ""), "", 0, mut all)
-            for i in threads_in_order(d) { for c in d.threads[i].comments { pictures_in(read_markdown(c.content, ""), "", 0, mut all) } }
+            for i in threads_in_order(p, d, s.prefs.newestFirst) { for c in d.threads[i].comments { pictures_in(read_markdown(c.content, ""), "", 0, mut all) } }
         }
     } }
     let at = all.find_index({ x => x.url == url })

@@ -11,10 +11,12 @@ import type { PrDetail, Thread, TimelineEvent } from '../../../shared/types';
 import { useDrafts } from '../api';
 import { ago, fullDate, plural } from '../format';
 import { Markdown } from '../Markdown';
+import { usePrefs } from '../prefs';
 import { DraftCard, NewCommentBox, ThreadCard } from '../Threads';
 import { useKeptPlace, useKeptRef } from '../turning';
 import { Avatar, PrIcon } from '../ui/bits';
 import { Details } from './Details';
+import { useStill } from './still';
 
 const eventIcons = {
   vote: EyeIcon,
@@ -38,13 +40,25 @@ const stateLabel = (pr: PrDetail) =>
 export function Conversation({ pr, focus }: { pr: PrDetail; focus: number | null }) {
   const root = useRef<HTMLDivElement>(null);
   const drafts = useDrafts(pr.id).data ?? [];
+  const { newestFirst, size } = usePrefs();
+  const reading = useStill(root, newestFirst, size);
+  const places = useKeptRef(`pr/${pr.id}/places`, new Map<number, string>());
   const entries = useMemo(() => {
+    // A thread moves up for a reply only while nobody reads, or it would leave from under their eyes.
+    if (root.current && !reading.current()) places.current.clear();
+    const placeOf = ({ id, comments }: Thread) => {
+      if (!newestFirst) return comments[0]?.createdAt ?? '';
+      const at = places.current.get(id) ?? comments.at(-1)?.createdAt ?? '';
+      places.current.set(id, at);
+      return at;
+    };
     const all: Entry[] = [
-      ...pr.threads.map((thread) => ({ at: thread.comments[0]?.createdAt ?? '', thread })),
+      ...pr.threads.map((thread) => ({ at: placeOf(thread), thread })),
       ...pr.timeline.map((event) => ({ at: event.at, event })),
     ];
-    return all.sort((a, b) => a.at.localeCompare(b.at));
-  }, [pr.threads, pr.timeline]);
+    all.sort((a, b) => a.at.localeCompare(b.at));
+    return newestFirst ? all.reverse() : all;
+  }, [pr.threads, pr.timeline, newestFirst, reading, places]);
 
   const mover = useKeptPlace(`pr/${pr.id}`, root);
   const reached = useKeptRef<number | null>(`pr/${pr.id}/reached`, null);
@@ -59,6 +73,37 @@ export function Conversation({ pr, focus }: { pr: PrDetail; focus: number | null
     mover.current(() => target.scrollIntoView({ block: 'center' }));
     target.classList.add('flash');
   }, [focus, loaded, mover, reached]);
+
+  const sent = useRef<number | null>(null);
+  useEffect(() => {
+    if (!newestFirst || sent.current === null) return;
+    const target = root.current?.querySelector(`[data-thread="${sent.current}"]`);
+    if (!target) return;
+    sent.current = null;
+    mover.current(() => target.scrollIntoView({ block: 'nearest' }));
+  }, [entries]);
+
+  const unposted = drafts
+    .filter((d) => d.anchor === null)
+    .map((d) => <DraftCard key={d.id} pr={pr} draft={d} />);
+  const posted = entries.map((e) =>
+    'thread' in e ? (
+      <ThreadCard key={e.thread.id} pr={pr} thread={e.thread} showPlace />
+    ) : (
+      <EventLine key={e.event.id} event={e.event} />
+    ),
+  );
+  const box = pr.canEdit && (
+    <NewCommentBox
+      key="new"
+      pr={pr}
+      draft={{ anchor: null }}
+      storageKey={`general:${pr.id}`}
+      onSent={(thread) => {
+        sent.current = thread;
+      }}
+    />
+  );
 
   return (
     <div className="conversation" ref={root}>
@@ -101,20 +146,8 @@ export function Conversation({ pr, focus }: { pr: PrDetail; focus: number | null
         {pr.description && <Markdown text={pr.description} mentions={pr.mentions} />}
       </div>
       <Details pr={pr} />
-      <div className="timeline">
-        {entries.map((e) =>
-          'thread' in e ? (
-            <ThreadCard key={e.thread.id} pr={pr} thread={e.thread} showPlace />
-          ) : (
-            <EventLine key={e.event.id} event={e.event} />
-          ),
-        )}
-        {drafts
-          .filter((d) => d.anchor === null)
-          .map((d) => (
-            <DraftCard key={d.id} pr={pr} draft={d} />
-          ))}
-        {pr.canEdit && <NewCommentBox pr={pr} draft={{ anchor: null }} storageKey={`general:${pr.id}`} />}
+      <div className="timeline" data-newest={newestFirst || undefined}>
+        {newestFirst ? [box, ...unposted.reverse(), ...posted] : [...posted, ...unposted, box]}
       </div>
     </div>
   );

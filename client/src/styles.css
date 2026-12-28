@@ -2490,6 +2490,12 @@ button.failed-tests-more:hover {
   padding-top: 20px;
   border-top: 1px solid var(--line);
 }
+.timeline[data-newest] {
+  overflow-anchor: none;
+}
+.timeline[data-newest] > .thread {
+  scroll-margin-block: 12px;
+}
 .event {
   display: flex;
   align-items: center;
