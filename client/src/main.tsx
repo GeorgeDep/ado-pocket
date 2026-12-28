@@ -34,6 +34,8 @@ const persister = createAsyncStoragePersister({
   throttleTime: 2000,
 });
 
+const onHomeScreen = (navigator as { standalone?: boolean }).standalone === true;
+document.documentElement.toggleAttribute('data-home-screen', onHomeScreen);
 applyTheme();
 trackKeyboard();
 
