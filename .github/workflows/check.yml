@@ -1,60 +1,96 @@
 name: Check
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.run_attempt == 1 }}
 
 jobs:
   web:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        timeout-minutes: 2
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
+        timeout-minutes: 2
       - run: bun run check
+        timeout-minutes: 2
       - run: bun run test
+        timeout-minutes: 3
       - run: bun run build
-      - run: bunx playwright install --with-deps chromium webkit
-      - run: bun run e2e
+        timeout-minutes: 1
+      - name: Get the browsers
+        timeout-minutes: 5
+        run: |
+          version=$(bun -p 'require("@playwright/test/package.json").version')
+          echo "BROWSERS=mcr.microsoft.com/playwright:v$version-noble" >> "$GITHUB_ENV"
+          docker pull --quiet "mcr.microsoft.com/playwright:v$version-noble"
+      - name: bun run e2e
+        timeout-minutes: 10
+        run: |
+          docker run --rm --init --ipc=host --user "$(id -u):$(id -g)" --env CI --env HOME=/tmp \
+            --volume "$PWD:$PWD" --workdir "$PWD" --volume "$(which bun):/usr/local/bin/bun:ro" \
+            "$BROWSERS" bun run e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        timeout-minutes: 2
+        with:
+          name: web
+          path: test-results
+          if-no-files-found: ignore
 
   mac:
+    if: github.triggering_actor != 'github-actions[bot]' || github.run_attempt <= 8
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 35
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        timeout-minutes: 2
         with:
           bun-version: 1.4.4
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        timeout-minutes: 2
       - name: Install Blood
+        timeout-minutes: 3
         run: |
           version=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' desktop/package.blood)
           curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$version/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh" --version "$version"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: bun install --frozen-lockfile
+        timeout-minutes: 2
       - run: bun run engine
+        timeout-minutes: 2
       - run: ENGINE="$PWD/desktop/engine/ado-pocket-engine" bun test test/desktop.test.ts
+        timeout-minutes: 2
       - run: blood pkg fetch
+        timeout-minutes: 2
         working-directory: desktop
       - run: blood check --all-errors
+        timeout-minutes: 2
         working-directory: desktop
       - run: blood test
+        timeout-minutes: 3
         working-directory: desktop
       - run: scripts/try.sh
+        timeout-minutes: 10
         working-directory: desktop
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
+        timeout-minutes: 2
         with:
           name: mac
           path: desktop/out/try
