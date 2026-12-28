@@ -1,0 +1,334 @@
+namespace pocket
+
+priv const BOTH: str = "${a_space("a", "acme", "Web Shop")},${a_space("b", "globex", "Web Shop")}"
+
+priv fn in_two() -> State {
+    let s = on_server()
+    s.enter()
+    comes(mut s, .Entrance, 200, entrance(BOTH))
+    s.net.out = []
+    s.orders = []
+    s
+}
+
+priv fn sent_to(s: State, space: str, path: str) -> bool {
+    for q in s.net.out { if q.space == space && q.path == path { return true } }
+    false
+}
+
+/// Answers a request as the app does, for the space that asked.
+priv fn answers_to(mut s: State, space: str, path: str, status: i32, body: str) {
+    let id: u64 = 0
+    for q in s.net.out { if q.space == space && q.path == path { id = q.id } }
+    assert id > 0
+    if s.net.settle(id) is .Some((from, ask)) { comes_to(mut s, from, ask, status, body) }
+}
+
+priv fn titled_pr(id: u64, title: str) -> str { detail(id, "\"checks\":[]").replace("\"title\":\"Values\"", "\"title\":\"$title\"") }
+priv fn shown_title(s: State) -> str { match s.pr { .Some(p) => match p.detail.value { .Some(d) => d.title.clone(), .None => "" }, .None => "" } }
+
+test "the letters of a space" {
+    for (name, letters) in [("Web Shop", "WS"), ("Library", "LI"), ("museum audio guide", "MA"), ("x", "X"), ("  a-b", "AB"), ("4U", "4U"), ("", ""), ("---", "")] { assert letters_of(name) == letters }
+    assert letters_of("Öresund").starts_with("Ö") && letters_of("Öresund").len() == 3
+}
+
+test "a request goes to its own space, and what belongs to none goes to the server itself" {
+    assert in_space("b", "/api/prs/5") == "/api/s/b/prs/5"
+    assert in_space("", "/api/prs/5") == "/api/prs/5"
+    for path in ["/api/entrance", "/api/spaces/b", "/api/accounts/sam/sign-out", "/api/desktop/phone", "/api/sign-out", "https://example.com/feed"] { assert is_front(path) }
+    for path in ["/api/session", "/api/prs/5", "/api/events?idle=1", "/api/azure/sign-in", "/api/avatars/ana", "/api/boards"] { assert !is_front(path) }
+}
+
+test "the same pull request number in two spaces stays two pull requests" {
+    let s = in_two()
+    handle(mut s, .OpenPr { id: 5 })
+    handle(mut s, .GoSpace { id: "b" })
+    assert s.pr is .None && s.net.space == "b"
+    handle(mut s, .OpenPr { id: 5 })
+    assert sent_to(s, "a", "/api/prs/5") && sent_to(s, "b", "/api/prs/5")
+    answers_to(mut s, "a", "/api/prs/5", 200, titled_pr(5, "From acme"))
+    assert shown_title(s) == ""
+    answers_to(mut s, "b", "/api/prs/5", 200, titled_pr(5, "From globex"))
+    assert shown_title(s) == "From globex"
+    handle(mut s, .GoSpace { id: "a" })
+    assert shown_title(s) == "From acme"
+}
+
+test "the same run and ticket numbers in two spaces stay apart" {
+    let s = in_two()
+    for (space, state) in [("a", "failed"), ("b", "passed")] {
+        handle(mut s, .GoSpace { id: space.clone() })
+        handle(mut s, .OpenRun { id: 30 })
+    }
+    comes_to(mut s, "a", .Run { id: 30 }, 200, run_detail(30, "failed"))
+    comes_to(mut s, "b", .Run { id: 30 }, 200, run_detail(30, "passed"))
+    assert s.run is .Some(r) && r.detail.value is .Some(d) && d.state is .passed
+    handle(mut s, .GoSpace { id: "a" })
+    assert s.run is .Some(q) && q.detail.value is .Some(e) && e.state is .failed
+
+    for id in ["a", "b"] {
+        handle(mut s, .GoSpace { id: id.clone() })
+        comes(mut s, .Teams, 200, TEAMS)
+        handle(mut s, .OpenTicket { id: 12 })
+    }
+    comes_to(mut s, "a", .Ticket { path: "/api/tickets/12" }, 200, a_ticket(12).replace("acme/", "first/"))
+    assert s.ticket is .Some(t) && t.detail.value is .None
+    comes_to(mut s, "b", .Ticket { path: "/api/tickets/12" }, 200, a_ticket(12))
+    assert s.ticket is .Some(u) && u.detail.value is .Some(x) && !x.url.contains("first/")
+    handle(mut s, .GoSpace { id: "a" })
+    assert s.ticket is .Some(w) && w.detail.value is .Some(y) && y.url.contains("first/")
+}
+
+test "what is being written waits in its space, and what is on its way arrives there" {
+    let s = in_two()
+    handle(mut s, .OpenPr { id: 5 })
+    comes(mut s, .Pr { id: 5 }, 200, detail(5, "\"checks\":[]"))
+    write_in(mut s, "general:5", "Half a thought")
+    handle(mut s, .GoSpace { id: "b" })
+    assert s.area("general:5") == ""
+    handle(mut s, .GoSpace { id: "a" })
+    assert s.area("general:5") == "Half a thought" && s.shows_pr(5)
+    s.net.out = []
+    send(mut s, "general:5", .Now)
+    assert sent_to(s, "a", "/api/prs/5/threads")
+    handle(mut s, .GoSpace { id: "b" })
+    handle(mut s, .OpenPr { id: 5 })
+    write_in(mut s, "general:5", "Not sent")
+    answers_to(mut s, "a", "/api/prs/5/threads", 500, "{\"error\":\"Not now\"}")
+    assert s.area("general:5") == "Not sent" && s.toasts[s.toasts.len() - 1].text == "Web Shop · acme: Not now"
+    handle(mut s, .GoSpace { id: "a" })
+    assert s.area("general:5") == "Half a thought"
+}
+
+priv fn draft_in_both() -> State {
+    let s = in_two()
+    for id in ["b", "a"] {
+        handle(mut s, .GoSpace { id: id.clone() })
+        comes(mut s, .Prs { status: .active, skip: 0 }, 200, "{\"prs\":[${a_draft(8)}]}")
+        handle(mut s, .OpenPr { id: 8 })
+        comes(mut s, .Pr { id: 8 }, 200, a_draft_open("From $id"))
+    }
+    s.net.out = []
+    s.toasts = []
+    s
+}
+priv fn a_draft_open(title: str) -> str { titled_pr(8, title).replace("\"isDraft\":false", "\"isDraft\":true").replace("https://example.com/pr/8", "https://example.com/$title/8") }
+
+test "a draft is published in the space it was chosen in, also when another is on screen before the answer" {
+    for status in [200i32, 403i32] {
+        let s = draft_in_both()
+        publish(mut s)
+        assert drafts_shown(s) == [false, false]
+        handle(mut s, .GoSpace { id: "b" })
+        assert drafts_shown(s) == [true, true] && s.publishing.is_empty()
+        assert sent_to(s, "a", "/api/prs/8") && published(s).len() == 1
+        answers_to(mut s, "b", "/api/prs?status=active", 200, "{\"prs\":[${a_draft(8)}]}")
+        answers_to(mut s, "a", "/api/prs/8", status, if status == 200 { "{\"ok\":true}" } else { "{\"error\":\"Not for you\"}" })
+        assert s.net.space == "b" && drafts_shown(s) == [true, true]
+        let said = s.toasts[s.toasts.len() - 1].clone()
+        assert said.text == (if status == 200 { "Published" } else { "Web Shop · acme: Not for you" }) && said.bad == (status != 200)
+        publish(mut s)
+        assert drafts_shown(s) == [false, false] && sent_to(s, "b", "/api/prs/8")
+        handle(mut s, .GoSpace { id: "a" })
+        assert drafts_shown(s) == [status != 200, status != 200] && s.publishing.is_empty()
+    }
+}
+
+test "the shortcut copies the link of the space on screen" {
+    let s = draft_in_both()
+    assert copies(mut s) == ["https://example.com/From a/8"]
+    handle(mut s, .GoSpace { id: "b" })
+    assert copies(mut s) == ["https://example.com/From b/8"]
+    handle(mut s, .Section { to: .pipelines })
+    assert copies(mut s).is_empty()
+    handle(mut s, .GoSpace { id: "a" })
+    assert copies(mut s) == ["https://example.com/From a/8"]
+}
+
+test "a call is refused twice only in its own space" {
+    let s = in_two()
+    let call = Call { method: "POST", path: "/api/prs/5/labels" }
+    handle(mut s, .Call { call: call.clone() })
+    assert s.sending("/labels")
+    handle(mut s, .GoSpace { id: "b" })
+    assert !s.sending("/labels")
+    handle(mut s, .Call { call })
+    assert sent_to(s, "a", "/api/prs/5/labels") && sent_to(s, "b", "/api/prs/5/labels")
+}
+
+test "each space has its own choices, and appearance is for all" {
+    let s = in_two()
+    s.prefs.repos = ["app"]
+    s.prefs.boardTeam = "t2"
+    s.prefs.runsView = .all
+    s.prefs.theme = "nord"
+    handle(mut s, .GoSpace { id: "b" })
+    assert s.prefs.repos.is_empty() && s.prefs.boardTeam.is_empty() && s.prefs.runsView is .deployments && s.prefs.theme == "nord"
+    s.prefs.repos = ["other"]
+    let filed = s.prefs.filed("a")
+    assert filed.repos == ["app"] && filed.space == "b"
+    assert filed.opened().repos == ["other"] && filed.opened().theme == "nord"
+    handle(mut s, .GoSpace { id: "a" })
+    assert s.prefs.repos == ["app"] && s.prefs.boardTeam == "t2"
+}
+
+test "settings from before there were spaces belong to the first one, and stay readable for that version" {
+    let old = "{\"server\":\"\",\"account\":\"token\",\"organization\":\"acme\",\"tenant\":\"t1\",\"projectId\":\"p1\",\"project\":\"Web Shop\",\"repos\":[\"app\"],\"theme\":\"nord\"}"
+    let prefs = (try { std.json.decode<Prefs>(old)? } catch { std.json.Bad { .. } => Prefs {} }).opened()
+    assert keyed(prefs) == ["first"] && key_of("first") == "access-token"
+    let s = State { prefs: prefs.clone(), secrets: [("first", "secret-token")], net: Net.new() }
+    handle(mut s, .Started)
+    assert s.phase is .Entering
+    let sent = engine_settings(s, "/h", "/w", "k")
+    assert sent.contains("\"former\":{\"kind\":\"token\",\"organization\":\"acme\",\"tenant\":\"t1\",\"id\":\"p1\",\"name\":\"Web Shop\"}")
+    assert sent.contains("\"tokens\":{\"first\":\"secret-token\"}")
+    handle(mut s, .Engine { port: 4000 })
+    comes(mut s, .Entrance, 200, entrance(SHOP_SPACE, a_login("first", "token")))
+    assert s.phase is .In && s.prefs.repos == ["app"] && s.prefs.theme == "nord"
+    let .Some(x) = s.space() else { assert false; return }
+    assert unsent_file(s.prefs, x) == "unsent-p1.json"
+    let filed = s.prefs.filed("a")
+    assert filed.projectId == "p1" && filed.account is .token && filed.repos == ["app"]
+}
+
+test "the app opens where it was, and in the first space when that one is gone" {
+    let s = on_server()
+    s.prefs.space = "b"
+    s.enter()
+    comes(mut s, .Entrance, 200, entrance(BOTH))
+    assert s.net.space == "b"
+    let gone = on_server()
+    gone.prefs.space = "c"
+    gone.prefs.repos = ["app"]
+    gone.enter()
+    comes(mut gone, .Entrance, 200, entrance(BOTH))
+    assert gone.net.space == "a" && gone.prefs.repos.is_empty()
+}
+
+test "a space removed elsewhere leaves the screen and takes only its own with it" {
+    let s = in_two()
+    handle(mut s, .OpenPr { id: 5 })
+    handle(mut s, .GoSpace { id: "b" })
+    s.prefs.repos = ["other"]
+    handle(mut s, .Push { body: [b for b in std.bytes.of_str("{\"type\":\"spaces\"}")] })
+    assert asked(s, "/api/entrance")
+    comes(mut s, .Entrance, 200, entrance(a_space("a", "acme", "Web Shop")))
+    assert s.net.space == "a" && s.shows_pr(5) && s.shelf.is_empty() && s.prefs.rooms.is_empty()
+    assert shreds(s, "unsent-b.json") && !shreds(s, "unsent.json")
+    comes_to(mut s, "b", .Pr { id: 5 }, 200, titled_pr(5, "Too late"))
+    assert shown_title(s) != "Too late"
+}
+
+test "an Azure DevOps link opens in the space that has the project" {
+    let s = in_two()
+    handle(mut s, .Link { url: "https://dev.azure.com/globex/Web%20Shop/_git/app/pullrequest/5" })
+    assert s.net.space == "b" && s.shows_pr(5) && browsed(s).is_empty()
+    handle(mut s, .Link { url: "https://dev.azure.com/acme/web%20shop/_build/results?buildId=9" })
+    assert s.net.space == "a" && s.run is .Some(_) && browsed(s).is_empty()
+    handle(mut s, .Link { url: "https://dev.azure.com/globex/Other/_git/app/pullrequest/5" })
+    assert s.net.space == "a" && browsed(s).len() == 1
+    handle(mut s, follow("https://dev.azure.com/globex/Web%20Shop/_git/app/pullrequest/7"))
+    assert s.net.space == "b" && s.shows_pr(7)
+}
+
+test "a ticket without a project is looked for in every space of its organization" {
+    let spaces = "${a_space("a", "acme", "Web Shop")},${a_space("b", "globex", "Web Shop")},${a_space("c", "acme", "Archive")}"
+    let link = "https://dev.azure.com/acme/_workitems/edit/12"
+    for first in [404i32, 200i32] {
+        let s = on_server()
+        s.enter()
+        comes(mut s, .Entrance, 200, entrance(spaces))
+        handle(mut s, .GoSpace { id: "b" })
+        handle(mut s, .Link { url: link.clone() })
+        assert s.net.space == "b" && sent_to(s, "a", "/api/tickets/12?team=") && !sent_to(s, "c", "/api/tickets/12?team=")
+        answers_to(mut s, "a", "/api/tickets/12?team=", first, if first == 200 { of_project(12, "Archive") } else { "{}" })
+        if first == 404 {
+            assert s.net.space == "b"
+            answers_to(mut s, "c", "/api/tickets/12?team=", 200, of_project(12, "Archive"))
+        }
+        assert s.net.space == "c" && browsed(s).is_empty()
+        answers_to(mut s, "c", "/api/session", 200, SESSION.replace("Web%20Shop", "Archive"))
+        answers_to(mut s, "c", "/api/boards", 200, TEAMS)
+        answers_to(mut s, "c", "/api/tickets/12?team=", 200, of_project(12, "Archive"))
+        assert shows_ticket(s, 12) && s.link is .None
+    }
+    let none = on_server()
+    none.enter()
+    comes(mut none, .Entrance, 200, entrance(spaces))
+    handle(mut none, .GoSpace { id: "b" })
+    handle(mut none, .Link { url: link.clone() })
+    answers_to(mut none, "a", "/api/tickets/12?team=", 404, "{}")
+    answers_to(mut none, "c", "/api/tickets/12?team=", 403, "{}")
+    assert browsed(none) == [link] && none.net.space == "b"
+}
+
+test "a notification opens in its space, and one of the space on screen is not shown twice" {
+    let s = in_two()
+    handle(mut s, .Clicked { path: "/s/b/pr/5" })
+    assert s.net.space == "b" && s.shows_pr(5)
+    handle(mut s, .Clicked { path: "/runs/9" })
+    assert s.net.space == "a" && s.run is .Some(_)
+    handle(mut s, .Clicked { path: "/s/gone/pr/7" })
+    assert s.net.space == "a" && !s.shows_pr(7)
+
+    s.prefs.notify = true
+    s.focused = true
+    handle(mut s, .OpenPr { id: 5 })
+    let shown = fn_notified(mut s, "/pr/5")
+    assert !shown && fn_notified(mut s, "/s/b/pr/5")
+}
+
+priv fn fn_notified(mut s: State, path: str) -> bool {
+    s.orders = []
+    handle(mut s, .Push { body: [b for b in std.bytes.of_str("{\"type\":\"alert\",\"about\":\"comment\",\"title\":\"T\",\"body\":\"B\",\"path\":\"$path\"}")] })
+    for o in s.orders { if o is .Notify { .. } { return true } }
+    false
+}
+
+test "one account expires and is renewed without the others" {
+    let s = in_two()
+    comes(mut s, .Entrance, 200, entrance(BOTH, "${a_login("sam", "microsoft")},${a_login("n7", "token")}").replace("\"name\":\"n7\",\"organization\":null,\"fixed\":false,\"azure\":\"ok\"", "\"name\":\"n7\",\"organization\":\"globex\",\"fixed\":false,\"azure\":\"expired\""))
+    handle(mut s, .SignInAgain { account: "n7" })
+    assert s.sheets.len() == 1 && s.adding.step is .Token
+    handle(mut s, .TokenPasted { text: "renewed" })
+    handle(mut s, .CheckToken)
+    assert sent_body(s, "/api/accounts/n7/token") == .Some("{\"token\":\"renewed\"}")
+    comes(mut s, .TokenRenewed { account: "n7", secret: "renewed" }, 200, "{\"account\":\"n7\"}")
+    assert s.sheets.is_empty() && s.net.space == "a"
+    handle(mut s, .SignInAgain { account: "sam" })
+    assert sent_body(s, "/api/accounts/sign-in") == .Some("{\"account\":\"sam\"}")
+    comes(mut s, .SignInStarted, 200, "{\"id\":\"n1\",\"url\":\"https://example.com/device\",\"code\":\"ABCD\"}")
+    handle(mut s, .Close)
+    assert s.sheets.is_empty() && s.adding.prompt is .None
+    assert [q.method.clone() for q in s.net.out if q.path == "/api/accounts/sign-in/n1"] == ["GET", "DELETE"]
+}
+
+test "removing asks first, and signing out of another server leaves nothing of the first" {
+    let s = in_two()
+    handle(mut s, .Open { sheet: .Settings })
+    handle(mut s, .Open { sheet: .Space { id: "b" } })
+    handle(mut s, .Open { sheet: .Sure { what: "Remove Web Shop?", act: "Remove", call: Call { method: "DELETE", path: "/api/spaces/b", then: .CloseSheet } } })
+    assert !asked(s, "/api/spaces/b")
+    handle(mut s, .Submit)
+    assert asked(s, "/api/spaces/b")
+    comes(mut s, .Done { call: Call { method: "DELETE", path: "/api/spaces/b", then: .CloseSheet } }, 200, "{\"ok\":true}")
+    comes(mut s, .Entrance, 200, entrance(a_space("a", "acme", "Web Shop")))
+    assert s.sheets.len() == 1 && s.sheets[0] is .Settings && s.spaces.len() == 1
+
+    s.leave("")
+    assert s.shelf.is_empty() && s.spaces.is_empty() && s.phase is .SignedOut
+}
+
+test "a new name is saved when its sheet closes, and an empty one is not" {
+    let s = in_two()
+    handle(mut s, .Open { sheet: .Space { id: "b" } })
+    assert s.text("space-name") == "Web Shop"
+    s.texts.insert("space-name", " Globex ")
+    handle(mut s, .Close)
+    assert sent_body(s, "/api/spaces/b") == .Some("{\"name\":\"Globex\"}")
+    s.net.out = []
+    handle(mut s, .Open { sheet: .Space { id: "a" } })
+    s.texts.insert("space-name", "  ")
+    handle(mut s, .Close)
+    assert s.net.out.is_empty()
+}

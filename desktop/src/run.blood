@@ -283,7 +283,7 @@ priv fn thumbnail(look: Look, mut v: ui.View<Msg>, n: u64, url: str, name: str) 
     let q = look.p
     let style = v.style(ui.Style { bg: .Some(q.alt), hover_bg: .Some(q.hover), pressed_bg: .Some(q.press), border: .Some(q.field_line), border_w: 1.0, radius: 6.0, clip_children: true })
     v.row_ix(n, ui.Box { w: .Fixed(PICTURE_W), h: .Fixed(PICTURE_H), align: .Center, justify: .Center, style }) { mut v =>
-        if look.shots.get_view_str(url) is .Some(x) {
+        if look.shots.get_view_str(look.shot_key(url)) is .Some(x) {
             if x.failed { symbol(mut v, "missing", "image", 18.0, q.faint); return }
             v.on_click(.Open { sheet: .Picture { url: url.clone() } })
             let scale = std.num.min(std.num.min(PICTURE_W / x.w, PICTURE_H / x.h), 1.0)

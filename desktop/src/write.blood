@@ -136,6 +136,8 @@ priv fn review(mut s: State, id: str, text: str, area: str) {
 
 pub fn prepare(mut s: State, sheet: Sheet) {
     match sheet {
+        .AddSpace => start_adding(mut s)
+        .Space { id } => if s.space_at(id) is .Some(x) { s.texts.insert("space-name", x.name.clone()) }
         .Phone => { s.invitation = .None; s.wants_tailscale = false; s.phone = unloaded<PhoneAccess>(); s.net.ask(.Phone, "GET", "/api/desktop/phone") }
         .Merge { .. } => { s.texts.insert("merge-why", ""); let _ = s.areas.remove("merge-message"); s.areas.insert("merge-message", TextArea.of(s.merge_message())) }
         .EditPr { .. } => {
@@ -255,6 +257,9 @@ pub fn submit(mut s: State) {
         .TurnOnNotifications => { s.prefs.notify = true; let _ = s.sheets.try_pop() }
         .CancelRun { run } => s.call(Call { method: "POST", path: "/api/runs/$run/cancel", then: .CloseSheet, toast: "Canceling" })
         .Delete { call, .. } => { let _ = s.sheets.try_pop(); s.call(call.clone()) }
+        .Sure { call, .. } => s.call(call.clone())
+        .Space { id } => rename(mut s, id)
+        .AddSpace => if s.adding.step is .Token { check_token(mut s) }
         .People { of } => { let found = s.offered(of); if !found.is_empty() { add_reviewer(mut s, found[0]) } }
         .NewRun { values, .. } => {
             let .Some(x) = s.run_ref() else { return }

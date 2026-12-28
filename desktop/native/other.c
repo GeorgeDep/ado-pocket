@@ -17,7 +17,7 @@ int32_t pocket_still(void) { return 0; }
 int32_t pocket_image(const uint8_t *a, uint64_t b, uint32_t c, uint32_t *d, uint32_t *e) { (void)a, (void)b, (void)c, (void)d, (void)e; return 0; }
 void pocket_pixels(uint8_t *a, uint64_t b) { (void)a, (void)b; }
 void pocket_drag_areas(float a, float b, float c, float d, float e) { (void)a, (void)b, (void)c, (void)d, (void)e; }
-int32_t pocket_version(uint8_t *a, uint64_t b) { (void)a, (void)b; return 0; }
+int32_t pocket_info(const uint8_t *a, uint64_t b, uint8_t *c, uint64_t d) { (void)a, (void)b, (void)c, (void)d; return 0; }
 void pocket_update(const uint8_t *a, uint64_t b, const uint8_t *c, uint64_t d) { (void)a, (void)b, (void)c, (void)d; }
 void pocket_relaunch(void) {}
 float pocket_measure(const uint8_t *a, uint64_t len, float size, uint32_t face) { (void)a; return (float)len * size * (face == 4 ? 0.6f : 0.52f); }

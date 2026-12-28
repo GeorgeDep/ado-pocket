@@ -37,6 +37,7 @@ priv fn keys(look: Look, mut v: ui.View<Msg>, s: State) {
         v.key(.Char('c'), ui.Mods {}, .Together)
     }
     if !(s.phase is .In) || !s.sheets.is_empty() { return }
+    if s.spaces.len() > 1 { for i in 0..std.num.min(s.spaces.len(), 9) { v.key(.Char('1' + i.to_u32()), ui.Mods { ctrl: true }, .GoSpace { id: s.spaces[i].id.clone() }) } }
     if s.something_new() is .Some(sheet) { v.key(.Char('n'), cmd, .Open { sheet: sheet.clone() }) }
     v.key(.Char('1'), cmd, .Section { to: .prs })
     v.key(.Char('2'), cmd, .Section { to: .pipelines })
@@ -85,13 +86,15 @@ priv fn draw_bar(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
     let phone = inside && s.is_local()
     let lights = LIGHTS / s.zoom()
     let right = if inside { 30.0 + 4.0 + 30.0 + 10.0 + (if phone { 34.0 } else { 0.0 }) + (if ago.is_empty() { 0.0 } else { look.widths.of(ago, regular(SMALL)) + 8.0 }) } else { 0.0 }
-    let left = if inside { lights + 30.0 + 4.0 + picker } else { lights }
+    let switch: Option<SpaceButton> = if inside { s.space_button(mut look) } else { .None }
+    let left = if inside { lights + (match switch { .Some(b) => b.wide + 4.0, .None => 0.0 }) + 30.0 + 4.0 + picker } else { lights }
     let open = s.menu is .Some(_)
     look.bar = if open { BarRoom {} } else { BarRoom { left: 0.0, left_w: lights, right: left, right_w: std.num.max(wide - left - right, 0.0) } }
     v.stack("bar", ui.Box { w: .Fill, h: .Fixed(s.bar_tall()), style: v.style(ui.Style { bg: .Some(p.bar) }) }) { mut v =>
         if inside {
             v.row("where", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 7.0 }) { mut v => whereabouts(mut look, mut v, s, wide - 2.0 * std.num.max(left, right) - 24.0) }
             v.row("tools", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: inset(lights, 0.0, 10.0, 0.0), gap: 4.0 }) { mut v =>
+                if switch is .Some(b) { draw_space_button(look, mut v, s, b) }
                 let has = match s.section { .prs => s.pr is .Some(_), .pipelines => s.run is .Some(_), .board => false }
                 bar_button(look, mut v, "side", if s.prefs.listOpen { "sidebar-expand" } else { "sidebar-collapse" }, if s.prefs.listOpen { "Hide list" } else { "Show list" }, .Change { prefs: Prefs { listOpen: !s.prefs.listOpen, ..s.prefs.clone() } }, !has)
                 v.row("repos", ui.Box { w: .Fixed(picker), h: .Fixed(30.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(9.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(if picks { p.bar_hover } else { clear() }), pressed_bg: .Some(if picks { p.bar_hover } else { clear() }), radius: 7.0 }) }) { mut v =>
@@ -161,22 +164,21 @@ priv fn banners(look: Look, mut v: ui.View<Msg>, s: State) {
     }
     if !(s.phase is .In) { return }
     let azure = match s.session { .Some(x) => x.azure != "ok", .None => false }
-    if azure && s.prefs.account is .token {
-        banner(look, mut v, "azure", "The access token no longer works", { mut v => button(look, mut v, "go", "Use a new one", .Primary, .Door { to: .Token }) })
+    let token: Option<Login> = match s.login() { .Some(a) => if a.kind == "token" { .Some(a) } else { .None }, .None => .None }
+    if azure && token is .Some(_) {
+        banner(look, mut v, "azure", "The access token no longer works", { mut v => if token is .Some(a) && s.manages && !a.fixed { button(look, mut v, "go", "Use a new one", .Primary, .SignInAgain { account: a.id.clone() }) } })
     } else if azure {
         banner(look, mut v, "azure", "Azure sign-in expired", { mut v =>
             match s.azure {
                 .Some(a) => if a.code.is_empty() { say(mut v, "wait", "Finish in your browser", regular(BODY), look.p.muted) } else {
                     say(mut v, "code", a.code, mono(BODY), look.p.text)
-                    button(look, mut v, "go", "Copy code and open", .Primary, .Choose { at: AZURE_PAGE })
+                    button(look, mut v, "go", "Copy code and open", .Primary, .OpenPrompt { prompt: a.clone() })
                 }
                 .None => button(look, mut v, "go", "Sign in again", .Primary, .AzureSignIn)
             }
         })
     }
 }
-
-pub const AZURE_PAGE: u64 = 1_000_000
 
 priv fn columns(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
     if s.section is .board { draw_board(mut look, mut v, s); return }
@@ -221,11 +223,18 @@ pub fn handle_at(mut v: ui.View<Msg>, key: str, x: f32, moved: |f32| -> Msg, twi
 
 priv const MENU_ROW: f32 = 28.0
 
+/// What a menu row needs for all that stands beside its name.
+priv fn room_beside(mut look: Look, space: Option<Space>, end: str) -> f32 needs { Mac } {
+    let w: f32 = if end.is_empty() { 0.0 } else { look.widths.of(end, regular(BODY)) + 16.0 }
+    if space is .Some(x) { w += TILE + 8.0 + (if x.azure == "ok" { 0.0 } else { 23.0 }) + (if x.waiting == 0 { 0.0 } else { look.widths.of("${x.waiting}", semibold(SMALL)) + 19.0 }) }
+    w
+}
+
 priv fn draw_menu(mut look: Look, mut v: ui.View<Msg>, menu: Menu) needs { Mac } {
     let p = look.p
     let (wide, tall): (f32, f32) = (150.0, 12.0)
     let ticks = false
-    for it in menu.items { match it { .Do { label, checked, .. } => { wide = std.num.max(wide, look.widths.of(label, regular(BODY))); tall += MENU_ROW; if checked is .Some(_) { ticks = true } }, .Line => tall += 9.0 } }
+    for it in menu.items { match it { .Do { label, checked, space, end, .. } => { wide = std.num.max(wide, look.widths.of(label, regular(BODY)) + room_beside(mut look, space, end)); tall += MENU_ROW; if checked is .Some(_) { ticks = true } }, .Line => tall += 9.0 } }
     wide = std.num.min(wide + (if ticks { 58.0 } else { 36.0 }), 420.0)
     let below = menu.at.y + menu.at.h + 4.0
     let (under, over) = (v.height() - 8.0 - below, menu.at.y - 12.0)
@@ -242,14 +251,21 @@ priv fn draw_menu(mut look: Look, mut v: ui.View<Msg>, menu: Menu) needs { Mac }
             for i in 0..menu.items.len() {
                 match menu.items[i] {
                     .Line => v.col("line$i", ui.Box { w: .Fill, h: .Fixed(9.0), justify: .Center }) { mut v => rule(look, mut v, "rule") }
-                    .Do { label, checked, danger, off, .. } => {
+                    .Do { label, checked, danger, off, icon, space, end, .. } => {
                         let style = v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(if off { clear() } else if danger { p.danger } else { p.accent }), pressed_bg: .Some(if off { clear() } else { p.accent_hover }), color: .Some(if off { p.faint } else if danger { p.bad } else { p.text }), hover_color: .Some(if off { p.faint } else { p.on_accent }), radius: 5.0 })
                         v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(MENU_ROW), align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0), style }) { mut v =>
                             v.on_click(.Choose { at: i })
                             let on = v.hover_within(v.scope_id())
                             let ink = if off { p.faint } else if on { p.on_accent } else if danger { p.bad } else { p.text }
                             if ticks { if checked == .Some(true) { symbol(mut v, "tick", "check", 14.0, ink) } else { v.spacer("tick", .Fixed(16.0), .Fixed(14.0)) } }
-                            fit(mut v, "label", look.widths.cut(label, regular(BODY), wide - (if ticks { 56.0 } else { 32.0 })), regular(BODY), ink)
+                            if space is .Some(x) { space_tile(mut v, "tile", x, TILE) }
+                            if !icon.is_empty() { v.row("icon", ui.Box { w: .Fixed(TILE), h: .Fixed(TILE), align: .Center, justify: .Center }) { mut v => symbol(mut v, "sign", icon, 14.0, ink) } }
+                            fit(mut v, "label", look.widths.cut(label, regular(BODY), wide - (if ticks { 56.0 } else { 32.0 }) - room_beside(mut look, space, end)), regular(BODY), ink)
+                            if space is .Some(x) {
+                                if x.azure != "ok" { symbol(mut v, "expired", "alert-fill", 13.0, if on { p.on_accent } else { p.warn }) }
+                                if x.waiting > 0 && checked != .Some(true) { count(look, mut v, "waits", x.waiting, on) }
+                            }
+                            if !end.is_empty() { say(mut v, "end", end, regular(BODY), if on { p.on_accent } else { p.faint }) }
                         }
                         v.on_input { move e => match e.kind { .Down { button: .Right, .. } => .Send(.Choose { at: i }), _ => .Pass } }
                         v.describe(if off { ui.DISABLED } else if checked == .Some(true) { ui.CHECKED } else { 0u8 }, label)

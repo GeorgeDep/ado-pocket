@@ -27,6 +27,7 @@ pub fn menu_of(s: State, at: ui.Rect, kind: MenuKind) -> Menu {
     let items: Vec<Item> = []
     let stays: MenuOf = .Once
     match kind {
+        .Spaces => items = space_items(s)
         .Repos => {
             stays = .Repos
             items.push(mark("All repositories", s.prefs.repos.is_empty(), .AllRepos))

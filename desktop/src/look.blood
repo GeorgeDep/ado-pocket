@@ -28,13 +28,19 @@ pub fn Shot.at(s: Shot, wide: f32, zoom: f32) -> ui.ImageId {
     if s.pixels / 4.0 >= need { s.quarter } else if s.pixels / 2.0 >= need { s.half } else { s.id }
 }
 
+/// What is kept of how a space was drawn, such as how far it was scrolled.
+pub struct Scene { pub space: str, pub diff: DiffLook, pub log: LogLook, pub code: CodeLook, pub board: BoardLook, pub talk: TalkLook }
+
 pub struct Look {
     pub p: Palette
     pub zoom: f32 = 1.0
     pub worn: str = ""
     pub widths: Widths
     pub docs: Map<u64, Doc> = std.Map.new<u64, Doc>()
+    /// Pictures by their space and address, because two spaces may give the same address to two pictures.
     pub shots: Map<str, Shot> = std.Map.new<str, Shot>()
+    pub space: str = ""
+    pub scenes: Vec<Scene> = []
     pub wanted: Vec<str> = []
     pub diff: DiffLook
     pub log: LogLook
@@ -57,7 +63,31 @@ pub struct BarRoom { pub left: f32 = 0.0, pub left_w: f32 = 0.0, pub right: f32 
 
 pub fn Look.new(p: Palette) -> Look { Look { p, widths: Widths {}, diff: DiffLook.new(), log: LogLook.new(), code: CodeLook.new() } }
 
+pub fn Look.turn_to(mut look: Look, s: State) {
+    if look.space == s.net.space { return }
+    look.scenes.push(Scene { space: look.space.clone(), diff: std.mem.replace(mut look.diff, DiffLook.new()), log: std.mem.replace(mut look.log, LogLook.new()), code: std.mem.replace(mut look.code, CodeLook.new()), board: std.mem.replace(mut look.board, BoardLook {}), talk: std.mem.replace(mut look.talk, TalkLook {}) })
+    look.space = s.net.space.clone()
+    look.scenes.retain({ x => s.space_at(x.space) is .Some(_) })
+    let .Some(at) = look.scenes.find_index({ x => x.space == look.space }) else { return }
+    match move look.scenes.try_remove(at) {
+        .Some(was) => {
+            let kept = move was
+            std.mem.swap(mut look.diff, mut kept.diff)
+            std.mem.swap(mut look.log, mut kept.log)
+            std.mem.swap(mut look.code, mut kept.code)
+            std.mem.swap(mut look.board, mut kept.board)
+            std.mem.swap(mut look.talk, mut kept.talk)
+            look.diff.stale = true
+        }
+        .None => {}
+    }
+}
+
+pub fn Look.shot_key(look: Look, url: str) -> str { shot_key(look.space, url) }
+pub fn shot_key(space: str, url: str) -> str { if url.starts_with("/") { "$space $url" } else { url.clone() } }
+
 pub fn Look.dress(mut look: Look, s: State) {
+    look.turn_to(s)
     look.zoom = s.zoom()
     let dark = s.dark()
     let worn = "${s.prefs.theme}$dark"
