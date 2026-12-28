@@ -33,7 +33,7 @@ async function measure({ src, element }: Picture): Promise<Size> {
 export async function openPictures(pictures: Picture[], index: number, together = false) {
   const sizes = await Promise.all(pictures.map(measure));
   let close = () => {};
-  const uncover = coverStatusBar('pictures');
+  const uncover = coverStatusBar();
   const returned = closeOnBack(() => close());
   const leave = () => {
     window.setTimeout(uncover, CLOSE_MS);
@@ -56,6 +56,7 @@ export async function openPictures(pictures: Picture[], index: number, together 
     };
     if (pictures.length > 1) addCompareButton(viewer, compare);
     viewer.on('close', () => {
+      viewer.element?.classList.add('closing');
       if (!swapping) leave();
     });
     close = () => onceOpen(viewer, () => viewer.close());

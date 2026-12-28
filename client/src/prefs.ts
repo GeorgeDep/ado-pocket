@@ -70,38 +70,24 @@ export function applyTheme() {
   const before = `${root.dataset.theme}${root.style.getPropertyValue('--alt')}`;
   root.dataset.theme = dark ? 'dark' : 'light';
   for (const token of TOKENS) root.style.setProperty(`--${token}`, palette[token]);
-  if (before !== `${root.dataset.theme}${palette.alt}`) paintStatusBar();
+  if (before !== `${root.dataset.theme}${palette.alt}`) matchThemeColor();
 }
 
 const COVER_MS = 280;
-type Cover = 'sheet' | 'pictures';
-const covers: Cover[] = [];
 
-/** Matches the status bar to what covers the app, until the function it returns is called. */
-export function coverStatusBar(cover: Cover): () => void {
+/** Matches `theme-color` to what covers the app, until the function it returns is called. */
+export function coverStatusBar(): () => void {
   if (!phoneSized.matches) return () => {};
-  covers.push(cover);
-  window.setTimeout(paintStatusBar, COVER_MS);
-  return () => {
-    covers.splice(covers.lastIndexOf(cover), 1);
-    paintStatusBar();
-  };
+  window.setTimeout(matchThemeColor, COVER_MS);
+  return matchThemeColor;
 }
 
-// Home Screen apps only re-read the status bar colour when a fixed element appears at the top edge, in front of
-// everything else there. An open dialog is in front of the page and makes it inert: https://webkit.org/b/325807
-function paintStatusBar() {
-  const strip = document.createElement('div');
-  strip.className = 'status-bar-strip';
-  strip.popover = 'manual';
-  strip.dataset.cover = covers.at(-1) ?? '';
-  const dialogs = document.querySelectorAll('dialog[open]');
-  (dialogs[dialogs.length - 1] ?? document.body).append(strip);
-  strip.showPopover?.();
+function matchThemeColor() {
+  const strip = document.querySelector('.status-bar');
+  if (!strip) return;
   const color = getComputedStyle(strip).backgroundColor;
   for (const meta of document.querySelectorAll('meta[name="theme-color"]'))
     meta.setAttribute('content', color);
-  requestAnimationFrame(() => requestAnimationFrame(() => strip.remove()));
 }
 
 export function setPrefs(change: Partial<Prefs>) {
@@ -116,7 +102,7 @@ export function setPrefs(change: Partial<Prefs>) {
   keepingPlaces(() => {
     applySize(prefs.size);
     tell();
-    paintStatusBar();
+    matchThemeColor();
   });
 }
 
