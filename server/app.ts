@@ -1,9 +1,6 @@
-import { join } from 'node:path';
-import type { RegistrationResponseJSON } from '@simplewebauthn/server';
 import { Hono, type HonoRequest } from 'hono';
 import { compress } from 'hono/compress';
 import { HTTPException } from 'hono/http-exception';
-import { streamSSE } from 'hono/streaming';
 import type {
   ChangedFile,
   CompletionDefaults,
@@ -16,20 +13,16 @@ import type {
   PrStatus,
   Repo,
   RunKind,
-  ServerEvent,
-  Session,
+  SpaceState,
   ThreadStatus,
   TicketMove,
   Vote,
 } from '../shared/types';
-import type { Access } from './access';
 import { inOrganization } from './ado/address';
 import * as api from './ado/api';
-import { AdoError, adoFetch, azureState } from './ado/client';
+import { AdoError, adoFetch } from './ado/client';
 import { type Me, summary } from './ado/map';
 import type { RawPr } from './ado/raw';
-import { createAuth, type Env, sameOriginOnly } from './auth';
-import { signInAgain } from './azure-login';
 import { createBoards } from './board/service';
 import { codeFile, findFiles, searchCode } from './code';
 import { config } from './config';
@@ -39,34 +32,19 @@ import { changedFiles, parentOf, readBlob, SHA } from './git';
 import type { Runs } from './pipelines/service';
 import { failedTests, testFailure, testPicture } from './pipelines/tests';
 import type { PrSearch } from './pr-search';
-import type { createPush } from './push';
 import type { Store } from './store';
 import { applySuggestion, suggestions } from './suggestions';
 import type { Totals } from './totals';
 import type { createWatcher } from './watcher';
-import { serveWebApp } from './web-app';
 
 type Deps = {
-  access: Access;
   store: Store;
-  push: ReturnType<typeof createPush>;
   events: Events;
   watcher: ReturnType<typeof createWatcher>;
   runs: Runs;
   totals: Totals;
   search: PrSearch;
-  distDir: string;
-  signIn: Session['signIn'];
 };
-
-const CSP = [
-  "default-src 'self'",
-  "img-src 'self' https: data: blob:",
-  "style-src 'self' 'unsafe-inline'",
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
 
 const FOREVER = 'private, max-age=31536000, immutable';
 const ATTACHMENT =
@@ -87,8 +65,6 @@ const PAGE_SIZE = 50;
 const LONGEST_SEARCH = 400;
 const TOTALS_WITHIN_MS = 2500;
 const project = `${config.adoBase}/${config.adoProject}`;
-const CHALLENGE = /^[\w-]{43}$/;
-const JOIN_CODE = /^[\w-]{43}$/;
 
 const imageType = (name: string) => IMAGE_TYPES[name.split('.').at(-1)?.toLowerCase() ?? ''];
 const attachmentName = (name = 'image.png') => name.replace(/[^\w.-]+/g, '-');
@@ -106,10 +82,9 @@ const optionalSha = (value: string | undefined) => (value ? sha(value) : null);
 const contentVersion = (f: Pick<ChangedFile, 'oldSha' | 'newSha'>) => f.newSha ?? `deleted:${f.oldSha}`;
 
 export function createApp(deps: Deps) {
-  const { access, store, push, events, watcher, runs, totals, search, distDir, signIn } = deps;
-  const auth = createAuth(access);
+  const { store, events, watcher, runs, totals, search } = deps;
   const boards = createBoards();
-  const app = new Hono<Env>();
+  const app = new Hono();
   const repoOf = new Map<number, string>();
 
   const prRef = async (value: string): Promise<api.PrRef> => {
@@ -138,12 +113,6 @@ export function createApp(deps: Deps) {
     canPublish: drafts.has(pr.pullRequestId),
   });
 
-  app.use(async (c, next) => {
-    await next();
-    c.header('X-Content-Type-Options', 'nosniff');
-    c.header('Referrer-Policy', 'no-referrer');
-    if (!c.res.headers.has('Content-Security-Policy')) c.header('Content-Security-Policy', CSP);
-  });
   app.onError((e, c) => {
     if (e instanceof AdoError) return c.json({ error: e.message }, e.status >= 400 ? (e.status as 400) : 502);
     if (e instanceof HTTPException) return c.json({ error: e.message }, e.status);
@@ -151,112 +120,18 @@ export function createApp(deps: Deps) {
     return c.json({ error: 'Something went wrong on the server' }, 500);
   });
 
-  app.use('/api/*', sameOriginOnly);
-
-  app.get('/api/session', async (c) => {
-    const signedIn = auth.signedIn(c);
-    const session: Session = {
-      signedIn,
-      signIn,
-      needsSetup: signIn === 'passkey' && auth.needsSetup(),
-      me: signedIn
-        ? await api.whoAmI().then(
-            ({ id, name }) => ({ id, name }),
-            () => null,
-          )
-        : null,
-      azure: azureState(),
-      adoUrl: signedIn ? config.adoBase : '',
-      projectUrl: signedIn ? project : '',
-      pushKey: push.publicKey,
-    };
-    return c.json(session);
-  });
-  app.post('/api/passkey/register-options', async (c) => {
-    const { code } = await c.req.json<{ code?: string }>();
-    if (!auth.mayRegister(c, code)) return c.json({ error: 'That setup link is no longer valid' }, 403);
-    return c.json(await auth.registrationOptions(c));
-  });
-  app.post('/api/passkey/register', async (c) => {
-    const { code, response } = await c.req.json<{ code?: string; response: RegistrationResponseJSON }>();
-    if (!auth.mayRegister(c, code)) return c.json({ error: 'That setup link is no longer valid' }, 403);
-    if (!(await auth.register(c, response))) return c.json({ error: 'The passkey was not accepted' }, 400);
-    return c.json({ ok: true });
-  });
-  app.post('/api/passkey/sign-in-options', async (c) => c.json(await auth.signInOptions(c)));
-  app.post('/api/passkey/sign-in', async (c) => {
-    const ok = await auth.signIn(c, await c.req.json()).catch(() => false);
-    return ok ? c.json({ ok }) : c.json({ error: 'The passkey was not accepted' }, 401);
+  app.get('/api/state', async (c) => {
+    const me = await api.whoAmI().then(
+      ({ id, name }) => ({ id, name }),
+      () => null,
+    );
+    return c.json({ me } satisfies SpaceState);
   });
 
-  app.post('/api/join', async (c) => {
-    const { code } = await c.req.json<{ code?: string }>();
-    const next = signIn === 'code' && code ? auth.join(c, code) : null;
-    return next ? c.json({ next }) : c.json({ error: 'That code is wrong or has expired' }, 403);
-  });
-
-  app.post('/api/connect/token', async (c) => {
-    const { code, verifier } = await c.req.json<{ code?: string; verifier?: string }>();
-    const token = code && verifier ? auth.redeemConnect(code, verifier) : null;
-    return token ? c.json({ token }) : c.json({ error: 'Sign in again to connect this app' }, 403);
-  });
-
-  app.use('/api/*', auth.requireSession);
   app.use('/api/repos/:repo/*', async (c, next) => {
     guid(c.req.param('repo'), 'repository');
     await next();
   });
-
-  app.post('/api/connect', async (c) => {
-    const { challenge } = await c.req.json<{ challenge?: string }>();
-    if (!challenge || !CHALLENGE.test(challenge)) throw bad('Open this page from the app');
-    return c.json({ code: auth.connect(challenge) });
-  });
-
-  app.post('/api/sign-out', (c) => {
-    auth.signOut(c);
-    return c.json({ ok: true });
-  });
-  app.post('/api/azure/sign-in', async (c) =>
-    c.json(
-      await signInAgain(c.env.local === true, () => {
-        events.emit({ type: 'azure' });
-        watcher.refresh().catch(() => {});
-        runs.refresh().catch(() => {});
-      }),
-    ),
-  );
-
-  app.get('/api/events', (c) =>
-    streamSSE(c, async (stream) => {
-      const queue: ServerEvent[] = [];
-      let wake = () => {};
-      const unsubscribe = events.subscribe((e) => {
-        queue.push(e);
-        wake();
-      }, c.req.query('idle') === undefined);
-      stream.onAbort(() => {
-        unsubscribe();
-        wake();
-      });
-      await stream.writeSSE({ event: 'ping', data: '' });
-      while (!stream.aborted) {
-        const next = queue.shift();
-        if (next) {
-          await stream.writeSSE({ data: JSON.stringify(next) });
-          continue;
-        }
-        const timedOut = await Promise.race([
-          new Promise<false>((resolve) => {
-            wake = () => resolve(false);
-          }),
-          Bun.sleep(25_000).then(() => true),
-        ]);
-        if (timedOut) await stream.writeSSE({ event: 'ping', data: '' });
-      }
-      unsubscribe();
-    }),
-  );
 
   app.get('/api/prs', async (c) => {
     const status = (c.req.query('status') ?? 'active') as PrStatus;
@@ -740,48 +615,7 @@ export function createApp(deps: Deps) {
     return c.json({ url: await api.attach(ref, unique, await c.req.arrayBuffer()) });
   });
 
-  app.put('/api/push', async (c) => {
-    const { endpoint, keys } = await c.req.json<{
-      endpoint: string;
-      keys: { p256dh: string; auth: string };
-    }>();
-    const sessionHash = auth.sessionHash(c);
-    if (!sessionHash || !endpoint?.startsWith('https://')) throw bad('That is not a push subscription');
-    const target = { endpoint, ...keys, sessionHash };
-    const known = access.pushTargets().some((t) => t.endpoint === endpoint);
-    access.savePushTarget(target);
-    if (!known) await push.confirm(target);
-    return c.json({ ok: true });
-  });
-  app.get('/api/alerts', (c) => c.json(push.sentWithin(Number(c.req.query('within')))));
-  app.delete('/api/push', async (c) => {
-    const { endpoint } = await c.req.json<{ endpoint: string }>();
-    access.removePushTarget(endpoint);
-    return c.json({ ok: true });
-  });
-
-  app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
-
-  // A Home Screen app shares no cookies with the browser it was added from, so its icon carries a code of its own.
-  app.get('/manifest.webmanifest', async (c, next) => {
-    const code = c.req.query('join');
-    if (!code || !JOIN_CODE.test(code)) return next();
-    const manifest = await Bun.file(join(distDir, 'manifest.webmanifest')).json();
-    return c.json({ ...manifest, start_url: `/?join=${code}` }, 200, {
-      'Content-Type': 'application/manifest+json',
-      'Cache-Control': 'no-store',
-    });
-  });
-  app.get('/install', async (c, next) => {
-    const code = c.req.query('join');
-    if (!code || !JOIN_CODE.test(code)) return next();
-    const page = await Bun.file(join(distDir, 'index.html')).text();
-    return c.html(page.replace('/manifest.webmanifest', `/manifest.webmanifest?join=${code}`), 200, {
-      'Cache-Control': 'no-store',
-    });
-  });
-
-  app.get('*', (c) => serveWebApp(distDir, new URL(c.req.url).pathname));
+  app.all('*', (c) => c.json({ error: 'Not found' }, 404));
 
   return app;
 }

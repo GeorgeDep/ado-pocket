@@ -3,20 +3,25 @@ import type { ServerEvent } from '../shared/types';
 export type Events = ReturnType<typeof createEvents>;
 
 export function createEvents() {
-  const listeners = new Map<(e: ServerEvent) => void, { watching: boolean }>();
+  const listeners = new Set<(e: ServerEvent) => void>();
   const heard = Promise.withResolvers<void>();
+  let watched = false;
   return {
     heard: heard.promise,
     emit(e: ServerEvent) {
-      for (const fn of listeners.keys()) fn(e);
+      for (const fn of listeners) fn(e);
     },
-    subscribe(fn: (e: ServerEvent) => void, watching = true) {
-      listeners.set(fn, { watching });
-      heard.resolve();
+    subscribe(fn: (e: ServerEvent) => void) {
+      listeners.add(fn);
       return () => {
         listeners.delete(fn);
       };
     },
-    watched: () => [...listeners.values()].some((l) => l.watching),
+    /** Someone listens, and `watching` says whether they also look at this project. */
+    attend(watching: boolean) {
+      watched = watching;
+      heard.resolve();
+    },
+    watched: () => watched,
   };
 }

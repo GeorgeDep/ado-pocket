@@ -1,5 +1,4 @@
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { settings } from './settings';
 
 const env = process.env;
 
@@ -9,10 +8,9 @@ function required(name: string): string {
   return value;
 }
 
+/** The one project that this process is for. */
 export const config = {
-  port: Number(env.PORT || 8960),
-  origin: env.ORIGIN || 'http://localhost:8960',
-  dataDir: env.DATA_DIR || join(homedir(), '.local/share/ado-pocket'),
+  dataDir: settings.dataDir,
   adoBase: required('ADO_ORG_URL').replace(/\/+$/, ''),
   adoProject: encodeURIComponent(required('ADO_PROJECT')),
   trimNames: (env.TRIM_NAMES ?? '').split(',').filter(Boolean),

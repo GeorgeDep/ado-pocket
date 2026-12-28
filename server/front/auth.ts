@@ -43,7 +43,7 @@ export function invitation(access: Access): { code: string; expiresAt: number } 
   return { code, expiresAt };
 }
 
-export function createAuth(access: Access) {
+export function createAuth(access: Access, cookie = COOKIE) {
   const challenges = new Map<string, number>();
   const connecting = new Map<string, { challenge: string; at: number }>();
   let failures: number[] = [];
@@ -64,7 +64,7 @@ export function createAuth(access: Access) {
   };
 
   const sessionHash = (c: Context<Env>) => {
-    const token = getCookie(c, COOKIE);
+    const token = getCookie(c, cookie);
     return token ? sha256(token) : null;
   };
   const signedIn = (c: Context<Env>) => {
@@ -79,7 +79,7 @@ export function createAuth(access: Access) {
   };
   const start = (c: Context<Env>): string => {
     const token = newSession(deviceOf(c.req.header('user-agent')));
-    setCookie(c, COOKIE, token, {
+    setCookie(c, cookie, token, {
       path: '/',
       httpOnly: true,
       secure: c.env.origin.startsWith('https:'),
@@ -103,7 +103,7 @@ export function createAuth(access: Access) {
     signOut(c: Context<Env>) {
       const hash = sessionHash(c);
       if (hash) access.removeSession(hash);
-      deleteCookie(c, COOKIE, { path: '/' });
+      deleteCookie(c, cookie, { path: '/' });
     },
 
     connect(challenge: string): string {

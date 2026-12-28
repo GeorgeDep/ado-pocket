@@ -163,13 +163,61 @@ export type Session = {
   pushKey: string;
 };
 
+export type SpaceState = { me: Person | null };
+
 export type ServerEvent =
   | { type: 'list' }
   | { type: 'pr'; id: number }
   | { type: 'runs' }
   | { type: 'run'; id: number }
   | { type: 'azure' }
+  | { type: 'spaces' }
   | { type: 'alert'; about: string; title: string; body: string; path: string };
+
+export type Space = {
+  id: string;
+  name: string;
+  /** The name, and what tells it apart from other spaces with the same one. */
+  label: string;
+  account: string;
+  organization: string;
+  project: string;
+  /** What Azure DevOps names the project by in some addresses; null for the one in the settings of the server. */
+  projectId: string | null;
+  adoUrl: string;
+  projectUrl: string;
+  /** Its pages are the ones without a space in their address. */
+  home: boolean;
+  /** It comes from the settings of the server, so it cannot be removed. */
+  fixed: boolean;
+  /** One of eight, another one than the spaces before it have as long as there are any left. */
+  hue: number;
+  azure: 'ok' | 'expired';
+  waiting: number;
+};
+export type Account = {
+  id: string;
+  kind: 'microsoft' | 'token';
+  name: string;
+  /** The only organization that its access token opens. */
+  organization: string | null;
+  fixed: boolean;
+  azure: 'ok' | 'expired';
+};
+export type Entrance = {
+  signedIn: boolean;
+  signIn: 'passkey' | 'code';
+  needsSetup: boolean;
+  pushKey: string;
+  /** Whether this device may add, rename and remove spaces. */
+  manages: boolean;
+  spaces: Space[];
+  accounts: Account[];
+};
+export type NewSpace = { account: string; organization: string; project: string };
+/** Without an address the sign-in opens in the browser of this computer. */
+export type SignInPrompt = { id: string; url: string; code: string };
+export type SignInAnswer = { state: 'waiting' } | { state: 'failed' } | { state: 'done'; account: string };
 
 export type SentAlert = { tag: string; title: string; path: string };
 
@@ -259,7 +307,6 @@ export type AzureOrganization = {
   projects: { id: string; name: string }[];
 };
 export type DesktopState = { cli: boolean; git: boolean };
-export type BrowserSignIn = { state: 'waiting' | 'done' | 'failed' };
 export type PhoneWay = 'tailscale' | 'wifi';
 export type PhoneAccess = {
   way: PhoneWay | null;

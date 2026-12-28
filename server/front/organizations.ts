@@ -1,23 +1,29 @@
 import type { AzureOrganization } from '../../shared/types';
-import { accessToken, basic, SignInNeeded, tenants } from '../azure-cli';
+import { type AzureCli, basic, SignInNeeded } from '../azure-cli';
 
-export type Account = { kind: 'microsoft' } | { kind: 'token'; organization: string; token: string };
+/** What opens Azure DevOps: a Microsoft sign-in, or an access token for one organization. */
+export type Opener = { cli: AzureCli } | { organization: string; token: string };
 type Page<T> = { value: T[] };
 
 const DEVOPS = process.env.AZURE_DEVOPS_URL ?? 'https://dev.azure.com';
 const PROFILES = process.env.AZURE_PROFILES_URL ?? 'https://app.vssps.visualstudio.com';
 const NO_TENANT = '00000000-0000-0000-0000-000000000000';
-const NAME = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
+/** Azure DevOps allows no other names, and none that are longer. */
+const NAME = /^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/i;
 
-export class AccountError extends Error {}
+export class AccountError extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 404 | 409 | 502 = 502,
+  ) {
+    super(message);
+  }
+}
 
 export const organizationUrl = (name: string) => `${DEVOPS}/${name}`;
 
 export function organizationName(typed: string): string | null {
-  const text = typed
-    .trim()
-    .replace(/^https?:\/\//i, '')
-    .replace(/^[^/]*@/, '');
+  const text = typed.trim().replace(/^https?:\/\/(?:[^/@]*@)?/i, '');
   const [host = '', first = ''] = text.split('/');
   const name = /^dev\.azure\.com$/i.test(host) ? first : host.replace(/\.visualstudio\.com$/i, '');
   return NAME.test(name) ? name : null;
@@ -60,10 +66,10 @@ async function projects(name: string, authorization: string): Promise<AzureOrgan
     .sort((a, b) => a.name.localeCompare(b.name, 'en'));
 }
 
-async function reachable(name: string): Promise<AzureOrganization> {
+async function reachable(cli: AzureCli, name: string): Promise<AzureOrganization> {
   const tenant = await tenantOf(name);
   try {
-    const { value } = await accessToken(tenant);
+    const { value } = await cli.accessToken(tenant);
     return { name, tenant, signIn: false, projects: await projects(name, `Bearer ${value}`) };
   } catch (e) {
     if (e instanceof SignInNeeded) return { name, tenant, signIn: true, projects: [] };
@@ -71,8 +77,8 @@ async function reachable(name: string): Promise<AzureOrganization> {
   }
 }
 
-async function namesIn(tenant: string): Promise<string[]> {
-  const authorization = `Bearer ${(await accessToken(tenant)).value}`;
+async function namesIn(cli: AzureCli, tenant: string): Promise<string[]> {
+  const authorization = `Bearer ${(await cli.accessToken(tenant)).value}`;
   const { id } = await get<{ id: string }>(
     `${PROFILES}/_apis/profile/profiles/me?api-version=7.1`,
     authorization,
@@ -84,21 +90,33 @@ async function namesIn(tenant: string): Promise<string[]> {
   return accounts.value.map((a) => a.accountName);
 }
 
-export async function organizations(account: Account, named: string | null): Promise<AzureOrganization[]> {
-  if (account.kind === 'token') {
-    const name = account.organization;
+export async function organizations(opener: Opener, named: string | null): Promise<AzureOrganization[]> {
+  if ('token' in opener) {
+    const { organization: name, token } = opener;
     try {
-      return [{ name, tenant: null, signIn: false, projects: await projects(name, basic(account.token)) }];
+      return [{ name, tenant: null, signIn: false, projects: await projects(name, basic(token)) }];
     } catch (e) {
-      if (e instanceof SignInNeeded) throw new AccountError(`${name} does not accept that access token`);
+      if (e instanceof SignInNeeded) throw new AccountError(`${name} does not accept that access token`, 400);
       throw e;
     }
   }
-  if (named) return [await reachable(named)];
-  const found = await Promise.allSettled((await tenants()).map(namesIn));
+  const { cli } = opener;
+  if (named) return [await reachable(cli, named)];
+  const tenants = await cli.tenants();
+  if (tenants.length === 0) throw new SignInNeeded('Sign in with Microsoft again');
+  const found = await Promise.allSettled(tenants.map((tenant) => namesIn(cli, tenant)));
   const names = [...new Set(found.flatMap((f) => (f.status === 'fulfilled' ? f.value : [])))].sort();
   const failed = found.find((f) => f.status === 'rejected');
   if (names.length === 0 && failed) throw failed.reason;
-  const all = await Promise.allSettled(names.map(reachable));
+  const all = await Promise.allSettled(names.map((name) => reachable(cli, name)));
   return all.flatMap((o) => (o.status === 'fulfilled' ? [o.value] : []));
+}
+
+/** Whose access token it is, or null when Azure DevOps does not say. */
+export async function tokenOwner(organization: string, token: string): Promise<string | null> {
+  const about = await get<{ authenticatedUser?: { providerDisplayName?: string } }>(
+    `${organizationUrl(organization)}/_apis/connectionData?api-version=7.1-preview.1`,
+    basic(token),
+  ).catch(() => null);
+  return about?.authenticatedUser?.providerDisplayName ?? null;
 }
