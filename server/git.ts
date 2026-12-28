@@ -92,6 +92,7 @@ async function hasCommit(repoId: string, sha: string): Promise<boolean> {
 }
 
 export async function ensureCommits(repoId: string, shas: string[]): Promise<void> {
+  if (!shas.every((sha) => SHA.test(sha))) throw new AdoError('That is not a commit', 502);
   await ensureClone(repoId);
   const present = await Promise.all(shas.map((sha) => hasCommit(repoId, sha)));
   const missing = shas.filter((sha, i) => !present[i] && sha !== EMPTY_TREE);

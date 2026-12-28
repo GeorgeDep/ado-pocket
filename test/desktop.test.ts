@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   AzureOrganization,
@@ -16,6 +16,7 @@ import type {
   Session,
   Ticket,
 } from '../shared/types';
+import { PAGE, writeBuiltApp } from './built-app';
 import { type Engine, startEngine } from './engine';
 import { ado, root } from './env';
 import { PROJECT_NAME } from './fake-ado';
@@ -204,6 +205,30 @@ test('a phone joins with a code, once, and its icon signs in by itself', async (
   expect((await send('POST', '/api/join', { code: unused })).status).toBe(403);
   await app.ok('PUT', '/desktop/phone', { way: null });
   await expect(send('GET', '/api/session')).rejects.toThrow();
+});
+
+test('a phone gets only the files of the web app, also after an update replaced them', async () => {
+  const bundle = join(root, 'bundle/web');
+  const { pages, missing } = await writeBuiltApp(bundle);
+  const settings = { account: { kind: 'microsoft' }, project, phone: 'wifi', web: bundle };
+  const app = await engine('files', settings);
+  const { address } = await app.ok<PhoneAccess>('GET', '/desktop/phone');
+  const phone = `http://${networkAddress()}:${new URL(address).port}`;
+  const get = async (path: string) => {
+    const res = await fetch(`${phone}${path}`);
+    return [path, res.status, await res.text()];
+  };
+  for (const path of pages) expect(await get(path)).toEqual([path, 200, PAGE]);
+  for (const path of missing) expect(await get(path)).toEqual([path, 404, 'Not found']);
+  expect(await get('/assets/index-1.js')).toEqual(['/assets/index-1.js', 200, 'first']);
+
+  const update = join(root, 'update/web');
+  await Bun.write(join(update, 'index.html'), PAGE);
+  await Bun.write(join(update, 'assets/index-2.js'), 'second');
+  renameSync(bundle, join(root, 'bundle/before'));
+  renameSync(update, bundle);
+  expect(await get('/assets/index-2.js')).toEqual(['/assets/index-2.js', 200, 'second']);
+  expect(await get('/assets/index-1.js')).toEqual(['/assets/index-1.js', 404, 'Not found']);
 });
 
 test('a sign-in can be given up, and does not finish afterwards', async () => {
