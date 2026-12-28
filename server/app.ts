@@ -44,6 +44,7 @@ import type { Store } from './store';
 import { applySuggestion, suggestions } from './suggestions';
 import type { Totals } from './totals';
 import type { createWatcher } from './watcher';
+import { serveWebApp } from './web-app';
 
 type Deps = {
   access: Access;
@@ -69,7 +70,7 @@ const CSP = [
 
 const FOREVER = 'private, max-age=31536000, immutable';
 const ATTACHMENT =
-  /\/_apis\/(git\/repositories\/[^/]+\/pullRequests\/\d+\/attachments\/[^/?]+|wit\/attachments\/[0-9a-f-]+)$/i;
+  /\/_apis\/(git\/repositories\/[^/]+\/pullRequests\/\d+\/attachments\/(?:(?!%2f|%5c)[^/?])+|wit\/attachments\/[0-9a-f-]+)$/i;
 const STRAY_PERCENT = /%(?![0-9a-f]{2})/gi;
 const IMAGE_TYPES: Record<string, string> = {
   png: 'image/png',
@@ -96,7 +97,11 @@ const sha = (value: string | undefined): string => {
   if (!value || !SHA.test(value)) throw bad('That is not a commit');
   return value;
 };
-const REPO_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const GUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const guid = (value: string, what: string): string => {
+  if (!GUID.test(value)) throw bad(`That is not a ${what}`);
+  return value;
+};
 const optionalSha = (value: string | undefined) => (value ? sha(value) : null);
 const contentVersion = (f: Pick<ChangedFile, 'oldSha' | 'newSha'>) => f.newSha ?? `deleted:${f.oldSha}`;
 
@@ -197,7 +202,7 @@ export function createApp(deps: Deps) {
 
   app.use('/api/*', auth.requireSession);
   app.use('/api/repos/:repo/*', async (c, next) => {
-    if (!REPO_ID.test(c.req.param('repo'))) throw bad('That is not a repository');
+    guid(c.req.param('repo'), 'repository');
     await next();
   });
 
@@ -300,9 +305,7 @@ export function createApp(deps: Deps) {
     return c.json(q.length < 2 ? [] : await api.searchPeople(q));
   });
   app.get('/api/avatars/:id', async (c) => {
-    const id = c.req.param('id');
-    if (!/^[0-9a-f-]{36}$/i.test(id)) throw bad('That is not a person');
-    const res = await api.avatar(id);
+    const res = await api.avatar(guid(c.req.param('id'), 'person'));
     return new Response(await res.arrayBuffer(), {
       headers: {
         'Content-Type': res.headers.get('Content-Type')?.split(';')[0] ?? 'image/png',
@@ -507,7 +510,9 @@ export function createApp(deps: Deps) {
   });
 
   app.post('/api/prs', async (c) => {
-    const pr = await api.createPr(await c.req.json<api.NewPr>());
+    const wanted = await c.req.json<api.NewPr>();
+    guid(wanted.repoId, 'repository');
+    const pr = await api.createPr(wanted);
     const ref = { id: pr.pullRequestId, repoId: pr.repository.id };
     repoOf.set(ref.id, ref.repoId);
     await watcher.touch(ref);
@@ -686,17 +691,17 @@ export function createApp(deps: Deps) {
     await api.restartMerge(ref);
   });
   action('POST', '/checks/:check/requeue', async (_ref, _body, param) => {
-    await api.requeueCheck(param('check'));
+    await api.requeueCheck(guid(param('check'), 'check'));
   });
 
   action('PUT', '/reviewers/:person', async (ref, body: { required: boolean }, param) => {
-    await api.setReviewer(ref, param('person'), { vote: 0, isRequired: body.required });
+    await api.setReviewer(ref, guid(param('person'), 'person'), { vote: 0, isRequired: body.required });
   });
   action('PATCH', '/reviewers/:person', async (ref, body: { required: boolean }, param) => {
-    await api.setRequired(ref, param('person'), body.required);
+    await api.setRequired(ref, guid(param('person'), 'person'), body.required);
   });
   action('DELETE', '/reviewers/:person', async (ref, _body, param) => {
-    await api.removeReviewer(ref, param('person'));
+    await api.removeReviewer(ref, guid(param('person'), 'person'));
   });
   action('POST', '/labels', async (ref, body: { name: string }) => {
     await api.addLabel(ref, body.name.trim());
@@ -764,22 +769,7 @@ export function createApp(deps: Deps) {
     });
   });
 
-  app.get('*', async (c) => {
-    const { pathname } = new URL(c.req.url);
-    if (pathname !== '/' && !pathname.includes('..')) {
-      const file = Bun.file(join(distDir, decodeURIComponent(pathname)));
-      if (await file.exists()) {
-        const hashed = pathname.startsWith('/assets/');
-        return new Response(file, {
-          headers: { 'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache' },
-        });
-      }
-      if (pathname.startsWith('/assets/')) return c.text('Not found', 404);
-    }
-    return new Response(Bun.file(join(distDir, 'index.html')), {
-      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' },
-    });
-  });
+  app.get('*', (c) => serveWebApp(distDir, new URL(c.req.url).pathname));
 
   return app;
 }

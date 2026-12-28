@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, expect, test } from 'bun:test';
 import { forgetPermissions } from '../server/ado/permissions';
+import { ensureCommits } from '../server/git';
 import type { ChangedFile, FileDiff, ListedPr, PrDetail, PrSummary, Token } from '../shared/types';
 import { ado, origin } from './env';
 import { ana, me, PROJECT_NAME, REPO } from './fake-ado';
@@ -145,6 +146,7 @@ test('compares since an earlier update and within one commit', async () => {
 });
 
 test('refuses anything that is not a commit', async () => {
+  await expect(ensureCommits(REPO, ['--all'])).rejects.toThrow('That is not a commit');
   expect((await send('GET', '/prs/101/files?base=--output=/tmp/x&head=main')).status).toBe(400);
   expect(
     (await send('GET', `/attachment?url=${encodeURIComponent('https://evil.example/x.png')}`)).status,
@@ -152,6 +154,18 @@ test('refuses anything that is not a commit', async () => {
   expect(
     (await send('GET', `/attachment?url=${encodeURIComponent(`${ado.url}/_apis/projects`)}`)).status,
   ).toBe(400);
+});
+
+test('refuses anything that is not the id of a person, a check or a repository', async () => {
+  const other = '..%2Fthreads%2F1';
+  for (const method of ['PUT', 'PATCH', 'DELETE'])
+    expect((await send(method, `/prs/101/reviewers/${other}`, { required: true })).status).toBe(400);
+  expect((await send('POST', `/prs/101/checks/${other}/requeue`)).status).toBe(400);
+  expect((await send('POST', '/prs', { repoId: '../x', source: 'a', target: 'b' })).status).toBe(400);
+  expect((await send('GET', `/avatars/${other}`)).status).toBe(400);
+  const attachment = `${ado.url}/${PROJECT_NAME}/_apis/git/repositories/${REPO}/pullRequests/101/attachments/${other}`;
+  expect((await send('GET', `/attachment?url=${encodeURIComponent(attachment)}`)).status).toBe(400);
+  expect(ado.state.writes).toEqual([]);
 });
 
 test('comments on lines with the position Azure DevOps expects', async () => {
