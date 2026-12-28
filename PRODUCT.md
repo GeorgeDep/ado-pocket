@@ -14,7 +14,7 @@ Reviews happen on a computer at a desk and on a phone everywhere else.
 - Open screenshots full screen with natural zooming, and compare several next to each other.
 - Follow deployments: what runs in each environment, what is in progress, why a run failed, and approve, rerun, cancel or start runs.
 - Follow the team's board, column by column, and read the tickets on it.
-  Tickets are moved here, and otherwise changed in Azure DevOps.
+  Tickets are moved and commented on here, and otherwise changed in Azure DevOps.
 
 ## Look
 

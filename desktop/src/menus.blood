@@ -109,6 +109,10 @@ pub fn menu_of(s: State, at: ui.Rect, kind: MenuKind) -> Menu {
             items.push(item("Copy link", copied(d.url)))
             items.push(item("Open in Azure DevOps", .Do { order: .Browse { url: d.url.clone() } }))
         } }
+        .Said { comment } => if s.ticket is .Some(t) { if t.detail.value is .Some(d) { for c in d.comments { if c.id == comment {
+            items.push(if c.editable { item("Edit", .Write { area: "ticket-edit:${d.id}:$comment", first: with_names(c.content, d.mentions) }) } else { item("Edit in Azure DevOps", .Do { order: .Browse { url: d.url.clone() } }) })
+            items.push(.Do { label: "Delete", danger: true, msg: .Open { sheet: .Delete { what: "Delete comment?", call: Call { method: "DELETE", path: "/api/tickets/${d.id}/comments/$comment", then: .Unsaid { ticket: d.id, comment } } } } })
+        } } } }
         .Move { id } => items = move_items(s, id)
         .Pipelines => {
             let now: u64 = if s.sheets.is_empty() { 0 } else { match s.sheets[s.sheets.len() - 1] { .NewRun { pipeline, .. } => pipeline, _ => 0 } }

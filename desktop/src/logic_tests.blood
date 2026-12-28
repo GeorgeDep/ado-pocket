@@ -1242,3 +1242,133 @@ test "a link to a comment on the whole pull request brings it into view" {
     comes(mut s, .Pr { id: 5 }, 200, talk(5, "${said(1, ["01"])},${said(2, ["03"])}"))
     assert s.reveal is .Some(x) && x.thread == 2 && x.middle
 }
+
+priv fn a_comment(id: u64, who: str, text: str, rest: str = "") -> str { "{\"id\":$id,\"author\":$who,\"content\":\"$text\",\"createdAt\":\"2026-12-01T10:00:00Z\"$rest}" }
+priv const MINE: str = ",\"edited\":false,\"mine\":true,\"editable\":true"
+
+priv fn talking(comments: str, can: bool = true) -> State {
+    let s = with_board()
+    handle(mut s, .OpenTicket { id: 11 })
+    comes(mut s, .Ticket { path: "/api/tickets/11" }, 200, a_ticket(11).replace("\"comments\":[]", "\"comments\":[$comments],\"canComment\":$can").replace("\"mentions\":{}", "\"mentions\":{\"lee\":\"Lee Park\"}"))
+    s.net.out = []
+    s
+}
+
+priv fn comments_of(s: State) -> Vec<TicketComment> {
+    let .Some(t) = s.ticket else { return [] }
+    match t.detail.value { .Some(d) => d.comments.clone(), .None => [] }
+}
+
+priv fn call_in(s: State) -> Call {
+    for r in s.net.out { if r.ask is .Done { call } { return call.clone() } }
+    Call { method: "", path: "" }
+}
+
+test "a comment on a ticket is sent once, mentions people by id and shows at once" {
+    let s = talking(a_comment(1, ANA, "Why?"))
+    let area = "ticket:11"
+    write_in(mut s, area, "Ask @Le")
+    handle(mut s, .Area { name: area.clone(), edit: .Focus(true) })
+    assert [p.name.clone() for p in s.suggested(area)] == ["Lee Park"]
+    mention(mut s, area, Person { id: "lee", name: "Lee Park" })
+    send(mut s, area, .Now)
+    send(mut s, area, .Now)
+    assert [r.path.clone() for r in s.net.out if r.method == "POST"] == ["/api/tickets/11/comments"]
+    assert (sent_body(s, "/api/tickets/11/comments") ?? "") == "{\"content\":\"Ask @<LEE>\"}"
+    let call = call_in(s)
+    comes(mut s, .Done { call: call.clone() }, 502, "{\"error\":\"No answer\"}")
+    assert s.area(area) == "Ask @Lee Park " && s.toasts[0].text == "No answer" && comments_of(s).len() == 1
+    comes(mut s, .Done { call }, 200, "{\"comment\":${a_comment(2, SAM, "Ask @<LEE>", MINE)},\"mentions\":{}}")
+    assert s.area(area).is_empty() && s.typing() == area
+    assert [c.id for c in comments_of(s)] == [1, 2]
+    assert asked(s, "/api/tickets/11")
+}
+
+test "what is written on a ticket stays when it closes and when the app does" {
+    let s = talking("")
+    write_in(mut s, "ticket:11", "Half a thought")
+    handle(mut s, .CloseTicket)
+    handle(mut s, .OpenTicket { id: 11 })
+    assert s.area("ticket:11") == "Half a thought"
+    assert s.unsent() == [Unsent { area: "ticket:11", text: "Half a thought" }]
+}
+
+test "only own comments of a ticket are edited and deleted, and deleting asks first" {
+    let s = talking("${a_comment(1, ANA, "Why?")},${a_comment(2, SAM, "Ask @<LEE>", MINE)},${a_comment(3, SAM, "Styled", ",\"mine\":true,\"editable\":false")}")
+    let menu = menu_of(s, ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, .Said { comment: 3 })
+    assert menu.items[0] is .Do { label, msg, .. } && label == "Edit in Azure DevOps" && msg is .Do { .. }
+    s.menu = .Some(menu_of(s, ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, .Said { comment: 2 }))
+    handle(mut s, .Choose { at: 0 })
+    let area = "ticket-edit:11:2"
+    assert s.writes(area) && s.is_mid_way()
+    write_in(mut s, area, "!")
+    send(mut s, area, .Now)
+    let edited_call = call_in(s)
+    assert edited_call.method == "PATCH" && edited_call.path == "/api/tickets/11/comments/2"
+    comes(mut s, .Done { call: edited_call }, 200, "{\"comment\":${a_comment(2, SAM, "Ask!", ",\"edited\":true,\"mine\":true,\"editable\":true")},\"mentions\":{}}")
+    assert !s.writes(area) && [c.content.clone() for c in comments_of(s)] == ["Why?", "Ask!", "Styled"]
+    s.net.out = []
+    s.menu = .Some(menu_of(s, ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, .Said { comment: 2 }))
+    handle(mut s, .Choose { at: 1 })
+    assert s.net.out.is_empty() && s.sheets[0] is .Delete { .. }
+    handle(mut s, .Submit)
+    let gone = call_in(s)
+    assert gone.method == "DELETE" && gone.path == "/api/tickets/11/comments/2"
+    comes(mut s, .Done { call: gone }, 200, "{\"ok\":true}")
+    assert [c.id for c in comments_of(s)] == [1, 3]
+}
+
+test "a picture for a comment goes to the ticket" {
+    let s = talking("")
+    handle(mut s, .Image { area: "ticket:11", name: "My shot.png", data: [1u8] })
+    assert asked(s, "/api/tickets/11/attachments?name=My%20shot.png")
+    comes(mut s, .Upload { area: "ticket:11" }, 200, "{\"url\":\"https://dev.azure.com/x.png\"}")
+    assert s.area("ticket:11") == "![](https://dev.azure.com/x.png)\n"
+}
+
+test "a ticket is as wide as asked, as far as the board keeps its room" {
+    assert ticket_width(0, 1440.0) == 634.0 && ticket_width(0, 1100.0) == 484.0
+    assert ticket_width(1000, 1440.0) == 1000.0 && ticket_width(1000, 1200.0) == 900.0
+    assert ticket_width(5000, 2000.0) == 1270.0 && ticket_width(100, 2000.0) == 430.0
+}
+
+test "a double click makes a ticket as wide as it gets and takes that back" {
+    let s = talking("")
+    handle(mut s, .TicketWidth { to: 700 })
+    handle(mut s, .WidestTicket { from: 700.0, room: 1440.0 })
+    assert ticket_width(s.prefs.ticketWidth, 1440.0) == 1140.0
+    handle(mut s, .WidestTicket { from: 1140.0, room: 1440.0 })
+    assert s.prefs.ticketWidth == 700
+}
+
+test "dragging an edge leaves the keyboard in the box being written in" {
+    let s = on_server()
+    handle(mut s, .Area { name: "ticket:11", edit: .Focus(true) })
+    handle(mut s, .Pressing { on: true })
+    handle(mut s, .Area { name: "ticket:11", edit: .Focus(false) })
+    assert s.typing() == "ticket:11" && s.orders.find_index({ o => o is .Focus { .. } }) is .Some(_)
+    handle(mut s, .Pressing { on: false })
+    handle(mut s, .Area { name: "ticket:11", edit: .Focus(false) })
+    assert s.typing().is_empty()
+}
+
+test "the comments of a ticket follow the setting, and what is above them moves nobody who reads" {
+    let s = talking("${a_comment(1, ANA, "Why?")},${a_comment(2, SAM, "Because", MINE)}")
+    assert s.prefs.newestFirst && [c.id for c in in_order(comments_of(s), true)] == [2, 1]
+    assert [c.id for c in in_order(comments_of(s), false)] == [1, 2]
+    assert row_of("ticket:11") == "new" && row_of("ticket-edit:11:2") == "comment2"
+}
+
+test "pressing a person to mention keeps the list, and typing goes on behind the name" {
+    let s = talking(a_comment(1, ANA, "Why?"))
+    let area = "ticket:11"
+    write_in(mut s, area, "Ask @Le")
+    handle(mut s, .Area { name: area.clone(), edit: .Focus(true) })
+    handle(mut s, .Pressing { on: true })
+    handle(mut s, .Area { name: area.clone(), edit: .Focus(false) })
+    assert [p.name.clone() for p in s.suggested(area)] == ["Lee Park"]
+    handle(mut s, .Pressing { on: false })
+    handle(mut s, .Mention { area: area.clone(), person: Person { id: "lee", name: "Lee Park" } })
+    write_in(mut s, area, "- done")
+    assert s.area(area) == "Ask @Lee Park - done" && s.typing() == area
+}

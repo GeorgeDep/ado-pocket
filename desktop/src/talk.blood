@@ -14,6 +14,24 @@ priv fn composer_words(mut look: Look, s: State, area: str, wide: f32, least: u6
 
 pub fn composer_height(mut look: Look, s: State, area: str, wide: f32, least: u64 = 3) -> f32 needs { Mac } { composer_words(mut look, s, area, wide, least) + s.suggested(area).len().to_f32() * PERSON + 46.0 }
 
+/// A press that leaves the keyboard in the box does not end in a click, so its end chooses. VoiceOver still clicks.
+pub fn draw_people(mut look: Look, mut v: ui.View<Msg>, area: str, people: Vec<Person>) needs { Mac } {
+    for i in 0..people.len() {
+        v.row_at("person", i, ui.Box { w: .Fill, h: .Fixed(PERSON), gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(row_style(look, i == 0)) }) { mut v =>
+            let chosen: Msg = .Mention { area: area.clone(), person: people[i].clone() }
+            v.on_click(chosen.clone())
+            v.on_drag { e => match e.kind {
+                .Start => .Some(.Pressing { on: true })
+                .Move => .None
+                .End => .Some(if e.x >= e.rect.x && e.x < e.rect.x + e.rect.w && e.y >= e.rect.y && e.y < e.rect.y + e.rect.h { chosen.clone() } else { .Pressing { on: false } })
+                .Cancel => .Some(.Pressing { on: false })
+            } }
+            avatar(mut look, mut v, "who", people[i], 18.0)
+            fit(mut v, "name", people[i].name, regular(BODY), if i == 0 { look.p.on_accent } else { look.p.text })
+        }
+    }
+}
+
 pub fn draw_composer(mut look: Look, mut v: ui.View<Msg>, key: str, s: State, area: str, hint: str, wide: f32, ways: Ways, least: u64 = 3, bare: bool = false) needs { Mac } {
     let p = look.p
     let none = TextArea {}
@@ -22,13 +40,7 @@ pub fn draw_composer(mut look: Look, mut v: ui.View<Msg>, key: str, s: State, ar
     let style = if bare { ui.Style { bg: .Some(p.bg), border: .Some(p.line), border_w: 0.0 } } else { ui.Style { bg: .Some(p.bg), border: .Some(if a.focused { p.accent } else { p.field_line }), border_w: 1.0, radius: 8.0, clip_children: true } }
     v.col(key, ui.Box { w: .Fixed(wide), h: .Fixed(composer_height(mut look, s, area, wide, least)), style: v.style(style) }) { mut v =>
         let _ = draw_area(mut look, mut v, "text", area, hint, a, wide - 2.0, least)
-        for i in 0..people.len() {
-            v.row_at("person", i, ui.Box { w: .Fill, h: .Fixed(PERSON), gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(row_style(look, i == 0)) }) { mut v =>
-                v.on_click(.Mention { area: area.clone(), person: people[i].clone() })
-                avatar(mut look, mut v, "who", people[i], 18.0)
-                fit(mut v, "name", people[i].name, regular(BODY), if i == 0 { p.on_accent } else { p.text })
-            }
-        }
+        draw_people(mut look, mut v, area, people)
         v.row("bar", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 6.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
             let busy = s.uploading.contains(area)
             icon_button(look, mut v, "image", "image", "Add image", .Do { order: .PickImage { area: area.clone() } }, 28.0, false, busy)

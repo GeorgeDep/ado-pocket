@@ -2,6 +2,7 @@ namespace pocket
 
 const NARROWEST: f32 = 236.0
 const BOARD_HEAD: f32 = 35.0
+priv const SECOND_HEAD: f32 = 45.0
 priv const COLUMN_HEAD: f32 = 34.0
 priv const GROUP_HEAD: f32 = 27.0
 priv const CARD_SIDE: f32 = 8.0
@@ -11,6 +12,8 @@ priv const TITLE_LINE: f32 = 18.0
 priv const BESIDE: f32 = 1100.0
 priv const REST: i64 = 55_000
 priv const LEAST_FIND: f32 = 92.0
+priv const LEAST_NAME: f32 = 40.0
+priv const LEAST_TOOLS: f32 = 380.0
 /// The icon, the arrow and the space around them.
 priv const SPRINT_SIDES: f32 = 55.0
 priv const HAUL_ZONE: f32 = 56.0
@@ -375,37 +378,52 @@ pub fn draw_board(mut look: Look, mut v: ui.View<Msg>, s: State) needs { Mac } {
     let wide = v.width()
     let open = s.ticket is .Some(_)
     let alone = open && wide < BESIDE
-    let pane = if !open { 0.0 } else if alone { wide } else { std.f32.round(std.num.clamp(wide * 0.44, 430.0, 760.0)) }
-    v.row("board", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        if !alone { v.col("lanes", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(p.alt) }) }) { mut v => lanes(mut look, mut v, s, if open { wide - pane - 1.0 } else { wide }) } }
-        if open {
-            if !alone { v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(p.line) }) }) }
-            v.col("ticket", ui.Box { w: .Fixed(pane), h: .Fill, style: v.style(ui.Style { bg: .Some(p.bg), clip_children: true }) }) { mut v => draw_ticket(mut look, mut v, s, pane) }
+    let pane = if !open { 0.0 } else if alone { wide } else { ticket_width(look.ticket, wide) }
+    v.stack("over", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("board", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if !alone { v.col("lanes", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(p.alt) }) }) { mut v => lanes(mut look, mut v, s, if open { wide - pane - 1.0 } else { wide }) } }
+            if open {
+                if !alone { v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(p.line) }) }) }
+                v.col("ticket", ui.Box { w: .Fixed(pane), h: .Fill, style: v.style(ui.Style { bg: .Some(p.bg), clip_children: true }) }) { mut v => draw_ticket(mut look, mut v, s, pane) }
+            }
         }
+        if open && !alone { handle_at(mut v, "resize", wide - pane - 4.0, { x => .TicketWidth { to: std.f32.round(std.num.clamp(wide - 1.0 - x, LEAST_TICKET, WIDEST_TICKET)).to_u32() } }, .Some(.WidestTicket { from: pane, room: wide })) }
+    }
+}
+
+priv fn board_tools(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { Mac } {
+    v.row("tools", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .End, pad: ui.Insets.xy(EDGE, 0.0) }) { mut v =>
+        let room = wide - 156.0
+        if !s.sprints.is_empty() { room -= sprint_button(mut look, mut v, s, room - LEAST_FIND - 16.0) + 16.0; v.spacer("mid", .Fill, .Fixed(1.0)) }
+        v.col("find", ui.Box { w: .Fixed(std.num.clamp(room, 60.0, 260.0)), h: .Hug }) { mut v => search(look, mut v, s, "board") }
+        v.col("whose", ui.Box { w: .Fixed(116.0), h: .Hug }) { mut v => segments(look, mut v, "whose", ["All", "Mine"], if s.prefs.boardMine { 1 } else { 0 }, { i => .Change { prefs: Prefs { boardMine: i == 1, ..s.prefs.clone() } } }) }
     }
 }
 
 priv fn lanes(mut look: Look, mut v: ui.View<Msg>, s: State, wide: f32) needs { Mac } {
     let p = look.p
     let list = s.prefs.listWidth.to_f32()
+    let stacked = wide < list + LEAST_TOOLS
+    let tabs = if stacked { std.num.min(list, wide) } else { list }
     v.row("head", ui.Box { w: .Fill, h: .Fixed(BOARD_HEAD - 1.0), style: v.style(ui.Style { bg: .Some(p.bg) }) }) { mut v =>
-        v.col("tabs", ui.Box { w: .Fixed(list), h: .Fill }) { mut v => section_tabs(mut look, mut v, s, list) }
-        v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(p.line) }) })
-        v.row("tools", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .End, pad: ui.Insets.xy(EDGE, 0.0) }) { mut v =>
-            let room = wide - list - 157.0
-            if !s.sprints.is_empty() { room -= sprint_button(mut look, mut v, s, room - LEAST_FIND - 16.0) + 16.0; v.spacer("mid", .Fill, .Fixed(1.0)) }
-            v.col("find", ui.Box { w: .Fixed(std.num.clamp(room, 60.0, 260.0)), h: .Hug }) { mut v => search(look, mut v, s, "board") }
-            v.col("whose", ui.Box { w: .Fixed(116.0), h: .Hug }) { mut v => segments(look, mut v, "whose", ["All", "Mine"], if s.prefs.boardMine { 1 } else { 0 }, { i => .Change { prefs: Prefs { boardMine: i == 1, ..s.prefs.clone() } } }) }
+        v.col("tabs", ui.Box { w: .Fixed(tabs), h: .Fill }) { mut v => section_tabs(mut look, mut v, s, tabs) }
+        if !stacked {
+            v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(p.line) }) })
+            board_tools(mut look, mut v, s, wide - list - 1.0)
         }
     }
     rule(look, mut v, "head-line")
+    if stacked {
+        v.row("second", ui.Box { w: .Fill, h: .Fixed(SECOND_HEAD - 1.0), style: v.style(ui.Style { bg: .Some(p.bg) }) }) { mut v => board_tools(mut look, mut v, s, wide) }
+        rule(look, mut v, "second-line")
+    }
     let .Some(b) = s.board.value else {
         if s.board.why.is_empty() { bones(look, mut v, "bones", 12) } else { failure(look, mut v, "why", s.board.why) }
         return
     }
     if b.columns.is_empty() { empty(look, mut v, "none", "This team has no board"); return }
     let each = std.num.max(std.f32.floor(wide / b.columns.len().to_f32()), NARROWEST)
-    let tall = v.height() - s.bar_tall() - s.banners_tall() - BOARD_HEAD - COLUMN_HEAD
+    let tall = v.height() - s.bar_tall() - s.banners_tall() - BOARD_HEAD - (if stacked { SECOND_HEAD } else { 0.0 }) - COLUMN_HEAD
     relay_board(mut look, s, b, each, tall)
     look.board.across.fill([each for _ in 0..b.columns.len()])
     look.board.across.follow(s.slide(""), wide)
@@ -434,11 +452,12 @@ priv fn sprint_button(mut look: Look, mut v: ui.View<Msg>, s: State, room: f32) 
     let p = look.p
     let sprint = s.sprint()
     let (font, ink) = if sprint is .Some(_) { (semibold(BODY), p.link) } else { (regular(BODY), p.muted) }
-    let name = look.widths.cut(match sprint { .Some(x) => x.name.clone(), .None => "All sprints" }, font, std.num.max(room - SPRINT_SIDES, 0.0))
-    let wide = look.widths.of(name, font) + SPRINT_SIDES
+    let left = room - SPRINT_SIDES
+    let name = if left < LEAST_NAME { "" } else { look.widths.cut(match sprint { .Some(x) => x.name.clone(), .None => "All sprints" }, font, left) }
+    let wide = if name.is_empty() { SPRINT_SIDES - 6.0 } else { look.widths.of(name, font) + SPRINT_SIDES }
     v.row("sprint", ui.Box { w: .Fixed(wide), h: .Fixed(28.0), align: .Center, gap: 6.0, pad: ui.Insets.xy(8.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press), radius: 6.0 }) }) { mut v =>
         symbol(mut v, "icon", "iterations", 13.0, ink)
-        say(mut v, "name", name, font, ink)
+        if !name.is_empty() { say(mut v, "name", name, font, ink) }
         symbol(mut v, "down", "chevron-down", 9.0, ink)
     }
     opens(mut v, "Sprint", .Sprint)

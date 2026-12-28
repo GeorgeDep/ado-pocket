@@ -386,7 +386,17 @@ pub struct TicketPr { pub id: u64, pub title: str, pub status: PrStatus, pub isD
 @derive(std.Json)
 pub struct TicketText { pub name: str, pub content: str }
 @derive(std.Json)
-pub struct TicketComment { pub id: u64, pub author: Person, pub content: str, pub createdAt: str }
+pub struct TicketComment {
+    pub id: u64
+    pub author: Person
+    pub content: str
+    pub createdAt: str
+    pub edited: bool = false
+    pub mine: bool = false
+    pub editable: bool = false
+}
+@derive(std.Json)
+pub struct SavedTicketComment { pub comment: TicketComment, pub mentions: Map<str, str> }
 @derive(std.Json)
 pub struct Ticket {
     pub id: u64
@@ -397,6 +407,7 @@ pub struct Ticket {
     pub assignee: Option<Person> = .None
     pub texts: Vec<TicketText>
     pub comments: Vec<TicketComment>
+    pub canComment: bool = false
     pub parent: Option<TicketRef> = .None
     pub children: Vec<TicketRef>
     pub prs: Vec<TicketPr>

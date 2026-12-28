@@ -21,8 +21,8 @@ pub fn State.suggested(s: State, area: str) -> Vec<Person> {
     let .Some(a) = s.areas.get_view_str(area) else { return [] }
     if !a.focused { return [] }
     let .Some(query) = mention_query(a) else { return [] }
-    let known: Vec<Person> = []
-    if s.pr is .Some(p) { if p.detail.value is .Some(d) {
+    let known: Vec<Person> = if on_ticket(area) { s.ticket_people() } else { [] }
+    if !on_ticket(area) && s.pr is .Some(p) { if p.detail.value is .Some(d) {
         known.push(d.author.clone())
         for r in d.reviewers { if !r.team { known.push(Person { id: r.id.clone(), name: r.name.clone() }) } }
         for t in d.threads { for c in t.comments { known.push(c.author.clone()) } }
@@ -42,6 +42,7 @@ pub fn State.suggested(s: State, area: str) -> Vec<Person> {
 pub fn edited(mut s: State, name: str, edit: AreaEdit) {
     if edit is .Break { let found = s.suggested(name); if !found.is_empty() { mention(mut s, name, found[0]); return } }
     if !s.areas.contains_str(name) { s.areas.insert(name.clone(), TextArea {}) }
+    if edit is .Focus(false) && s.keeps == name { s.orders.push(.Focus { area: name.clone() }); return }
     let done = AreaDone {}
     let query: Option<str> = .None
     s.areas.modify(name, { mut a => done = a.apply(edit); query = mention_query(a) })
@@ -66,9 +67,10 @@ pub fn mention(mut s: State, area: str, person: Person) {
     s.mark()
 }
 
-pub fn State.to_ids(s: State, text: str) -> str {
+pub fn State.to_ids(s: State, text: str, area: str = "") -> str {
     let all = [p.clone() for p in s.picked]
-    if s.pr is .Some(p) { if p.detail.value is .Some(d) { d.mentions.for_each { id, name => all.push(Person { id: id.clone(), name: name.clone() }) } } }
+    if on_ticket(area) { for p in s.ticket_people() { all.push(p.clone()) } }
+    else if s.pr is .Some(p) { if p.detail.value is .Some(d) { d.mentions.for_each { id, name => all.push(Person { id: id.clone(), name: name.clone() }) } } }
     all.sort_by({ a, b => b.name.len().cmp(a.name.len()) })
     let lines = [l.clone() for l in text.split("\n")]
     let fence = ""
@@ -87,7 +89,7 @@ pub fn send(mut s: State, area: str, how: How) {
     let parts = area_parts(area)
     if parts.len() < 2 { submit(mut s); return }
     let id = parts[1].clone()
-    let text = s.to_ids(s.area(area).trim())
+    let text = s.to_ids(s.area(area).trim(), area)
     let kind = parts[0].clone()
     if kind == "review" { review(mut s, id, text, area); return }
     if text.is_empty() || !s.uploading.is_empty() { return }
@@ -95,6 +97,8 @@ pub fn send(mut s: State, area: str, how: How) {
     let base = "/api/prs/$id"
     let then = Then.Sent { area: area.clone() }
     match kind {
+        "ticket" => s.call(Call { method: "POST", path: "/api/tickets/$id/comments", body: object([content]), then: .Said { area: area.clone() } })
+        "ticket-edit" => s.call(Call { method: "PATCH", path: "/api/tickets/$id/comments/${parts[2]}", body: object([content]), then: .Said { area: area.clone() } })
         "reply" => {
             let thread = std.text.parse_u64(parts[2]) ?? 0
             if how is .Resolve { then = .Resolve { area: area.clone(), pr: std.text.parse_u64(id) ?? 0, thread } }
