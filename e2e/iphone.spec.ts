@@ -273,29 +273,60 @@ test.describe('with a sprint that has a long name', () => {
   }
 });
 
-test('shows the status bar a new colour in front of an open sheet', async ({ app, page }) => {
-  await page.addInitScript(() => {
-    new MutationObserver((changes) => {
-      for (const node of changes.flatMap((c) => [...c.addedNodes])) {
-        if (!(node instanceof HTMLElement) || node.className !== 'status-bar-strip') continue;
-        const inFront = document.elementFromPoint(innerWidth / 2, 2) === node;
-        document.documentElement.dataset.painted = `${inFront} ${getComputedStyle(node).backgroundColor}`;
-      }
-    }).observe(document, { childList: true, subtree: true });
-  });
+test('gives the status bar the colour below it, whatever is chosen or open', async ({ app, page }) => {
   await app.open('/');
-  const painted = (color: RegExp) => expect(page.locator('html')).toHaveAttribute('data-painted', color);
-  await painted(/^true rgb\(246, 248, 250\)/);
-  await here(page).getByRole('button', { name: 'Settings' }).tap();
-  await painted(/^true color\(srgb 0\.578\d* 0\.589\d* 0\.60/);
-  await page.getByRole('tab', { name: 'Dark' }).tap();
-  await painted(/^true color\(srgb 0\.048\d* 0\.056\d* 0\.062/);
-  await page.getByRole('button', { name: 'Close' }).tap();
-  await painted(/^true rgb\(31, 36, 40\)/);
-  await here(page).getByRole('button', { name: 'Settings' }).tap();
-  await painted(/^true color\(srgb 0\.048\d* 0\.056\d* 0\.062/);
+  const strip = page.locator('.status-bar');
+  const colored = async (color: string | RegExp) => {
+    await expect(strip).toHaveCSS('background-color', color);
+    for (const meta of await page.locator('meta[name="theme-color"]').all())
+      await expect(meta).toHaveAttribute('content', color);
+  };
+  const settings = () => here(page).getByRole('button', { name: 'Settings' }).tap();
+  await colored('rgb(246, 248, 250)');
+  await settings();
+  await colored(/^color\(srgb 0\.578\d* 0\.589\d* 0\.60/);
+  await page.getByRole('radio', { name: 'Gruvbox' }).tap();
+  await colored(/^color\(srgb 0\.569\d* 0\.548\d* 0\.467/);
   await page.getByRole('button', { name: 'Larger' }).tap();
-  await painted(/^true rgb\(31, 36, 40\)/);
+  await colored('rgb(242, 229, 188)');
+  await page.getByRole('button', { name: 'Close' }).tap();
+  await colored('rgb(242, 229, 188)');
+  await page.goto(`${app.url}/pr/101`);
+  await here(page).getByRole('img', { name: 'Before' }).tap();
+  await colored('rgb(0, 0, 0)');
+  await page.getByRole('button', { name: 'Compare' }).tap();
+  await expect(page.getByRole('dialog', { name: 'Compare images' })).toBeVisible();
+  await colored('rgb(0, 0, 0)');
+  await page.getByRole('button', { name: 'Close' }).last().tap();
+  await colored('rgb(242, 229, 188)');
+});
+
+test.describe(() => {
+  test.use({ serviceWorkers: 'block' });
+  test('opens in the saved theme from the first frame', async ({ app, page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await app.open('/');
+    await page.evaluate(() => localStorage.setItem('prefs', '{"theme":"dark","colors":"gruvbox"}'));
+    await page.route('**/assets/*.js', async (route) => {
+      await new Promise((done) => setTimeout(done, 400));
+      await route.continue();
+    });
+    await page.addInitScript(() => {
+      const seen = new Set<string>();
+      Object.assign(window, { seen });
+      const look = () => {
+        const strip = document.querySelector('.status-bar');
+        if (strip) seen.add(getComputedStyle(strip).backgroundColor);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await page.reload();
+    await expect(here(page).locator('.pr-row').first()).toBeVisible();
+    expect(await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen])).toEqual([
+      'rgb(29, 32, 33)',
+    ]);
+  });
 });
 
 test('shows more or less at another text size, and keeps it on this phone', async ({ app }) => {

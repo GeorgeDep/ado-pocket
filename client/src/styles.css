@@ -562,6 +562,9 @@ svg {
 }
 
 .banner {
+  position: sticky;
+  z-index: 49;
+  top: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -574,17 +577,31 @@ svg {
   flex: 1;
 }
 
-.status-bar-strip {
+/* An installed iPhone app ignores `theme-color` and takes the colour of its status bar from what is fixed at the
+   top edge, if that is over 10px high and no backdrop is in front of it: https://webkit.org/b/325807 */
+.status-bar {
   position: fixed;
-  z-index: 100;
+  z-index: 48;
   inset: 0 0 auto;
-  --fixed-strip: 16px;
-  width: 100%;
+  --fixed-strip: 12px;
   height: var(--fixed-strip);
-  margin: 0;
-  padding: 0;
-  border: 0;
   background: var(--toolbar);
+  pointer-events: none;
+}
+@media not ((display-mode: standalone) and (hover: none)) {
+  .status-bar {
+    display: none;
+  }
+}
+@media (display-mode: standalone) and (hover: none) {
+  dialog::backdrop {
+    top: 12px;
+  }
+  dialog.compare {
+    --fixed-strip: 12px;
+    top: var(--fixed-strip);
+    height: calc(100% - var(--fixed-strip));
+  }
 }
 
 .sign-in {
@@ -3553,16 +3570,22 @@ select:focus-visible {
 }
 
 @media (max-width: 760px) {
-  .status-bar-strip {
+  .status-bar {
     background: var(--alt);
   }
-  .status-bar-strip[data-cover="sheet"] {
-    background: color-mix(in srgb, var(--shade-ink) var(--shade-share), var(--alt));
+  :root:has(.scrim:not(.closing)) .status-bar {
+    --shaded: var(--alt);
+    z-index: 100;
+    background: color-mix(in srgb, var(--shade-ink) var(--shade-share), var(--shaded));
   }
-  .sheet[data-sizing] > .status-bar-strip {
+  :root:has(.scrim:not(.closing) ~ .scrim:not(.closing)) .status-bar {
+    --shaded: color-mix(in srgb, var(--shade-ink) var(--shade-share), var(--alt));
+  }
+  :root:has(.sheet[data-sizing]) .status-bar {
     background: var(--alt);
   }
-  .status-bar-strip[data-cover="pictures"] {
+  :root:has(.pswp:not(.closing), .compare:not(.closing)) .status-bar {
+    z-index: 100001;
     background: #000;
   }
   :root {

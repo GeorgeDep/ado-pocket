@@ -39,7 +39,7 @@ export function Sheet({ title, onClose, children, footer, size = 'medium' }: Pro
     dialog.current?.showModal();
     (frame.current?.querySelector<HTMLElement>('[data-autofocus]') ?? frame.current)?.focus();
   }, []);
-  useEffect(() => coverStatusBar('sheet'), []);
+  useEffect(coverStatusBar, []);
   useEffect(() => {
     openSheets.push(close);
     return () => {
