@@ -1,7 +1,7 @@
 import { generateVAPIDKeys, sendNotification } from 'web-push';
-import type { SentAlert } from '../shared/types';
+import type { SentAlert } from '../../shared/types';
+import type { Alert } from '../alerts';
 import type { Access, PushTarget } from './access';
-import type { Alert } from './alerts';
 
 const LASTS_S = 24 * 3600;
 

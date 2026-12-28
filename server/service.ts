@@ -1,36 +1,42 @@
-import type { Session } from '../shared/types';
-import type { Access } from './access';
 import { onAzureState } from './ado/client';
 import type { Alert } from './alerts';
 import { createApp } from './app';
 import { config } from './config';
 import { createEvents } from './events';
 import { stopGit } from './git';
+import type { Said } from './line';
 import { createRuns } from './pipelines/service';
 import { startPolling } from './polling';
 import { createPrSearch } from './pr-search';
-import { createPush } from './push';
 import { openStore } from './store';
 import { createTotals } from './totals';
 import { createWatcher } from './watcher';
 
-type Options = { access: Access; distDir: string; signIn: Session['signIn'] };
-
-export function startService({ access, distDir, signIn }: Options) {
+export function startService(say: (said: Said) => void) {
   const store = openStore(config.dataDir);
-  const push = createPush(access, () => store.needingMe());
   const events = createEvents();
+  let waiting = -1;
+  const count = () => {
+    const now = store.needingMe();
+    if (now !== waiting) say({ type: 'waiting', count: now });
+    waiting = now;
+  };
   const notify = async (alerts: Alert[]) => {
-    for (const alert of alerts) events.emit({ type: 'alert', ...alert });
-    await push.send(alerts);
+    count();
+    say({ type: 'alerts', alerts });
   };
   const totals = createTotals();
   const search = createPrSearch(store);
   const watcher = createWatcher({ store, notify, events, totals, search });
   const runs = createRuns(store, notify, events);
-  const app = createApp({ access, store, push, events, watcher, runs, totals, search, distDir, signIn });
+  const app = createApp({ store, events, watcher, runs, totals, search });
 
-  onAzureState(() => events.emit({ type: 'azure' }));
+  count();
+  events.subscribe((event) => {
+    count();
+    say({ type: 'event', event });
+  });
+  onAzureState((state) => say({ type: 'azure', state }));
   const stopPolling = config.watch
     ? startPolling(
         {
@@ -45,6 +51,7 @@ export function startService({ access, distDir, signIn }: Options) {
   let running = true;
   return {
     app,
+    events,
     async stop() {
       if (!running) return;
       running = false;

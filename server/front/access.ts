@@ -1,4 +1,4 @@
-import { keyValues, openDatabase } from './database';
+import { keyValues, openDatabase } from '../database';
 
 export type Credential = { id: string; publicKey: Uint8Array; counter: number; transports: string[] };
 export type PushTarget = { endpoint: string; p256dh: string; auth: string; sessionHash: string };

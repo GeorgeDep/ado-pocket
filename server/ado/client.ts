@@ -1,7 +1,8 @@
-import { accessToken, basic, SignInNeeded } from '../azure-cli';
+import { basic, createAzureCli, SignInNeeded } from '../azure-cli';
 import { config } from '../config';
 
 const BUSY_REST_MS = 30_000;
+const cli = createAzureCli();
 
 export class AdoError extends Error {
   constructor(
@@ -22,20 +23,19 @@ export class AzureSignInExpired extends AdoError {
 let cached: { value: string; expiresAt: number } | null = null;
 let pending: Promise<string> | null = null;
 let expired = false;
-const listeners = new Set<() => void>();
+const listeners = new Set<(state: 'ok' | 'expired') => void>();
 
-export const azureState = () => (expired ? 'expired' : 'ok');
-export const onAzureState = (fn: () => void) => listeners.add(fn);
+export const onAzureState = (fn: (state: 'ok' | 'expired') => void) => listeners.add(fn);
 
 function setExpired(value: boolean) {
   if (expired === value) return;
   expired = value;
-  for (const fn of listeners) fn();
+  for (const fn of listeners) fn(value ? 'expired' : 'ok');
 }
 
 async function requestToken(): Promise<string> {
   try {
-    cached = await accessToken(config.tenant);
+    cached = await cli.accessToken(config.tenant);
   } catch (e) {
     if (e instanceof SignInNeeded) {
       setExpired(true);
@@ -58,10 +58,6 @@ async function bearer(force: boolean): Promise<string> {
 export async function adoAuthorization(force = false): Promise<string> {
   if (config.adoPat) return basic(config.adoPat);
   return `Bearer ${config.adoToken ?? (await bearer(force))}`;
-}
-
-export function forgetToken() {
-  cached = null;
 }
 
 type Options = {

@@ -1,7 +1,7 @@
-import { openAccess } from '../server/access';
-import { setupCode } from '../server/auth';
-import { config } from '../server/config';
+import { openAccess } from '../server/front/access';
+import { setupCode } from '../server/front/auth';
+import { settings } from '../server/settings';
 
-const access = openAccess(config.dataDir);
-console.log(`${config.origin}/setup#${setupCode(access)}`);
+const access = openAccess(settings.dataDir);
+console.log(`${settings.origin}/setup#${setupCode(access)}`);
 access.close();

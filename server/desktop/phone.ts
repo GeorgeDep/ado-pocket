@@ -1,7 +1,7 @@
 import { hostname, networkInterfaces } from 'node:os';
 import type { PhoneAccess, PhoneWay } from '../../shared/types';
-import type { Access } from '../access';
-import { invitation } from '../auth';
+import type { Access } from '../front/access';
+import { invitation } from '../front/auth';
 import { publish, tailnetName, unpublish } from './tailscale';
 
 type Handler = (request: Request, origin: string) => Response | Promise<Response>;
