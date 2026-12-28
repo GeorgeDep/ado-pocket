@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './app';
+import { expect, installed, test } from './app';
 import { finger, middle } from './finger';
 
 type Held = { width: number; height: number; left: number; right: number; bottom: number; top?: number };
@@ -283,4 +283,51 @@ test('signing in and joining stay within reach', async ({ page, macApp }) => {
   const on = page.getByRole('button', { name: 'Continue in the browser' });
   await on.scrollIntoViewIfNeeded();
   await expect(on).toBeInViewport({ ratio: 1 });
+});
+
+test.describe('on the Home Screen', () => {
+  test.use({ deviceScaleFactor: 2 });
+  test.beforeEach(({ page }) => installed(page));
+
+  const hides = async (page: Page) => {
+    const clip = { x: 0, y: 0, width: page.viewportSize()?.width ?? 0, height: 12 };
+    const shoot = async () => (await page.screenshot({ clip, animations: 'disabled' })).toString('base64');
+    await expect(page.locator('.status-bar')).toHaveCSS('display', 'block');
+    const shown = await shoot();
+    const style = await page.addStyleTag({ content: '.status-bar { display: none !important }' });
+    const bare = await shoot();
+    await style.evaluate((el) => (el as HTMLElement).remove());
+    return shown !== bare;
+  };
+
+  for (const [way, phone] of Object.entries({ upright: { ...upright, top: 0 }, sideways: island }))
+    for (const size of [75, 100, 130]) {
+      const what = `${way} at a text size of ${size} %`;
+      test(`the status bar hides nothing of a screen ${what}`, async ({ app, page }) => {
+        await hold(page, phone);
+        await choose(page, { size, askedAboutNotifications: true });
+        for (const path of [...lists, ...items]) {
+          await app.open(path);
+          await expect(page.locator('.bones:visible, .splash')).toHaveCount(0);
+          await expect(page.locator('.pr-row, .card, .conversation, .ln, .stage').first()).toBeAttached();
+          expect.soft(await hides(page), path).toBe(false);
+        }
+      });
+
+      test(`the status bar hides nothing of a sheet or a picture ${what}`, async ({ app, page }) => {
+        await hold(page, phone);
+        await choose(page, { size, askedAboutNotifications: true });
+        await app.open('/');
+        await page.getByRole('button', { name: 'New pull request' }).first().click();
+        await expect(page.getByRole('dialog', { name: 'New pull request' })).toBeVisible();
+        expect.soft(await hides(page), 'sheet').toBe(false);
+        await app.open('/pr/101');
+        await page.getByRole('button', { name: 'Open image: Before' }).click();
+        await expect(page.locator('.pswp--ui-visible')).toBeVisible();
+        expect.soft(await hides(page), 'picture').toBe(false);
+        await page.locator('.pswp').getByRole('button', { name: 'Compare' }).click();
+        await expect(page.locator('.compare-cell').first()).toBeVisible();
+        expect.soft(await hides(page), 'comparison').toBe(false);
+      });
+    }
 });

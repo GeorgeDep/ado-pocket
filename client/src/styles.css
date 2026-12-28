@@ -30,6 +30,7 @@
   --keyboard: 0px;
   --fixed-tap: 0px;
   --fixed-field: 16px;
+  --fixed-strip: 12px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --fixed-corner: 12px;
@@ -562,9 +563,6 @@ svg {
 }
 
 .banner {
-  position: sticky;
-  z-index: 49;
-  top: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -577,31 +575,37 @@ svg {
   flex: 1;
 }
 
-/* An installed iPhone app ignores `theme-color` and takes the colour of its status bar from what is fixed at the
-   top edge, if that is over 10px high and no backdrop is in front of it: https://webkit.org/b/325807 */
+/* An installed iPhone app ignores `theme-color`. It gives the status bar the computed background colour of what is
+   fixed in front of everything at the top edge, if that is over 10px high and no backdrop is in front of it. What
+   the element paints does not count, so it paints nothing: https://webkit.org/b/325807 */
 .status-bar {
+  --bar: var(--toolbar);
+  display: none;
   position: fixed;
-  z-index: 48;
+  z-index: 100001;
   inset: 0 0 auto;
-  --fixed-strip: 12px;
   height: var(--fixed-strip);
-  background: var(--toolbar);
+  background: var(--bar);
+  background-clip: text;
   pointer-events: none;
 }
-@media not ((display-mode: standalone) and (hover: none)) {
-  .status-bar {
-    display: none;
-  }
+:root[data-home-screen] .status-bar {
+  display: block;
 }
-@media (display-mode: standalone) and (hover: none) {
-  dialog::backdrop {
-    top: 12px;
-  }
-  dialog.compare {
-    --fixed-strip: 12px;
-    top: var(--fixed-strip);
-    height: calc(100% - var(--fixed-strip));
-  }
+:root[data-home-screen]:has(.banner) .status-bar {
+  --bar: var(--pick);
+}
+:root[data-home-screen] dialog::backdrop {
+  top: var(--fixed-strip);
+}
+:root[data-home-screen] .compare {
+  top: var(--fixed-strip);
+  height: calc(100% - var(--fixed-strip));
+  box-shadow: 0 calc(-1 * var(--fixed-strip)) rgb(0 0 0 / var(--fade, 1));
+}
+:root[data-home-screen] .compare-bar {
+  align-items: flex-end;
+  height: calc(60px - var(--fixed-strip));
 }
 
 .sign-in {
@@ -3571,22 +3575,20 @@ select:focus-visible {
 
 @media (max-width: 760px) {
   .status-bar {
-    background: var(--alt);
+    --bar: var(--alt);
   }
   :root:has(.scrim:not(.closing)) .status-bar {
-    --shaded: var(--alt);
-    z-index: 100;
-    background: color-mix(in srgb, var(--shade-ink) var(--shade-share), var(--shaded));
+    --shaded: var(--bar);
+    background-color: color-mix(in srgb, var(--shade-ink) var(--shade-share), var(--shaded));
   }
   :root:has(.scrim:not(.closing) ~ .scrim:not(.closing)) .status-bar {
-    --shaded: color-mix(in srgb, var(--shade-ink) var(--shade-share), var(--alt));
+    --shaded: color-mix(in srgb, var(--shade-ink) var(--shade-share), var(--bar));
   }
   :root:has(.sheet[data-sizing]) .status-bar {
-    background: var(--alt);
+    background-color: var(--bar);
   }
   :root:has(.pswp:not(.closing), .compare:not(.closing)) .status-bar {
-    z-index: 100001;
-    background: #000;
+    background-color: #000;
   }
   :root {
     --text-small: 13px;

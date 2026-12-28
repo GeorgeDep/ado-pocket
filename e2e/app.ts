@@ -99,3 +99,7 @@ export const test = base.extend<{ app: App; macApp: MacApp; problems: string[] }
   },
 });
 export { expect } from '@playwright/test';
+
+/** Makes the page believe that it is an app on an iPhone's Home Screen. */
+export const installed = (page: Page) =>
+  page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
