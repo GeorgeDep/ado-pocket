@@ -1,0 +1,261 @@
+namespace pocket
+
+priv const HUES: [(u8, u8, u8); 8] = [(167u8, 69u8, 65u8), (151u8, 88u8, 0u8), (103u8, 112u8, 0u8), (0u8, 127u8, 78u8), (0u8, 124u8, 140u8), (31u8, 108u8, 176u8), (111u8, 87u8, 171u8), (152u8, 71u8, 128u8)]
+priv const NAME_WIDE: f32 = 190.0
+pub const TILE: f32 = 18.0
+/// From so many projects on they can be searched.
+priv const MANY: u64 = 9
+
+priv fn is_sign(c: u8) -> bool { c < 128u8 && !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') }
+
+/// The first letters of the first two words, or the first two of a single one.
+pub fn letters_of(name: str) -> str {
+    let (first, starts) = ("", "")
+    let (words, at): (u64, u64) = (0, 0)
+    let between = true
+    while at < name.len() {
+        let end = next_char(name, at)
+        if is_sign(name.byte(at)) { between = true } else {
+            if between { words += 1; if words <= 2 { starts.push(name[at..end]) } }
+            if words == 1 && next_char(first, 0) >= first.len() { first.push(name[at..end]) }
+            between = false
+        }
+        at = end
+    }
+    if words > 1 { starts.upper() } else { first.upper() }
+}
+
+pub fn space_tile(mut v: ui.View<Msg>, key: str, x: Space, size: f32) {
+    let c = HUES[x.hue % 8]
+    let white = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
+    v.row(key, ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.srgb(c.0, c.1, c.2, 1.0)), radius: size * 0.24 }) }) { mut v => say(mut v, "letters", letters_of(x.name), semibold(size * 0.46), white) }
+    v.decorative()
+}
+
+pub struct SpaceButton { pub name: str, pub wide: f32, pub waits: u64 }
+
+/// The switch in the title bar, which is there once there is something to switch to.
+pub fn State.space_button(s: State, mut look: Look) -> Option<SpaceButton> needs { Mac } {
+    if s.spaces.len() < 2 { return .None }
+    let .Some(x) = s.space() else { return .None }
+    let name = look.widths.cut(x.label, semibold(BODY), NAME_WIDE)
+    let waits = s.waits_elsewhere()
+    let badge: f32 = if waits == 0 { 0.0 } else { std.num.max(look.widths.of("$waits", semibold(SMALL)) + 11.0, 18.0) + 7.0 }
+    .Some(SpaceButton { wide: 9.0 + TILE + 7.0 + look.widths.of(name, semibold(BODY)) + 1.0 + badge + 7.0 + 11.0 + 9.0, name, waits })
+}
+
+pub fn draw_space_button(look: Look, mut v: ui.View<Msg>, s: State, b: SpaceButton) {
+    let p = look.p
+    let .Some(x) = s.space() else { return }
+    v.row("space", ui.Box { w: .Fixed(b.wide), h: .Fixed(30.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(9.0, 0.0), style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(p.bar_hover), pressed_bg: .Some(p.bar_hover), radius: 7.0 }) }) { mut v =>
+        space_tile(mut v, "tile", x, TILE)
+        fit(mut v, "name", b.name, semibold(BODY), p.bar_text)
+        if b.waits > 0 {
+            v.row("waits", ui.Box { w: .Hug, min_w: 18.0, h: .Fixed(18.0), align: .Center, justify: .Center, pad: ui.Insets.xy(5.5, 0.0), style: v.style(ui.Style { bg: .Some(p.bar_text.with_alpha(0.2)), corners: .Capsule }) }) { mut v => say(mut v, "n", "${b.waits}", semibold(SMALL), p.bar_text) }
+        }
+        symbol(mut v, "down", "chevron-down", 9.0, p.bar_muted)
+    }
+    opens(mut v, if b.waits > 0 { "Space: ${b.name}, ${b.waits} waiting in other spaces" } else { "Space: ${b.name}" }, .Spaces)
+}
+
+pub fn space_items(s: State) -> Vec<Item> {
+    let items: Vec<Item> = []
+    for i in 0..s.spaces.len() {
+        let x = s.spaces[i]
+        items.push(.Do { label: x.label.clone(), msg: .GoSpace { id: x.id.clone() }, checked: .Some(x.id == s.net.space), space: .Some(x.clone()), end: if i < 9 { "⌃${i + 1}" } else { "" } })
+    }
+    if s.manages { items.push(.Line); items.push(.Do { label: "Add space", msg: .Open { sheet: .AddSpace }, icon: "plus" }) }
+    items
+}
+
+pub fn space_rows(look: Look, mut v: ui.View<Msg>, s: State) {
+    if !s.manages { return }
+    let p = look.p
+    v.col("spaces", boxed(look, mut v)) { mut v =>
+        if s.spaces.len() > 1 || s.is_local() {
+            for i in 0..s.spaces.len() {
+                let x = s.spaces[i]
+                v.row_ix(i, line_box(look, mut v)) { mut v =>
+                    v.on_click(.Open { sheet: .Space { id: x.id.clone() } })
+                    space_tile(mut v, "tile", x, 22.0)
+                    fit(mut v, "name", x.label, regular(BODY), p.text)
+                    if x.azure != "ok" { symbol(mut v, "expired", "alert-fill", 13.0, p.warn) }
+                    symbol(mut v, "go", "chevron-right", 11.0, p.muted)
+                }
+                v.describe(0u8, if x.azure == "ok" { x.label } else { "${x.label}, sign-in expired" })
+                rule(look, mut v, "line$i")
+            }
+        }
+        act_row(look, mut v, "add", "Add space", p.link, .Open { sheet: .AddSpace })
+    }
+}
+
+priv fn line_box(look: Look, mut v: ui.View<Msg>) -> ui.Box { ui.Box { w: .Fill, h: .Fixed(40.0), gap: 9.0, align: .Center, style: v.style(ui.Style { bg: .Some(clear()), hover_bg: .Some(clear()), pressed_bg: .Some(clear()), color: .Some(look.p.text) }) } }
+
+priv fn act_row(look: Look, mut v: ui.View<Msg>, key: str, label: str, ink: ui.Color, move msg: Msg) {
+    v.row(key, line_box(look, mut v)) { mut v => v.on_click(move msg); fit(mut v, "label", label, regular(BODY), ink) }
+    v.describe(0u8, label)
+}
+
+priv fn fact(look: Look, mut v: ui.View<Msg>, name: str, value: str) {
+    v.row("fact-$name", line_box(look, mut v)) { mut v =>
+        say(mut v, "name", name, regular(BODY), look.p.text)
+        v.text_box("value", value, .Fill, .Fixed(line_of(regular(BODY))), v.style(ui.Style { font: ui.Font.aligned(BODY, ui.FACE_REGULAR, .Right), color: .Some(look.p.muted) }))
+    }
+}
+
+pub fn space_sheet(mut look: Look, mut v: ui.View<Msg>, s: State, id: str) {
+    let p = look.p
+    let .Some(x) = s.space_at(id) else { return }
+    v.col("called", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v => label(look, mut v, "label", "Name"); input(mut look, mut v, s, "space-name", "", .Fill, .Rename { id: id.clone() }) }
+    v.col("facts", boxed(look, mut v)) { mut v =>
+        fact(look, mut v, "Organization", x.organization)
+        rule(look, mut v, "line")
+        fact(look, mut v, "Project", x.project)
+    }
+    let account = s.login_at(x.account)
+    if account is .Some(a) {
+        let (who, expired) = (a.shown(), a.azure != "ok")
+        v.col("account", boxed(look, mut v)) { mut v =>
+            v.row("who", line_box(look, mut v)) { mut v =>
+                symbol(mut v, "icon", a.icon(), 14.0, p.muted)
+                fit(mut v, "name", who, regular(BODY), p.text)
+                if expired { say(mut v, "expired", "Sign-in expired", regular(BODY), p.warn) }
+            }
+            if expired && !(a.kind == "token" && a.fixed) { rule(look, mut v, "line-a"); act_row(look, mut v, "again", "Sign in again", p.link, .SignInAgain { account: a.id.clone() }) }
+            if !expired && !a.fixed { rule(look, mut v, "line-b"); act_row(look, mut v, "out", "Sign out", p.bad, .Open { sheet: .Sure { what: "Sign out $who?", act: "Sign out", call: Call { method: "POST", path: "/api/accounts/${a.id}/sign-out", then: .Dropped { account: a.id.clone() } } } }) }
+        }
+    }
+    if x.fixed { return }
+    let last = account is .Some(a) && !a.fixed && s.spaces.find_index({ other => other.id != id && other.account == a.id }) is .None
+    v.col("leave", boxed(look, mut v)) { mut v => act_row(look, mut v, "remove", "Remove space", p.bad, .Open { sheet: .Sure { what: "Remove ${x.name}?", act: if last { "Remove and sign out" } else { "Remove" }, call: Call { method: "DELETE", path: "/api/spaces/$id", then: .CloseSheet } } }) }
+}
+
+pub fn Login.icon(a: Login) -> str { if a.kind == "token" { "key" } else { "person" } }
+
+pub fn Adding.title(a: Adding) -> str {
+    match a.step { .Accounts => "Add space", .NeedsCli | .Browser => "Sign in with Microsoft", .Token => "Access token", .Projects => "Choose a project" }
+}
+
+/// The way to a space, in the first window and in a sheet. `most` is how high its list of projects may grow.
+pub fn add_steps(mut look: Look, mut v: ui.View<Msg>, s: State, most: f32) {
+    let a = s.adding
+    match a.step {
+        .Accounts => accounts(look, mut v, s)
+        .NeedsCli => {
+            middle(mut v, "needs", "This needs the Azure CLI on your Mac", ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center), look.p.muted)
+            button(look, mut v, "get", "Get the Azure CLI", .Primary, .Do { order: .Browse { url: CLI_PAGE } }, .Fill)
+        }
+        .Token => token_form(mut look, mut v, s)
+        .Browser => browser_step(look, mut v, s)
+        .Projects => projects(mut look, mut v, s, most)
+    }
+    if !a.why.is_empty() { middle(mut v, "why", a.why, ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center), look.p.bad) }
+    if a.step is .Browser && a.why.is_empty() || !(a.step is .Accounts) && !a.again { button(look, mut v, "back", if a.step is .Browser { "Cancel" } else { "Back" }, .Plain, if a.again { .Close } else { .AddBack }, .Fill) }
+}
+
+priv fn accounts(look: Look, mut v: ui.View<Msg>, s: State) {
+    let p = look.p
+    if !s.logins.is_empty() {
+        v.col("accounts", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(4.0), style: v.style(ui.Style { border: .Some(p.field_line), border_w: 1.0, radius: 8.0 }) }) { mut v =>
+            for i in 0..s.logins.len() {
+                let a = s.logins[i]
+                v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(34.0), gap: 9.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(option_style(look)) }) { mut v =>
+                    v.on_click(.UseAccount { id: a.id.clone() })
+                    symbol(mut v, "icon", a.icon(), 14.0, p.muted)
+                    fit(mut v, "name", a.shown(), regular(BODY), p.text)
+                    if a.azure != "ok" { say(mut v, "expired", "Sign-in expired", regular(BODY), p.warn) }
+                    symbol(mut v, "go", "chevron-right", 12.0, p.muted)
+                }
+                v.describe(0u8, a.shown())
+            }
+        }
+    }
+    button(look, mut v, "microsoft", "Sign in with Microsoft", if s.logins.is_empty() { .Primary } else { .Plain }, .Microsoft { account: "", tenant: "" }, .Fill)
+    button(look, mut v, "token", "Use an access token", .Plain, .AccessToken, .Fill)
+}
+
+priv fn browser_step(look: Look, mut v: ui.View<Msg>, s: State) {
+    let a = s.adding
+    if !a.why.is_empty() { button(look, mut v, "again", "Try again", .Primary, .Microsoft { account: a.account.clone(), tenant: s.text("tenant") }, .Fill); return }
+    let .Some(p) = a.prompt else { bones(look, mut v, "bones", 1); return }
+    if p.url.is_empty() { middle(mut v, "wait", "Finish signing in in your browser", ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center), look.p.muted); return }
+    middle(mut v, "code", p.code, ui.Font.aligned(TITLE, ui.FACE_MONO, .Center), look.p.text)
+    button(look, mut v, "go", "Copy code and open", .Primary, .OpenPrompt { prompt: p.clone() }, .Fill)
+}
+
+priv fn token_form(mut look: Look, mut v: ui.View<Msg>, s: State) {
+    let a = s.adding
+    let known = match s.login_at(a.account) { .Some(x) => x.organization.clone() ?? "", .None => "" }
+    let named = if known.is_empty() { s.text("organization").trim() } else { known }
+    v.col("where", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+        label(look, mut v, "label", "Organization")
+        if known.is_empty() { input(mut look, mut v, s, "organization", "", .Fill, .CheckToken) } else { fit(mut v, "known", known, regular(BODY), look.p.muted) }
+    }
+    v.col("what", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+        label(look, mut v, "label", "Access token with full access")
+        v.row("pair", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            button(look, mut v, "create", "Create", .Plain, .Do { order: .Browse { url: token_page(named) } }, .Fill, named.is_empty())
+            button(look, mut v, "paste", if a.secret.is_empty() { "Paste" } else { "Pasted, ends in ${ending(a.secret)}" }, .Plain, .Do { order: .PasteToken }, .Fill)
+        }
+    }
+    button(look, mut v, "go", "Continue", .Primary, .CheckToken, .Fill, a.busy || a.secret.is_empty() || named.is_empty())
+}
+
+pub fn token_page(typed: str) -> str {
+    let name = typed.replace("https://", "").replace("dev.azure.com/", "")
+    let parts = [p.clone() for p in name.split("/")]
+    "https://dev.azure.com/${encode(parts[0].replace(".visualstudio.com", ""))}/_usersSettings/tokens"
+}
+
+priv fn ending(secret: str) -> str { if secret.len() < 12 { "" } else { secret[secret.len() - 4..].clone() } }
+
+priv fn projects(mut look: Look, mut v: ui.View<Msg>, s: State, most: f32) {
+    let p = look.p
+    if s.tools is .Some(t) { if s.is_local() && !t.git {
+        notice(look, mut v, "git", { mut v =>
+            wrap(mut v, "what", "Reading changes needs Apple's command line tools", regular(BODY), p.text)
+            button(look, mut v, "get", "Install", .Primary, .Call { call: Call { method: "POST", path: "/api/desktop/tools" } })
+        })
+    } }
+    let places = s.adding.places
+    let .Some(all) = places.value else {
+        if places.why.is_empty() { bones(look, mut v, "bones", 4) } else {
+            middle(mut v, "failed", places.why, ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center), p.bad)
+            button(look, mut v, "again", "Try again", .Plain, .ListProjects, .Fill)
+        }
+        return
+    }
+    let n: u64 = 0
+    for o in all { n += o.projects.len() }
+    if n >= MANY { input(mut look, mut v, s, "find-project", "Filter", .Fill, .Nothing) }
+    let wanted = if n >= MANY { s.text("find-project").trim().lower() } else { "" }
+    v.scroll("all", ui.Box { w: .Fill, h: .Hug, max_h: most }) { mut v => v.col("in", ui.Box { w: .Fill, h: .Hug, gap: 14.0 }) { mut v => for i in 0..all.len() { organization(look, mut v, s, all[i], i, wanted) } } }
+    if s.login_at(s.adding.account) is .Some(a) { if a.kind != "microsoft" { return } }
+    v.row("find", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .End }) { mut v =>
+        v.col("other", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v => label(look, mut v, "label", "Another organization"); input(mut look, mut v, s, "find-organization", "", .Fill, .FindOrganization) }
+        button(look, mut v, "look", "Find", .Plain, .FindOrganization, .Hug, s.is_finding() || s.text("find-organization").trim().is_empty())
+    }
+}
+
+priv fn organization(look: Look, mut v: ui.View<Msg>, s: State, o: Organization, at: u64, wanted: str) {
+    let p = look.p
+    let shown = [x.clone() for x in o.projects if wanted.is_empty() || x.name.lower().contains(wanted)]
+    if shown.is_empty() && !o.signIn { return }
+    v.col_ix(at, ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+        label(look, mut v, "name", o.name)
+        v.col("projects", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(4.0), style: v.style(ui.Style { border: .Some(p.field_line), border_w: 1.0, radius: 8.0 }) }) { mut v =>
+            if o.signIn { button(look, mut v, "sign-in", "Sign in", .Plain, .Microsoft { account: s.adding.account.clone(), tenant: o.tenant.clone() ?? "" }, .Fill) }
+            for i in 0..shown.len() {
+                let on = s.has_project(o.name, shown[i])
+                let plain = if on { ui.Style { radius: 6.0 } } else { option_style(look) }
+                v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(34.0), gap: 9.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(plain) }) { mut v =>
+                    if !on { v.on_click(.UseProject { organization: o.name.clone(), project: shown[i].clone() }) }
+                    fit(mut v, "name", shown[i].name, regular(BODY), if on { p.muted } else { p.text })
+                    symbol(mut v, "go", if on { "check" } else { "chevron-right" }, 12.0, p.muted)
+                }
+                v.describe(if on { ui.DISABLED | ui.CHECKED } else { 0u8 }, shown[i].name)
+            }
+        }
+    }
+}

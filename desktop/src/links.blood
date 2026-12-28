@@ -109,13 +109,30 @@ priv fn run_path(id: u64, step: str) -> str {
     if step.is_empty() { "/runs/$id" } else { "/runs/$id/log/$step" }
 }
 
+/// The addresses of a space's project; an empty one while a server has yet to say which project it shows.
+priv fn State.homes_of(s: State, x: Space, link: AzureLink) -> Vec<str> {
+    if x.organization.is_empty() { return [if s.home.is_empty() && link.ticket > 0 { s.named_home() } else { s.home.clone() }] }
+    let homes = ["${x.organization}/${x.project}"]
+    if x.projectId is .Some(id) { homes.push("${x.organization}/$id") }
+    homes
+}
+
+/// The spaces that show the project of a link, or its organization when it names no more, with the one on screen first.
+priv fn State.spaces_of(s: State, link: AzureLink) -> Vec<str> {
+    let whole = link.home.contains("/")
+    let found: Vec<str> = []
+    for x in s.spaces {
+        if s.homes_of(x, link).find_index({ h => std.text.eq_fold(link.home, if whole { h.clone() } else { h[0..h.find("/") ?? h.len()].clone() }) }) is .None { continue }
+        if x.id == s.net.space { let _ = try found.insert(0, x.id.clone()) } else { found.push(x.id.clone()) }
+    }
+    found
+}
+
 /// Whether the link is of the project on screen; `.None` until a server has said which one it shows.
 priv fn State.is_home(s: State, link: AzureLink) -> Option<bool> {
-    let p = s.prefs
-    let homes: Vec<str> = if s.is_local() { ["${p.organization}/${p.project}", "${p.organization}/${p.projectId}"] } else { [if s.home.is_empty() && link.ticket > 0 { s.named_home() } else { s.home.clone() }] }
-    if homes[0].is_empty() { return .None }
-    let whole = link.home.contains("/")
-    .Some(homes.find_index({ h => std.text.eq_fold(link.home, if whole { h.clone() } else { h[0..h.find("/") ?? h.len()].clone() }) }) is .Some(_))
+    let .Some(x) = s.space() else { return .None }
+    if s.homes_of(x, link)[0].is_empty() { return .None }
+    .Some(s.spaces_of(link).contains(x.id))
 }
 
 priv fn State.project_url(s: State) -> str { match s.session { .Some(x) => x.projectUrl.clone(), .None => "" } }
@@ -132,18 +149,25 @@ pub fn arrive(mut s: State, url: str) {
 
 pub fn State.follow_link(mut s: State) {
     let .Some(link) = s.link.clone() else { return }
+    s.link_tries = []
     if link.ticket > 0 { s.follow_ticket(link); return }
-    match s.is_home(link) {
-        .Some(home) => {
-            s.link = .None
-            if home { s.orders.push(.Show); open_path(mut s, link.path) } else { s.browse(link.address) }
-        }
-        .None => s.net.ask(.Linked, "GET", link.api)
-    }
+    if !s.has_spaces() && s.is_home(link) is .None { s.net.ask(.Linked, "GET", link.api); return }
+    s.link = .None
+    let found = s.spaces_of(link)
+    if found.is_empty() { s.browse(link.address); return }
+    s.orders.push(.Show)
+    s.show_space(found[0])
+    open_path(mut s, link.path)
 }
 
-/// A ticket opens only once its answer says that it exists, may be read and is of the project on screen.
+/// A ticket opens only once its answer says that it exists, may be read and is of the project of a space.
 priv fn State.follow_ticket(mut s: State, link: AzureLink) {
+    if s.has_spaces() {
+        let found = s.spaces_of(link)
+        if found.is_empty() { s.link = .None; s.browse(link.address); return }
+        if link.home.contains("/") { s.show_space(found[0]) }
+        else if found.len() > 1 || found[0] != s.net.space { s.link_tries = found; s.try_link(link); return }
+    }
     let home = s.is_home(link)
     if home != .Some(false) {
         let ready = s.session is .Some(_) && s.has_board()
@@ -157,8 +181,30 @@ priv fn State.follow_ticket(mut s: State, link: AzureLink) {
     s.browse(link.address)
 }
 
+/// Asks the spaces of an organization, one after the other, which project a ticket is of.
+priv fn State.try_link(mut s: State, link: AzureLink) {
+    let .Some(space) = s.link_tries.try_remove(0) else { s.link = .None; s.browse(link.address); return }
+    let here = std.mem.replace(mut s.net.space, space)
+    s.net.ask(.LinkedHome { ticket: link.ticket }, "GET", link.api)
+    s.net.space = here
+}
+
+pub fn linked_home(mut s: State, ticket: u64, status: i32, body: [u8]) {
+    let .Some(link) = s.link.clone() else { return }
+    if link.ticket != ticket || link.home.contains("/") { return }
+    let .Some(t) = read<Ticket>(status, body) else { s.try_link(link); return }
+    let .Some(at) = azure_link(t.url) else { s.try_link(link); return }
+    if !at.home.contains("/") || s.spaces_of(at).is_empty() { s.link = .None; s.browse(link.address); return }
+    link.home = at.home.clone()
+    s.link = .Some(link.clone())
+    s.follow_ticket(link)
+}
+
 /// Goes on with a link to a ticket that waited for the session or the teams.
-pub fn State.resume_ticket(mut s: State) { if s.link.clone() is .Some(link) { if link.ticket > 0 { s.follow_ticket(link) } } }
+pub fn State.resume_ticket(mut s: State) {
+    if !s.visited.is_empty() || s.net.awaits({ ask => ask is .LinkedHome { .. } }) { return }
+    if s.link.clone() is .Some(link) { if link.ticket > 0 { s.follow_ticket(link) } }
+}
 
 pub fn linked_ticket(mut s: State, id: u64, status: i32, body: [u8]) {
     let .Some(link) = s.link.clone() else { return }
@@ -174,7 +220,7 @@ pub fn linked_ticket(mut s: State, id: u64, status: i32, body: [u8]) {
 
 /// A server only names its project in the addresses of what it shows.
 pub fn State.learn(mut s: State, url: str) {
-    if s.is_local() || !s.home.is_empty() { return }
+    if s.has_spaces() || !s.home.is_empty() { return }
     if azure_link(url) is .Some(at) { s.home = at.home.clone(); s.follow_link() }
 }
 
@@ -187,7 +233,10 @@ pub fn follow_in_app(mut s: State, url: str) {
     let ticket = s.ticket_in(url)
     if ticket > 0 && s.has_board() { open_ticket(mut s, ticket); return }
     if url.starts_with("/") { if s.session is .Some(x) { s.browse("${x.adoUrl}$url") }; return }
-    if azure_link(url) is .Some(link) { if link.ticket == 0 && !link.path.is_empty() && s.is_home(link) == .Some(true) { open_path(mut s, link.path); return } }
+    if azure_link(url) is .Some(link) {
+        if link.ticket == 0 && !link.path.is_empty() && s.is_home(link) == .Some(true) { open_path(mut s, link.path); return }
+        if s.has_spaces() && !link.path.is_empty() && !s.spaces_of(link).is_empty() { s.link = .Some(link); s.follow_link(); return }
+    }
     s.browse(url)
 }
 

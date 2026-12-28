@@ -15,16 +15,27 @@ priv const SERVER: str = "https://pocket.example"
 
 priv fn on_server() -> State { State { prefs: Prefs { account: .server, server: SERVER }, base: SERVER, net: Net.new() } }
 
+priv fn a_space(id: str, organization: str, project: str, rest: str = "") -> str { "{\"id\":\"$id\",\"name\":\"$project\",\"label\":\"$project · $organization\",\"account\":\"sam\",\"organization\":\"$organization\",\"project\":\"$project\",\"projectId\":null,\"home\":${id == "a"},\"fixed\":false,\"hue\":1,\"azure\":\"ok\",\"waiting\":0$rest}" }
+priv fn a_login(id: str, kind: str, rest: str = "") -> str { "{\"id\":\"$id\",\"kind\":\"$kind\",\"name\":\"$id\",\"organization\":null,\"fixed\":false,\"azure\":\"ok\"$rest}" }
+priv const SAM_LOGIN: str = a_login("sam", "microsoft")
+priv const WEB_SHOP: str = a_space("a", "acme", "Web Shop")
+priv fn entrance(spaces: str, accounts: str = SAM_LOGIN) -> str { "{\"signedIn\":true,\"signIn\":null,\"needsSetup\":false,\"pushKey\":\"\",\"manages\":true,\"spaces\":[$spaces],\"accounts\":[$accounts]}" }
+
+/// Gets past the entrance, with one space unless there is something to say about them.
+priv fn gets_in(mut s: State, spaces: str = WEB_SHOP) { comes(mut s, .Entrance, 200, entrance(spaces)) }
+
 priv fn signed_in() -> State {
     let s = on_server()
-    s.session = .Some(Session { signedIn: true, me: .Some(Person { id: "sam", name: "Sam Reid" }) })
     s.enter()
+    gets_in(mut s)
+    s.session = .Some(Session { signedIn: true, me: .Some(Person { id: "sam", name: "Sam Reid" }) })
     s.net.out = []
     s.orders = []
     s
 }
 
-priv fn comes(mut s: State, ask: Ask, status: i32, body: str) { answer(mut s, ask, status, std.bytes.of_str(body)) }
+priv fn comes(mut s: State, ask: Ask, status: i32, body: str) { comes_to(mut s, s.net.space.clone(), ask, status, body) }
+priv fn comes_to(mut s: State, space: str, ask: Ask, status: i32, body: str) { handle(mut s, .Answer { space: space.clone(), ask: ask.clone(), status, body: [b for b in std.bytes.of_str(body)] }) }
 
 priv fn showing(id: u64, rest: str) -> State {
     let s = signed_in()
@@ -52,8 +63,9 @@ test "signing in keeps the token, and a refused code says why" {
     assert s.phase is .SignedOut
     assert s.why == "Sign in again to connect this app"
     comes(mut s, .Token, 200, "{\"token\":\"t0k\"}")
+    assert s.phase is .Entering && s.token == "t0k" && asked(s, "/api/entrance")
+    gets_in(mut s)
     assert s.phase is .In
-    assert s.token == "t0k"
     assert asked(s, "/api/prs?status=active")
 }
 
@@ -63,7 +75,9 @@ test "a session that ended signs out but keeps what was written" {
     comes(mut s, .Pr { id: 5 }, 401, "{}")
     assert s.phase is .SignedOut
     assert s.why == "You were signed out"
-    assert s.area("general:5") == "Half a thought"
+    comes(mut s, .Token, 200, "{\"token\":\"t1k\"}")
+    gets_in(mut s)
+    assert s.shows_pr(5) && s.area("general:5") == "Half a thought"
 }
 
 test "an answer for a pull request no longer on screen does not replace the one that is" {
@@ -282,8 +296,8 @@ test "a changed picture opens with both its versions, one in a comment on its ow
     assert !s.gallery.compare && s.gallery.on == [0]
 }
 
-priv const ACME: str = "{\"organizations\":[{\"name\":\"acme\",\"tenant\":\"t1\",\"signIn\":false,\"projects\":[{\"id\":\"p1\",\"name\":\"Shop\"},{\"id\":\"p2\",\"name\":\"Archive\"}]}]}"
-priv const ONE: str = "{\"organizations\":[{\"name\":\"acme\",\"tenant\":\"t1\",\"signIn\":false,\"projects\":[{\"id\":\"p1\",\"name\":\"Shop\"}]}]}"
+priv const ACME: str = "[{\"name\":\"acme\",\"tenant\":\"t1\",\"signIn\":false,\"projects\":[{\"id\":\"p1\",\"name\":\"Shop\"},{\"id\":\"p2\",\"name\":\"Archive\"}]}]"
+priv const ONE: str = "[{\"name\":\"acme\",\"tenant\":\"t1\",\"signIn\":false,\"projects\":[{\"id\":\"p1\",\"name\":\"Shop\"}]}]"
 
 priv fn starts_engine(s: State) -> bool {
     for o in s.orders { if o is .Engine { return true } }
@@ -295,68 +309,99 @@ priv fn first_run() -> State {
     handle(mut s, .Started)
     assert starts_engine(s) && s.phase is .SignedOut && s.door is .Start
     handle(mut s, .Engine { port: 4000 })
+    comes(mut s, .Entrance, 200, entrance("", ""))
+    assert s.phase is .SignedOut && s.why.is_empty()
     s.orders = []
+    s.net.out = []
     s
 }
 
 test "someone new signs in with Microsoft and picks a project, with no server" {
     let s = first_run()
-    handle(mut s, .Microsoft { tenant: "" })
+    handle(mut s, .Microsoft { account: "", tenant: "" })
     comes(mut s, .Tools, 200, "{\"cli\":true,\"git\":true}")
-    assert sent_body(s, "/api/desktop/sign-in") == .Some("{\"tenant\":null}")
-    comes(mut s, .BrowserSignIn, 200, "{\"ok\":true}")
-    comes(mut s, .BrowserWait, 200, "{\"state\":\"waiting\"}")
-    assert s.phase is .Waiting
-    comes(mut s, .BrowserWait, 200, "{\"state\":\"done\"}")
-    assert s.phase is .Choosing
-    comes(mut s, .Places { named: "" }, 200, ACME)
-    assert s.phase is .Choosing
-    handle(mut s, .UseProject { organization: "acme", tenant: "t1", project: Project { id: "p2", name: "Archive" } })
-    assert s.phase is .Entering && starts_engine(s) && s.base.is_empty()
-    let sent = engine_settings(s, "/h", "/w", "k")
-    assert sent.contains("\"account\":{\"kind\":\"microsoft\"}")
-    assert sent.contains("\"project\":{\"organization\":\"acme\",\"tenant\":\"t1\",\"id\":\"p2\",\"name\":\"Archive\"}")
-    handle(mut s, .Engine { port: 4001 })
-    assert s.phase is .In && s.base == "http://127.0.0.1:4001"
+    assert sent_body(s, "/api/accounts/sign-in") == .Some("{}")
+    comes(mut s, .SignInStarted, 200, "{\"id\":\"n1\",\"url\":\"\",\"code\":\"\"}")
+    assert asked(s, "/api/accounts/sign-in/n1") && s.adding.step is .Browser
+    comes(mut s, .SignInWait { id: "n1" }, 200, "{\"state\":\"waiting\"}")
+    comes(mut s, .SignInWait { id: "n1" }, 200, "{\"state\":\"done\",\"account\":\"sam\"}")
+    assert s.adding.step is .Projects && asked(s, "/api/accounts/sam/organizations")
+    comes(mut s, .Places { account: "sam", named: "" }, 200, ACME)
+    assert s.phase is .SignedOut
+    handle(mut s, .UseProject { organization: "acme", project: Project { id: "p2", name: "Archive" } })
+    assert sent_body(s, "/api/spaces") == .Some("{\"account\":\"sam\",\"organization\":\"acme\",\"project\":\"p2\"}")
+    comes(mut s, .SpaceAdded, 200, a_space("a", "acme", "Archive"))
+    assert s.phase is .In && s.net.space == "a" && s.prefs.account is .microsoft
+    assert !starts_engine(s) && asked(s, "/api/prs?status=active")
 }
 
-test "the only project is opened without asking" {
+test "the only project of a first sign-in is opened without asking, and of a later one is not" {
     let s = first_run()
-    s.prefs.account = .microsoft
-    s.choose()
-    comes(mut s, .Places { named: "" }, 200, ONE)
-    assert s.phase is .Entering && s.prefs.projectId == "p1"
+    list_projects_of(mut s, "sam")
+    comes(mut s, .Places { account: "sam", named: "" }, 200, ONE)
+    assert asked(s, "/api/spaces")
+    comes(mut s, .SpaceAdded, 502, "{\"error\":\"Azure DevOps is not answering\"}")
+    assert s.adding.why == "Azure DevOps is not answering" && s.phase is .SignedOut
+
+    let more = signed_in()
+    handle(mut more, .Open { sheet: .AddSpace })
+    list_projects_of(mut more, "sam")
+    comes(mut more, .Places { account: "sam", named: "" }, 200, ONE)
+    assert !asked(more, "/api/spaces")
+}
+
+priv fn list_projects_of(mut s: State, account: str) {
+    comes(mut s, .Entrance, 200, entrance("", a_login(account, "microsoft")).replace("\"spaces\":[]", if s.phase is .In { "\"spaces\":[${a_space("a", "acme", "Web Shop")}]" } else { "\"spaces\":[]" }))
+    handle(mut s, .UseAccount { id: account.clone() })
+    assert s.adding.step is .Projects
 }
 
 test "without the Azure CLI, signing in says what is missing" {
     let s = first_run()
-    handle(mut s, .Microsoft { tenant: "" })
+    handle(mut s, .Microsoft { account: "", tenant: "" })
     comes(mut s, .Tools, 200, "{\"cli\":false,\"git\":true}")
-    assert s.phase is .SignedOut && s.door is .NeedsCli
+    assert s.phase is .SignedOut && s.adding.step is .NeedsCli && !asked(s, "/api/accounts/sign-in")
 }
 
-test "an access token is kept only once Azure DevOps has taken it" {
+priv fn keeps(s: State, name: str) -> Option<str> {
+    for o in s.orders { if o is .Keep { name: under, secret } { if under == name { return .Some(secret.clone()) } } }
+    .None
+}
+priv fn forgets(s: State, name: str) -> bool {
+    for o in s.orders { if o is .Forget { name: under } { if under == name { return true } } }
+    false
+}
+
+test "an access token is kept only once Azure DevOps has taken it, and forgotten with its account" {
     let s = first_run()
-    handle(mut s, .Door { to: .Token })
+    handle(mut s, .AccessToken)
     s.texts.insert("organization", "acme")
     handle(mut s, .TokenPasted { text: " secret-token\n" })
     s.orders = []
     handle(mut s, .CheckToken)
-    comes(mut s, .TokenCheck { organization: "acme", secret: "secret-token" }, 502, "{\"error\":\"acme does not accept that access token\"}")
-    assert s.phase is .SignedOut && s.why == "acme does not accept that access token"
-    assert s.orders.is_empty()
+    assert sent_body(s, "/api/accounts/token") == .Some("{\"organization\":\"acme\",\"token\":\"secret-token\"}")
+    comes(mut s, .TokenAdded { secret: "secret-token" }, 502, "{\"error\":\"acme does not accept that access token\"}")
+    assert s.adding.why == "acme does not accept that access token" && s.orders.is_empty()
     handle(mut s, .CheckToken)
-    comes(mut s, .TokenCheck { organization: "acme", secret: "secret-token" }, 200, ACME)
-    assert s.prefs.account is .token && s.phase is .Choosing
-    let kept = false
-    for o in s.orders { if o is .Keep { secret, .. } { kept = secret == "secret-token" } }
-    assert kept
+    comes(mut s, .TokenAdded { secret: "secret-token" }, 200, "{\"account\":\"n7\"}")
+    assert keeps(s, "access-token-n7") == .Some("secret-token") && s.adding.step is .Projects
+    assert engine_settings(s, "/h", "/w", "k").contains("\"tokens\":{\"n7\":\"secret-token\"}")
+    comes(mut s, .Entrance, 200, entrance(a_space("a", "acme", "Shop"), a_login("n7", "token")))
+    assert !forgets(s, "access-token-n7")
+    comes(mut s, .Entrance, 200, entrance(a_space("a", "acme", "Shop")))
+    assert forgets(s, "access-token-n7") && s.secrets.is_empty() && s.prefs.tokens.is_empty()
+}
+
+test "a server keeps an access token itself" {
+    let s = signed_in()
+    handle(mut s, .AccessToken)
+    handle(mut s, .TokenPasted { text: "secret-token" })
+    comes(mut s, .TokenAdded { secret: "secret-token" }, 200, "{\"account\":\"n7\"}")
+    assert keeps(s, "access-token-n7") is .None && s.secrets.is_empty() && s.prefs.tokens.is_empty()
 }
 
 test "an engine that stops is started again, but not forever" {
-    let s = first_run()
-    s.prefs = Prefs { account: .microsoft, organization: "acme", projectId: "p1", project: "Shop" }
-    s.enter()
+    let s = in_shop()
     for i in 0..3 {
         s.orders = []
         handle(mut s, .Engine { port: 0 })
@@ -364,22 +409,11 @@ test "an engine that stops is started again, but not forever" {
     }
     s.orders = []
     handle(mut s, .Engine { port: 0 })
-    assert !starts_engine(s) && s.phase is .SignedOut && !s.why.is_empty()
-}
-
-test "changing project forgets what belonged to the last one" {
-    let s = showing(5, APPROVED)
-    s.prefs = Prefs { account: .microsoft, organization: "acme", projectId: "p1", project: "Shop", repos: ["r"], theme: "nord" }
-    s.areas.insert("general:5", TextArea.of("For the shop"))
-    handle(mut s, .UseProject { organization: "acme", tenant: "t1", project: Project { id: "p2", name: "Archive" } })
-    assert s.pr is .None && s.prefs.repos.is_empty() && s.prefs.theme == "nord"
-    assert s.area("general:5") == ""
+    assert s.phase is .SignedOut && !s.why.is_empty()
 }
 
 test "a phone's code is made while the sheet is open, and again once it has been used" {
-    let s = first_run()
-    s.prefs = Prefs { account: .microsoft, organization: "acme", projectId: "p1", project: "Shop" }
-    s.enter()
+    let s = in_shop()
     handle(mut s, .Open { sheet: .Phone })
     comes(mut s, .Phone, 200, "{\"way\":null,\"address\":\"\",\"tailscale\":\"app\",\"devices\":[]}")
     handle(mut s, .Phone { way: "tailscale" })
@@ -395,14 +429,19 @@ test "a phone's code is made while the sheet is open, and again once it has been
     assert asked(s, "/api/desktop/phone/invitation") && s.toasts[0].text == "iPhone connected"
 }
 
-test "signing out of a project leaves nothing of it in the settings" {
-    let s = first_run()
-    s.prefs = Prefs { account: .token, organization: "acme", projectId: "p1", project: "Shop", phone: "wifi", theme: "nord" }
-    s.secret = "secret-token"
-    s.enter()
-    s.leave("")
-    assert s.prefs == Prefs { theme: "nord" }
-    assert s.secret.is_empty() && s.phase is .SignedOut && starts_engine(s)
+test "removing the last space leaves nothing of it" {
+    let s = in_shop()
+    s.prefs = Prefs { account: .token, organization: "acme", projectId: "p1", project: "Web Shop", phone: "wifi", theme: "nord", repos: ["r"], space: "a", tokens: ["first"] }
+    s.secrets = [("first", "secret-token")]
+    comes(mut s, .Entrance, 200, entrance("", ""))
+    assert s.prefs == Prefs { account: .microsoft, theme: "nord" }
+    assert s.phase is .SignedOut && s.door is .Start && s.shelf.is_empty() && s.secrets.is_empty()
+    assert forgets(s, "access-token") && shreds(s, "unsent-p1.json")
+}
+
+priv fn shreds(s: State, name: str) -> bool {
+    for o in s.orders { if o is .Shred { name: under } { if under == name { return true } } }
+    false
 }
 
 test "the token page belongs to the organization, however it was typed" {
@@ -444,10 +483,13 @@ test "an address the app has no screen for leads nowhere, and what is no Azure D
     for url in ["", "://", "ado-pocket:", "ado-pocket://", "ado-pocket://pr/101", "https://example.com/acme/Shop/_git/app/pullrequest/101", "https://dev.azure.com.example.com/acme/Shop/_git/app/pullrequest/101", "https://dev.azure.com@example.com/acme/Shop/_git/app/pullrequest/101", "https://a.b.visualstudio.com/Shop/_git/app/pullrequest/101", "https://.visualstudio.com/Shop", "https://dev.azure.com", "file:///acme/Shop/_git/app/pullrequest/101", "javascript://dev.azure.com/acme/x", "$SHOP/_git/a b/pullrequest/101", "https://dev.azure.com/acme/%zz/_git/app/pullrequest/101", "https://dev.azure.com/acme/%ff/_git/app/pullrequest/101", "https://dev.azure.com/acme/%"] { assert leads(url) == "ignored" }
 }
 
+priv const SHOP_SPACE: str = a_space("a", "acme", "Web Shop").replace("\"projectId\":null", "\"projectId\":\"p1\"")
+
 priv fn in_shop() -> State {
     let s = first_run()
     s.prefs = Prefs { account: .microsoft, organization: "acme", projectId: "p1", project: "Web Shop" }
     s.enter()
+    gets_in(mut s, SHOP_SPACE)
     s.net.out = []
     s.orders = []
     s
@@ -494,34 +536,34 @@ test "a link waits for whoever still has to sign in" {
     let s = first_run()
     handle(mut s, .Link { url: "$SHOP/_git/app/pullrequest/101" })
     assert s.pr is .None && browsed(s).is_empty()
-    s.prefs.account = .microsoft
-    s.choose()
-    handle(mut s, .UseProject { organization: "acme", tenant: "t1", project: Project { id: "p1", name: "Web Shop" } })
-    handle(mut s, .Engine { port: 4001 })
+    comes(mut s, .SpaceAdded, 200, SHOP_SPACE)
     assert s.shows_pr(101) && s.link is .None
 
     let other = first_run()
     handle(mut other, .Link { url: "$SHOP/_git/app/pullrequest/101" })
-    other.prefs.account = .microsoft
-    other.choose()
-    handle(mut other, .UseProject { organization: "acme", tenant: "t1", project: Project { id: "p2", name: "Archive" } })
-    handle(mut other, .Engine { port: 4001 })
+    comes(mut other, .SpaceAdded, 200, a_space("a", "acme", "Archive"))
     assert other.pr is .None && browsed(other) == ["$SHOP/_git/app/pullrequest/101"]
 }
 
-test "a server is asked which project it shows before a link opens" {
-    let s = signed_in()
+test "a server from before there were spaces is asked which project it shows before a link opens" {
+    let s = on_server()
+    s.enter()
+    comes(mut s, .Entrance, 404, "{}")
+    assert s.phase is .In && s.net.space.is_empty() && !s.has_spaces()
     handle(mut s, .Link { url: "$SHOP/_git/app/pullrequest/5" })
     assert s.pr is .None && asked(s, "/api/prs/5")
     comes(mut s, .Linked, 401, "{}")
     assert s.phase is .SignedOut
     comes(mut s, .Token, 200, "{\"token\":\"t0k\"}")
+    comes(mut s, .Entrance, 404, "{}")
     comes(mut s, .Linked, 200, "{\"id\":5,\"url\":\"$SHOP/_git/app/pullrequest/5\"}")
     assert s.shows_pr(5) && browsed(s).is_empty()
     handle(mut s, .Link { url: "https://dev.azure.com/acme/Archive/_git/app/pullrequest/6" })
     assert s.shows_pr(5) && browsed(s).len() == 1
 
-    let gone = signed_in()
+    let gone = on_server()
+    gone.enter()
+    comes(mut gone, .Entrance, 404, "{}")
     handle(mut gone, .Link { url: "$SHOP/_build/results?buildId=9" })
     comes(mut gone, .Linked, 404, "{}")
     assert gone.run is .None && browsed(gone) == ["$SHOP/_build/results?buildId=9"]
@@ -660,13 +702,13 @@ test "an unfinished search is asked again, and a pasted address waits for the se
     assert shown_ids(pasted) == [8]
 }
 
-test "a search in one project leaves nothing for the next" {
+test "a search in one space leaves nothing for the next" {
     let s = finding("orders")
     let query = s.search()
     comes(mut s, .Find { query: query.clone(), more: false }, 200, "{\"prs\":[${a_pr(4, "Old orders", "completed")}],\"more\":false,\"complete\":true}")
-    s.prefs = Prefs { account: .microsoft, organization: "acme", projectId: "p1", project: "Shop" }
-    handle(mut s, .UseProject { organization: "acme", tenant: "t1", project: Project { id: "p2", name: "Archive" } })
-    comes(mut s, .Find { query, more: false }, 200, "{\"prs\":[${a_pr(4, "Old orders", "completed")}],\"more\":false,\"complete\":true}")
+    comes(mut s, .Entrance, 200, entrance("${a_space("a", "acme", "Web Shop")},${a_space("b", "acme", "Archive")}"))
+    handle(mut s, .GoSpace { id: "b" })
+    comes_to(mut s, "a", .Find { query, more: false }, 200, "{\"prs\":[${a_pr(4, "Old orders", "completed")}],\"more\":false,\"complete\":true}")
     assert shown_ids(s).is_empty() && s.found.value is .None && !s.is_searching()
 }
 
@@ -856,30 +898,35 @@ priv fn of_project(id: u64, project: str) -> str { a_ticket(id).replace("acme/_w
 priv fn answers(mut s: State, path: str, status: i32, body: str) {
     let sent = [(q.id, q.path.clone()) for q in s.net.out if q.path == path]
     assert !sent.is_empty()
-    if s.net.settle(sent[sent.len() - 1].0) is .Some(ask) { comes(mut s, ask, status, body) }
+    if s.net.settle(sent[sent.len() - 1].0) is .Some((space, ask)) { comes_to(mut s, space, ask, status, body) }
 }
 
 priv fn shows_ticket(s: State, id: u64) -> bool { s.section is .board && (match s.ticket { .Some(t) => t.id == id && t.detail.value is .Some(_), .None => false }) }
 
-priv fn starting(server: bool) -> State {
-    let s = if server { on_server() } else { first_run() }
-    if !server { s.prefs = Prefs { account: .microsoft, organization: "acme", projectId: "p1", project: "Web Shop" } }
+@derive(Copy, Eq)
+priv enum Way { Own, Server, Old }
+priv const WAYS: [Way; 3] = [.Own, .Server, .Old]
+
+priv fn starting(way: Way) -> State {
+    let s = if way is .Own { first_run() } else { on_server() }
+    if way is .Own { s.prefs = Prefs { account: .microsoft, organization: "acme", projectId: "p1", project: "Web Shop" } }
     s.enter()
+    if way is .Old { comes(mut s, .Entrance, 404, "{}") } else { gets_in(mut s, if way is .Own { SHOP_SPACE } else { a_space("a", "acme", "Web Shop") }) }
     s.orders = []
     s
 }
 
-priv fn started(server: bool, teams: str = TEAMS) -> State {
-    let s = starting(server)
+priv fn started(way: Way, teams: str = TEAMS) -> State {
+    let s = starting(way)
     answers(mut s, "/api/session", 200, SESSION)
     answers(mut s, "/api/boards", 200, teams)
     s
 }
 
 test "a link to a ticket opens it, with the app's own engine and with a server" {
-    for server in [false, true] {
+    for way in WAYS {
         for url in [TICKET, "https://dev.azure.com/ACME/_workitems/edit/12", "https://acme.visualstudio.com/web%20shop/_workitems?id=12", "$SHOP/_boards/board/t/Checkout/Stories?workitem=12"] {
-            let s = started(server)
+            let s = started(way)
             handle(mut s, .Link { url: url.clone() })
             assert s.section is .prs && s.ticket is .None
             answers(mut s, "/api/tickets/12?team=", 200, of_project(12, "Web%20Shop"))
@@ -889,11 +936,11 @@ test "a link to a ticket opens it, with the app's own engine and with a server" 
 }
 
 test "a ticket the app cannot show goes to the browser once, and leaves the screen as it was" {
-    for server in [false, true] {
+    for way in WAYS {
         let refusals: Vec<(i32, str)> = [(404, "{\"error\":\"No such ticket\"}"), (403, "{}"), (500, "{}"), (0, ""), (200, "{}"), (200, of_project(12, "Archive")), (200, of_project(12, "Web%20Shop%202"))]
         for (status, body) in refusals {
             for url in [TICKET, "https://dev.azure.com/acme/_workitems/edit/12"] {
-                let s = started(server)
+                let s = started(way)
                 handle(mut s, .Link { url: url.clone() })
                 answers(mut s, "/api/tickets/12?team=", status, body)
                 assert browsed(s) == [url.clone()] && s.section is .prs && s.ticket is .None && s.link is .None
@@ -902,20 +949,20 @@ test "a ticket the app cannot show goes to the browser once, and leaves the scre
             }
         }
         for url in ["https://dev.azure.com/acme/Archive/_workitems/edit/12", "https://dev.azure.com/other/_workitems/edit/12", "https://dev.azure.com/other/Web%20Shop/_workitems/edit/12", "$SHOP/_workitems/edit/0"] {
-            let s = started(server)
+            let s = started(way)
             handle(mut s, .Link { url: url.clone() })
             assert browsed(s) == [url.clone()] && !asked(s, "/api/tickets/12?team=") && s.ticket is .None
         }
-        let none = started(server, "[]")
+        let none = started(way, "[]")
         handle(mut none, .Link { url: TICKET })
         assert browsed(none) == [TICKET] && none.section is .prs
     }
 }
 
 test "a link to a ticket waits for the session and the teams, in either order" {
-    for server in [false, true] {
+    for way in WAYS {
         for first in ["/api/session", "/api/boards"] {
-            let s = starting(server)
+            let s = starting(way)
             handle(mut s, .Link { url: TICKET })
             assert browsed(s).is_empty() && !asked(s, "/api/tickets/12?team=")
             let session_first = first == "/api/session"
@@ -926,13 +973,13 @@ test "a link to a ticket waits for the session and the teams, in either order" {
             assert shows_ticket(s, 12) && browsed(s).is_empty()
         }
         for teams in ["[]", "no answer"] {
-            let s = starting(server)
+            let s = starting(way)
             handle(mut s, .Link { url: TICKET })
             answers(mut s, "/api/session", 200, SESSION)
             answers(mut s, "/api/boards", if teams == "[]" { 200 } else { 500 }, teams)
             assert browsed(s) == [TICKET] && s.link is .None
         }
-        let lost = starting(server)
+        let lost = starting(way)
         handle(mut lost, .Link { url: TICKET })
         answers(mut lost, "/api/boards", 200, TEAMS)
         answers(mut lost, "/api/session", 500, "{}")
@@ -944,10 +991,7 @@ test "a link to a ticket waits for whoever still has to sign in" {
     let s = first_run()
     handle(mut s, .Link { url: TICKET })
     assert browsed(s).is_empty()
-    s.prefs.account = .microsoft
-    s.choose()
-    handle(mut s, .UseProject { organization: "acme", tenant: "t1", project: Project { id: "p1", name: "Web Shop" } })
-    handle(mut s, .Engine { port: 4001 })
+    comes(mut s, .SpaceAdded, 200, SHOP_SPACE)
     answers(mut s, "/api/session", 200, SESSION)
     answers(mut s, "/api/boards", 200, TEAMS)
     answers(mut s, "/api/tickets/12?team=", 401, "{}")
@@ -956,6 +1000,7 @@ test "a link to a ticket waits for whoever still has to sign in" {
     let far = on_server()
     handle(mut far, .Link { url: TICKET })
     comes(mut far, .Token, 200, "{\"token\":\"t0k\"}")
+    gets_in(mut far)
     answers(mut far, "/api/session", 200, SESSION)
     answers(mut far, "/api/boards", 200, TEAMS)
     answers(mut far, "/api/tickets/12?team=", 200, of_project(12, "Web%20Shop"))
@@ -963,7 +1008,7 @@ test "a link to a ticket waits for whoever still has to sign in" {
 }
 
 test "a server that does not name its project leaves tickets to the browser, and another project's ticket does not name it" {
-    let s = starting(true)
+    let s = starting(.Old)
     answers(mut s, "/api/session", 200, "{\"signedIn\":true,\"adoUrl\":\"https://dev.azure.com/acme\"}")
     answers(mut s, "/api/boards", 200, TEAMS)
     handle(mut s, .Link { url: TICKET })
@@ -974,7 +1019,7 @@ test "a server that does not name its project leaves tickets to the browser, and
 }
 
 test "the last link wins over a ticket still on its way" {
-    let s = started(false)
+    let s = started(.Own)
     handle(mut s, .Link { url: TICKET })
     handle(mut s, .Link { url: "$SHOP/_git/app/pullrequest/101" })
     answers(mut s, "/api/tickets/12?team=", 200, of_project(12, "Web%20Shop"))
@@ -1187,7 +1232,7 @@ test "the shortcut copies the link of what is on screen, and nothing when nothin
     handle(mut s, .OpenRun { id: 30 })
     comes(mut s, .Run { id: 30 }, 200, run_detail(30, "failed").replace("\"url\":\"\"", "\"url\":\"https://example.com/run/30\""))
     assert copies(mut s) == ["https://example.com/run/30"]
-    handle(mut s, .Door { to: .Token })
+    s.leave("")
     assert copies(mut s).is_empty()
 }
 

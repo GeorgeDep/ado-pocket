@@ -5,7 +5,7 @@ const TOAST: i64 = 4_000
 const UNDO: i64 = 8_000
 
 pub fn State.say(mut s: State, text: str, bad: bool = false) {
-    s.toasts.push(Toast { text: text.clone(), bad, at: s.clock.now })
+    s.toasts.push(Toast { text: if bad && !s.visited.is_empty() { "${s.visited}: $text" } else { text.clone() }, bad, at: s.clock.now })
     if s.toasts.len() > 3 { let _ = s.toasts.try_remove(0) }
 }
 
@@ -47,9 +47,16 @@ pub fn handle(mut s: State, move m: Msg) {
         }
         .Tick => s.tick()
         .Later => { let now = s.clock.now; s.toasts.retain({ t => now - t.at < (if t.undo { UNDO } else { TOAST }) }); if s.toasts.find_index({ t => t.undo }) is .None { s.undo = .None } }
-        .Answer { ask, status, body } => answer(mut s, ask, status, body)
+        .Answer { space, ask, status, body } => {
+            if status == 401 && !(ask is .Token | .Feed) { if s.phase is .In | .Entering { s.leave("You were signed out") }; return }
+            if ask is .LinkedHome { ticket } { linked_home(mut s, ticket, status, body); return }
+            s.visit(space, { mut s => answer(mut s, ask, status, body) })
+        }
         .Push { body } => push(mut s, body)
-        .Live { on } => { if on && !s.live && s.phase is .In { s.load_everything() }; s.live = on }
+        .Live { on } => {
+            if on && !s.live { if s.phase is .In { s.load_everything() }; if s.phase is .In | .Entering { s.ask_entrance() } }
+            s.live = on
+        }
         .Code { code } => {
             let .Some(p) = s.proof else { return }
             s.phase = .Entering
@@ -59,28 +66,35 @@ pub fn handle(mut s: State, move m: Msg) {
         }
         .SystemLook { dark } => s.system_dark = dark
         .Updated { ok, why } => updated(mut s, ok, why)
-        .Clicked { path } => { s.orders.push(.Show); handle(mut s, .OpenPath { path: path.clone() }) }
+        .Clicked { path } => clicked(mut s, path)
         .Window { focused } => { s.focused = focused; if !focused { s.let_go(.None) } }
         .FocusAt { .. } => {}
         .Say { text, bad } => s.say(text, bad)
 
         .Engine { port } => engine_came(mut s, port)
         .Door { to } => open_door(mut s, to)
-        .Microsoft { tenant } => microsoft(mut s, tenant)
-        .TokenPasted { text } => { s.secret = text.trim(); s.why = "" }
+        .Microsoft { account, tenant } => microsoft(mut s, account, tenant)
+        .AccessToken => ask_access_token(mut s)
+        .UseAccount { id } => use_account(mut s, id)
+        .SignInAgain { account } => sign_in_again(mut s, account)
+        .AddBack => add_back(mut s)
+        .TokenPasted { text } => { s.adding.secret = text.trim(); s.adding.why = "" }
         .SignIn => sign_in(mut s)
         .StopSignIn => stop_sign_in(mut s)
         .CheckToken => check_token(mut s)
-        .ChooseProject => s.choose()
+        .ListProjects => list_again(mut s)
         .FindOrganization => find_organization(mut s)
-        .UseProject { organization, tenant, project } => use_project(mut s, organization, tenant, project)
+        .UseProject { organization, project } => use_project(mut s, organization, project)
+        .GoSpace { id } => go_space(mut s, id)
+        .Rename { id } => rename(mut s, id)
+        .OpenPrompt { prompt } => { s.orders.push(.Copy { text: prompt.code.clone() }); s.orders.push(.Browse { url: prompt.url.clone() }) }
         .Phone { way } => set_phone(mut s, way)
         .PhoneLook => phone_look(mut s)
         .Search => if s.is_collecting() { s.load_found() }
         .Settled { search } => if search == s.searches { s.load_found() }
         .Overdue { search } => if search == s.searches { s.overdue = true }
         .Disconnect { id } => s.net.ask(.Phone, "DELETE", "/api/desktop/phone/devices/${encode(id)}")
-        .Refresh => if s.phase is .In { s.net.ask(.Silent, "POST", "/api/refresh", .Json { text: "{}" }); s.load_everything(); retry_code(mut s) }
+        .Refresh => if s.phase is .In { s.ask_entrance(); s.net.ask(.Silent, "POST", "/api/refresh", .Json { text: "{}" }); s.load_everything(); retry_code(mut s) }
 
         .Section { to } => { s.carry = .None; if to is .board { show_board(mut s) } else { s.section = to }; s.filtering = false; s.finding = false; s.swipe = .None }
         .OpenTicket { id } => open_ticket(mut s, id)
@@ -165,8 +179,8 @@ pub fn handle(mut s: State, move m: Msg) {
         .Choose { at } => choose(mut s, at)
         .Open { sheet } => { s.menu = .None; s.pin = .None; prepare(mut s, sheet); s.sheets.push(sheet.clone()) }
         .Swap { sheet } => { let _ = s.sheets.try_pop(); s.sheets.push(sheet.clone()) }
-        .Close => { let _ = s.sheets.try_pop() }
-        .CloseAll => s.sheets = []
+        .Close => s.shut()
+        .CloseAll => while !s.sheets.is_empty() { s.shut() }
         .Escape => escape(mut s)
 
         .Change { prefs } => {
@@ -252,35 +266,22 @@ pub fn State.leap(mut s: State, to: Jump) { s.jump = to; s.jumps += 1; s.wheel.d
 
 pub fn State.mark(mut s: State) { edit(mut s.pr, { mut p => p.marks += 1 }) }
 
-pub fn State.enter(mut s: State) {
-    s.phase = .In
-    s.why = ""
-    s.load_everything()
-    s.orders.push(.Stream { on: true })
-    s.follow_link()
-}
-
+/// Goes back to the signed-out window. After a sign-in that ended by itself every space is found again as it was left.
 pub fn State.leave(mut s: State, why: str) {
-    let areas = if why.is_empty() { std.Map.new<str, TextArea>() } else { std.mem.replace(mut s.areas, std.Map.new<str, TextArea>()) }
-    s.orders.push(.Forget { name: token_name(s.prefs) })
-    s.clean()
-    s.areas = move areas
+    let server = !s.is_local()
+    if server { s.orders.push(.Forget { name: s.prefs.server.clone() }) }
+    s.orders.push(.Stream { on: false })
+    if s.phase is .In { s.leave_view(); s.park() }
+    s.net.forget()
+    if why.is_empty() { s.shelf = [] }
+    s.spaces = []
+    s.logins = []
+    s.manages = false
+    s.adding = Adding {}
     s.token = ""
     s.why = why.clone()
-    if s.prefs.account is .server { s.door = .Server; s.texts.insert("server", s.prefs.server.clone()); return }
-    s.prefs = Prefs { account: .none, organization: "", tenant: "", projectId: "", project: "", phone: "", repos: [], collapsed: [], boardTeam: "", boardLevel: "", boardSprints: [], ..s.prefs.clone() }
-    s.secret = ""
-    s.start_engine()
-}
-
-/// Forgets everything that belongs to one project, and stops asking about it.
-pub fn State.clean(mut s: State) {
-    s.net.forget()
-    s.orders.push(.Stream { on: false })
-    let kept = (s.prefs.clone(), s.version.clone(), s.system_dark, s.clock, s.upgrade.clone(), s.focused, s.link.clone())
-    let sign_in = (s.base.clone(), s.token.clone(), s.secret.clone(), s.tools.clone())
-    let (orders, net, places) = (std.mem.replace(mut s.orders, []), std.mem.replace(mut s.net, Net.new()), std.mem.replace(mut s.places, unloaded<Vec<Organization>>()))
-    s = State { prefs: kept.0.clone(), saved: s.saved.clone(), version: kept.1.clone(), system_dark: kept.2, clock: kept.3, upgrade: kept.4.clone(), focused: kept.5, link: kept.6.clone(), base: sign_in.0.clone(), token: sign_in.1.clone(), secret: sign_in.2.clone(), tools: sign_in.3.clone(), places: move places, net: move net, orders: move orders }
+    s.phase = .SignedOut
+    if server { s.door = .Server; s.texts.insert("server", s.prefs.server.clone()) } else { s.door = .Start; s.start_engine() }
 }
 
 pub fn server_address(typed: str) -> Option<str> {
@@ -298,6 +299,7 @@ pub fn server_address(typed: str) -> Option<str> {
 priv fn sign_in(mut s: State) {
     match server_address(s.text("server")) {
         .Some(address) => {
+            if address != s.prefs.server { s.shelf = []; s.prefs.forget_rooms() }
             s.prefs.server = address.clone()
             s.prefs.account = .server
             s.base = address.clone()
@@ -546,7 +548,7 @@ priv fn copy_log(mut s: State) {
 priv fn escape(mut s: State) {
     if s.carry is .Some(_) { s.let_go(.None); return }
     if s.menu is .Some(_) { s.menu = .None; return }
-    if !s.sheets.is_empty() { let _ = s.sheets.try_pop(); return }
+    if !s.sheets.is_empty() { s.shut(); return }
     if s.filtering { let name = match s.section { .prs => "prs", .pipelines => "runs", .board => "board" }; s.texts.insert(name, ""); s.search_anew(); return }
     if s.finding { stop_search(mut s); return }
     if s.swipe is .Some(_) { s.swipe = .None; return }
@@ -563,7 +565,6 @@ priv fn escape(mut s: State) {
 }
 
 priv fn choose(mut s: State, at: u64) {
-    if at == AZURE_PAGE { if s.azure is .Some(a) { s.orders.push(.Copy { text: a.code.clone() }); s.orders.push(.Browse { url: a.url.clone() }) }; return }
     let .Some(menu) = s.menu else { return }
     let .Some(item) = menu.items.get_view(at) else { return }
     if item is .Do { msg, off, .. } {

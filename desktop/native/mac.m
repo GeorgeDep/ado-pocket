@@ -186,9 +186,17 @@ void pocket_take(uint8_t *out, uint64_t cap) {
 
 static NSURLSession *g_stream_session;
 static NSURLSessionTask *g_stream;
+// The stream before this one, which goes on until this one answers so that nothing is missed in between.
+static NSURLSessionTask *g_stream_before;
 static NSString *g_stream_url, *g_stream_cookie;
 static uint64_t g_stream_round;
 static int g_stream_failures;
+
+static void end_stream_before(void) {
+    NSURLSessionTask *before = g_stream_before;
+    g_stream_before = nil;
+    [before cancel];
+}
 
 static void open_stream(void) {
     if (!g_stream_url) return;
@@ -208,17 +216,18 @@ static void open_stream(void) {
 }
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))done {
     NSInteger status = ((NSHTTPURLResponse *)response).statusCode;
-    _waiting = [NSMutableData data];
     if (task != g_stream || status != 200) {
         done(NSURLSessionResponseCancel);
         return;
     }
+    end_stream_before();
+    _waiting = [NSMutableData data];
     g_stream_failures = 0;
     post(EventLive, 0, 1, nil);
     done(NSURLSessionResponseAllow);
 }
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
-    if (task != g_stream) return;
+    if (task != g_stream && task != g_stream_before) return;
     [_waiting appendData:data];
     NSData *gap = [@"\n\n" dataUsingEncoding:NSUTF8StringEncoding];
     for (;;) {
@@ -235,6 +244,7 @@ static void open_stream(void) {
 }
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     if (task != g_stream) return;
+    end_stream_before();
     g_stream = nil;
     post(EventLive, 0, 0, nil);
     uint64_t round = g_stream_round;
@@ -247,9 +257,10 @@ static void open_stream(void) {
 @end
 
 void pocket_stream(const uint8_t *url, uint64_t url_len, const uint8_t *cookie, uint64_t cookie_len) {
-    NSURLSessionTask *old = g_stream;
+    end_stream_before();
+    g_stream_before = g_stream;
     g_stream = nil;
-    [old cancel];
+    if (!url_len) end_stream_before();
     g_stream_round++;
     g_stream_failures = 0;
     g_stream_url = url_len ? text_of(url, url_len) : nil;
@@ -570,8 +581,8 @@ void pocket_drag_areas(float left, float left_width, float right, float right_wi
     }
 }
 
-int32_t pocket_version(uint8_t *out, uint64_t cap) {
-    NSData *v = [([NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"") dataUsingEncoding:NSUTF8StringEncoding];
+int32_t pocket_info(const uint8_t *key, uint64_t key_len, uint8_t *out, uint64_t cap) {
+    NSData *v = [([NSBundle.mainBundle objectForInfoDictionaryKey:text_of(key, key_len)] ?: @"") dataUsingEncoding:NSUTF8StringEncoding];
     if (v.length > cap) return 0;
     [v getBytes:out length:v.length];
     return (int32_t)v.length;

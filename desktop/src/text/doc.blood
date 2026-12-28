@@ -131,20 +131,20 @@ priv fn lay_table(mut look: Look, rows: [Vec<Vec<Block>>], room: f32, mut waitin
 }
 
 pub fn Look.shot(mut look: Look, path: str) -> Option<Shot> {
-    match look.shots.lookup_str(path) {
+    match look.shots.lookup_str(look.shot_key(path)) {
         .Some(s) => if s.failed { .None } else { .Some(s) }
         .None => { if !look.wanted.contains(path) { look.wanted.push(path.clone()) }; .None }
     }
 }
 
-priv fn doc_key(text: str, width: f32) -> u64 { std.hash.fnv1a_from(std.hash.mix64(width.to_bits().to_u64()), text) }
+priv fn Look.doc_key(look: Look, text: str, width: f32) -> u64 { std.hash.fnv1a_from(std.hash.mix64(width.to_bits().to_u64()) ^ std.hash.fnv1a(look.space), text) }
 
 /// Takes the text's layout out of the cache, making it if need be; `Look.keep` puts it back.
 priv fn Look.doc(mut look: Look, text: str, width: f32) -> Doc needs { Mac } {
-    let old = look.docs.remove(doc_key(text, width))
+    let old = look.docs.remove(look.doc_key(text, width))
     if old is .Some(d) {
         let changed = false
-        for u in d.waiting { if look.shots.contains_str(u) { changed = true } }
+        for u in d.waiting { if look.shots.contains_str(look.shot_key(u)) { changed = true } }
         if !changed { return d.clone() }
     }
     lay_blocks(mut look, read_markdown(text, ""), width, false)
@@ -152,11 +152,11 @@ priv fn Look.doc(mut look: Look, text: str, width: f32) -> Doc needs { Mac } {
 
 priv fn Look.keep(mut look: Look, text: str, width: f32, move doc: Doc) {
     if look.docs.len() >= MOST_DOCS { look.docs = [] }
-    look.docs.insert(doc_key(text, width), move doc)
+    look.docs.insert(look.doc_key(text, width), move doc)
 }
 
 pub fn text_height(mut look: Look, text: str, width: f32) -> f32 needs { Mac } {
-    if look.docs.get_view(doc_key(text, width)) is .Some(d) { if d.waiting.is_empty() { return d.h } }
+    if look.docs.get_view(look.doc_key(text, width)) is .Some(d) { if d.waiting.is_empty() { return d.h } }
     let doc = look.doc(text, width)
     let h = doc.h
     look.keep(text, width, move doc)
@@ -205,8 +205,8 @@ priv fn draw_block(look: Look, mut v: ui.View<Msg>, p: Placed) {
         }
         .Picture { url, w, h, here } => {
             let frame = v.style(ui.Style { bg: .Some(look.p.alt), border: .Some(look.p.field_line), border_w: 1.0, radius: 6.0 })
-            if here { if look.shots.get_view_str(url) is .Some(s) { v.image_styled("picture", ui.Size { w, h }, s.at(w, look.zoom), frame) } }
-            else { v.row("picture", ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center, style: frame }) { mut v => if look.shots.contains_str(url) { symbol(mut v, "missing", "image", 18.0, look.p.faint) } } }
+            if here { if look.shots.get_view_str(look.shot_key(url)) is .Some(s) { v.image_styled("picture", ui.Size { w, h }, s.at(w, look.zoom), frame) } }
+            else { v.row("picture", ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center, style: frame }) { mut v => if look.shots.contains_str(look.shot_key(url)) { symbol(mut v, "missing", "image", 18.0, look.p.faint) } } }
             if here { v.on_click(.Open { sheet: .Picture { url: url.clone() } }) }
         }
         .Rule => v.rect("rule", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(look.p.field_line) }) })
@@ -228,5 +228,18 @@ priv fn draw_block(look: Look, mut v: ui.View<Msg>, p: Placed) {
                 }
             }
         }
+    }
+}
+
+test "a picture takes its room in the text of its own space once it is there" {
+    provide { Mac } {
+        let look = Look.new(palette_of("github", true))
+        look.space = "a"
+        let (text, path) = ("![](/plan.png)", "/plan.png")
+        assert text_height(mut look, text, 600.0) == 120.0
+        look.shots.insert(shot_key("b", path), Shot { w: 300.0, h: 200.0 })
+        assert text_height(mut look, text, 600.0) == 120.0
+        look.shots.insert(shot_key("a", path), Shot { w: 300.0, h: 200.0 })
+        assert text_height(mut look, text, 600.0) == 200.0
     }
 }

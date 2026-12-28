@@ -3,172 +3,282 @@ namespace pocket
 pub const CLI_PAGE: str = "https://learn.microsoft.com/cli/azure/install-azure-cli-macos"
 pub const TAILSCALE_PAGE: str = "https://tailscale.com/download"
 pub const TAILSCALE_DNS_PAGE: str = "https://login.tailscale.com/admin/dns"
-const TOKEN: str = "access-token"
 priv const FALLS: u64 = 4
+/// The account that the engine gives to the project of a version without spaces.
+priv const FORMER_ACCOUNT: str = "first"
+priv const KEY: str = "access-token"
 
 pub fn State.is_local(s: State) -> bool { !(s.prefs.account is .server) }
 pub fn State.shows_phone(s: State) -> bool { !s.sheets.is_empty() && s.sheets[s.sheets.len() - 1] is .Phone }
 
-pub fn token_name(prefs: Prefs) -> str { if prefs.account is .server { prefs.server.clone() } else if prefs.account is .token { TOKEN } else { "" } }
+/// The name of an account's access token in the Keychain.
+pub fn key_of(account: str) -> str { if account == FORMER_ACCOUNT { KEY } else { "$KEY-$account" } }
+
+/// The accounts whose access token is in the Keychain, also from before there were several.
+pub fn keyed(prefs: Prefs) -> Vec<str> {
+    let all = prefs.tokens.clone()
+    if prefs.account is .token && !prefs.projectId.is_empty() && !all.contains(FORMER_ACCOUNT) { all.push(FORMER_ACCOUNT.clone()) }
+    all
+}
 
 pub fn State.start(mut s: State) {
     if s.prefs.account is .none && !s.prefs.server.is_empty() { s.prefs.account = .server }
+    s.prefs.tokens = keyed(s.prefs)
     s.texts.insert("server", s.prefs.server.clone())
-    s.texts.insert("organization", s.prefs.organization.clone())
-    match s.prefs.account {
-        .server => { s.base = s.prefs.server.clone(); if s.token.is_empty() { s.door = .Server } else { s.enter() } },
-        .none => s.start_engine()
-        _ => if s.prefs.projectId.is_empty() { s.start_engine(); s.choose() } else { s.open_project() }
+    if s.prefs.account is .server {
+        s.base = s.prefs.server.clone()
+        if s.token.is_empty() { s.door = .Server } else { s.enter() }
+        return
     }
+    if !s.prefs.space.is_empty() || !s.prefs.projectId.is_empty() { s.phase = .Entering }
+    s.start_engine()
 }
 
 pub fn State.start_engine(mut s: State) { s.base = ""; s.orders.push(.Engine) }
 
-priv fn State.open_project(mut s: State) { s.phase = .Entering; s.why = ""; s.start_engine() }
+pub fn State.enter(mut s: State) {
+    s.phase = .Entering
+    s.why = ""
+    s.ask_entrance()
+    s.orders.push(.Stream { on: true })
+}
 
 /// The settings the engine reads from its input before it answers with its port.
 pub fn engine_settings(s: State, home: str, web: str, session: str) -> str {
     let p = s.prefs
-    let account = match p.account {
-        .microsoft => object([("kind", quoted("microsoft"))]),
-        .token => object([("kind", quoted("token")), ("organization", quoted(p.organization)), ("token", quoted(s.secret))]),
-        _ => "null"
-    }
-    let project = if p.projectId.is_empty() || account == "null" { "null" } else { object([("organization", quoted(p.organization)), ("tenant", if p.tenant.is_empty() { "null" } else { quoted(p.tenant) }), ("id", quoted(p.projectId)), ("name", quoted(p.project))]) }
-    object([("home", quoted(home)), ("web", quoted(web)), ("session", quoted(session)), ("account", account), ("project", project), ("phone", if p.phone.is_empty() { "null" } else { quoted(p.phone) })])
+    let kind = match p.account { .microsoft => "microsoft", .token => "token", _ => "" }
+    let former = if kind.is_empty() || p.projectId.is_empty() { "null" } else { object([("kind", quoted(kind)), ("organization", quoted(p.organization)), ("tenant", if p.tenant.is_empty() { "null" } else { quoted(p.tenant) }), ("id", quoted(p.projectId)), ("name", quoted(p.project))]) }
+    let tokens = [(x.0.clone(), quoted(x.1)) for x in s.secrets]
+    object([("home", quoted(home)), ("web", quoted(web)), ("session", quoted(session)), ("former", former), ("tokens", object(tokens)), ("phone", if p.phone.is_empty() { "null" } else { quoted(p.phone) })])
 }
 
 pub fn engine_came(mut s: State, port: i32) {
     if !s.is_local() { return }
     if port > 0 {
         s.base = "http://127.0.0.1:$port"
-        if s.phase is .Entering | .In { s.enter() }
+        s.ask_entrance()
+        if s.phase is .In { s.load_everything(); s.orders.push(.Stream { on: true }) }
         return
     }
     s.falls += 1
     if s.falls < FALLS { s.start_engine(); return }
     s.falls = 0
-    s.net.forget()
-    s.phase = .SignedOut
-    s.why = "ADO Pocket could not start. Quit it and open it again."
+    s.leave("ADO Pocket could not start. Quit it and open it again.")
 }
 
 pub fn open_door(mut s: State, to: Door) {
     s.phase = .SignedOut
     s.door = to
     s.why = ""
-    s.sheets = []
+    s.adding = Adding {}
     if to is .Server { s.orders.push(.Focus { area: "field:server" }); return }
-    if s.prefs.account is .server { s.prefs.account = .none; s.start_engine() }
-    if to is .Token { s.secret = ""; s.orders.push(.Focus { area: "field:organization" }) }
+    if s.prefs.account is .server { s.prefs.account = .none; s.prefs.forget_rooms(); s.shelf = []; s.start_engine() }
 }
 
-pub fn microsoft(mut s: State, tenant: str) {
-    if s.prefs.account is .server { s.prefs.account = .none; s.start_engine() }
-    s.phase = .Waiting
+pub fn stop_sign_in(mut s: State) {
+    s.phase = .SignedOut
+    s.proof = .None
     s.why = ""
+    s.orders.push(.StopListening)
+    s.orders.push(.Stream { on: false })
+}
+
+priv fn State.closes_adding(s: State) -> bool { !s.sheets.is_empty() && s.sheets[s.sheets.len() - 1] is .AddSpace }
+
+pub fn start_adding(mut s: State) {
+    s.adding = Adding {}
+}
+
+pub fn use_account(mut s: State, id: str) {
+    let .Some(a) = s.login_at(id) else { return }
+    if a.azure == "ok" { s.list_projects(id) } else if a.kind == "token" { s.adding = Adding { step: .Token, account: id.clone() } } else { microsoft(mut s, id, "") }
+}
+
+/// Signs in with Microsoft: as an account that is here, or as another one when `account` is empty.
+pub fn microsoft(mut s: State, account: str, tenant: str) {
+    s.give_up()
+    s.adding = Adding { step: .Browser, account: account.clone(), again: s.adding.again }
     s.texts.insert("tenant", tenant.clone())
-    s.net.ask(.Tools, "GET", "/api/desktop/state")
+    if s.is_local() { s.net.ask(.Tools, "GET", "/api/desktop/state") } else { s.ask_sign_in() }
+}
+
+priv fn State.ask_sign_in(mut s: State) {
+    let (account, tenant) = (s.adding.account.clone(), s.text("tenant"))
+    let who: Vec<(str, str)> = []
+    if !account.is_empty() { who.push(("account", quoted(account))) }
+    if !tenant.is_empty() { who.push(("tenant", quoted(tenant))) }
+    s.net.ask(.SignInStarted, "POST", "/api/accounts/sign-in", .Json { text: object(who) })
 }
 
 pub fn tools_came(mut s: State, status: i32, body: [u8]) {
     s.tools = read<Tools>(status, body)
-    if !(s.phase is .Waiting) { return }
+    if !(s.adding.step is .Browser) || s.adding.prompt is .Some(_) { return }
     match s.tools {
-        .Some(t) => if t.cli {
-            let tenant = s.text("tenant")
-            s.net.ask(.BrowserSignIn, "POST", "/api/desktop/sign-in", .Json { text: object([("tenant", if tenant.is_empty() { "null" } else { quoted(tenant) })]) })
-        } else { s.phase = .SignedOut; s.door = .NeedsCli }
-        .None => stop_waiting(mut s, problem(status, body))
+        .Some(t) => if t.cli { s.ask_sign_in() } else { s.adding.step = .NeedsCli }
+        .None => s.stop_adding(problem(status, body))
     }
 }
 
-pub fn browser_came(mut s: State, started: bool, status: i32, body: [u8]) {
-    if !(s.phase is .Waiting) { return }
-    if status != 200 { stop_waiting(mut s, problem(status, body)); return }
-    let state = if started { "waiting" } else { match read<BrowserSignIn>(status, body) { .Some(x) => x.state.clone(), .None => "failed" } }
-    match state {
-        "waiting" => s.net.ask(.BrowserWait, "GET", "/api/desktop/sign-in")
-        "done" => { s.prefs.account = .microsoft; s.door = .Start; s.orders.push(.Show); if s.text("tenant").is_empty() && !s.prefs.projectId.is_empty() { s.open_project() } else { s.choose() } }
-        _ => stop_waiting(mut s, "The sign-in was not finished")
+pub fn sign_in_started(mut s: State, status: i32, body: [u8]) {
+    let .Some(p) = read<SignInPrompt>(status, body) else { if s.adding.step is .Browser { s.stop_adding(problem(status, body)) }; return }
+    if !(s.adding.step is .Browser) { s.net.ask(.Silent, "DELETE", "/api/accounts/sign-in/${p.id}"); return }
+    s.adding.prompt = .Some(p.clone())
+    s.net.ask(.SignInWait { id: p.id.clone() }, "GET", "/api/accounts/sign-in/${p.id}")
+}
+
+pub fn sign_in_answered(mut s: State, id: str, status: i32, body: [u8]) {
+    if !(s.adding.prompt is .Some(p) && p.id == id) { return }
+    let .Some(x) = read<SignInAnswer>(status, body) else { s.stop_adding(problem(status, body)); return }
+    match x.state.clone() {
+        "waiting" => s.net.ask(.SignInWait { id: id.clone() }, "GET", "/api/accounts/sign-in/$id")
+        "done" => { s.adding.prompt = .None; s.orders.push(.Show); s.has_account(x.account) }
+        _ => s.stop_adding("The sign-in was not finished")
     }
 }
 
-priv fn stop_waiting(mut s: State, why: str) {
-    s.phase = if s.prefs.account is .microsoft && !s.text("tenant").is_empty() { .Choosing } else { .SignedOut }
-    s.why = why.clone()
+priv fn State.has_account(mut s: State, id: str) {
+    s.ask_entrance()
+    if !s.adding.again { s.list_projects(id); return }
+    s.adding = Adding {}
+    if s.closes_adding() { let _ = s.sheets.try_pop() }
+    s.say("Signed in")
 }
 
-pub fn stop_sign_in(mut s: State) {
-    if s.prefs.account is .server { s.phase = .SignedOut; s.proof = .None; s.orders.push(.StopListening); return }
-    if s.phase is .Waiting { s.net.ask(.Silent, "DELETE", "/api/desktop/sign-in"); stop_waiting(mut s, ""); return }
-    s.prefs.projectId = ""
-    s.start_engine()
-    s.choose()
+/// Gives up on a sign-in someone may still finish in the browser.
+priv fn State.give_up(mut s: State) {
+    if s.adding.prompt is .Some(p) { let id = p.id.clone(); s.net.ask(.Silent, "DELETE", "/api/accounts/sign-in/$id") }
+    s.adding.prompt = .None
 }
 
-pub fn State.choose(mut s: State) {
-    s.phase = .Choosing
-    s.sheets = []
-    s.why = ""
-    s.texts.insert("find-organization", "")
-    s.places = unloaded<Vec<Organization>>()
-    s.net.ask(.Tools, "GET", "/api/desktop/state")
-    s.net.ask(.Places { named: "" }, "POST", "/api/desktop/projects", .Json { text: "{}" })
+priv fn State.stop_adding(mut s: State, why: str) {
+    s.adding.prompt = .None
+    s.adding.busy = false
+    s.adding.why = why.clone()
+    if s.adding.step is .Browser && !s.adding.again { s.adding.step = .Accounts }
 }
 
-pub fn find_organization(mut s: State) {
-    let named = s.text("find-organization").trim()
-    if named.is_empty() || s.sending("/api/desktop/projects") { return }
-    s.why = ""
-    s.net.ask(.Places { named: named.clone() }, "POST", "/api/desktop/projects", .Json { text: object([("organization", quoted(named))]) })
+pub fn add_back(mut s: State) {
+    s.give_up()
+    s.adding = Adding {}
+}
+
+pub fn ask_access_token(mut s: State) {
+    s.adding = Adding { step: .Token }
+    s.texts.insert("organization", "")
+    s.orders.push(.Focus { area: "field:organization" })
+}
+
+pub fn sign_in_again(mut s: State, account: str) {
+    let .Some(a) = s.login_at(account) else { return }
+    s.adding = Adding { step: .Token, account: account.clone(), again: true }
+    s.sheets.push(.AddSpace)
+    if a.kind != "token" { microsoft(mut s, account, "") }
+}
+
+/// Closes the sheet on top, and ends what was going on in it.
+pub fn State.shut(mut s: State) {
+    let .Some(top) = s.sheets.try_pop() else { return }
+    if top is .Space { id } { rename(mut s, id) }
+    if top is .AddSpace { add_back(mut s) }
 }
 
 pub fn check_token(mut s: State) {
+    let account = s.adding.account.clone()
+    let renews = !account.is_empty()
     let named = s.text("organization").trim()
-    if named.is_empty() || s.secret.is_empty() { s.why = if named.is_empty() { "Enter the organization" } else { "Paste an access token" }; return }
-    s.phase = .Entering
-    s.why = ""
-    let secret = s.secret.clone()
-    s.net.ask(.TokenCheck { organization: named.clone(), secret: secret.clone() }, "POST", "/api/desktop/projects", .Json { text: object([("organization", quoted(named)), ("token", quoted(secret))]) })
+    if s.adding.busy { return }
+    if !renews && named.is_empty() || s.adding.secret.is_empty() { s.adding.why = if !renews && named.is_empty() { "Enter the organization" } else { "Paste an access token" }; return }
+    s.adding.busy = true
+    s.adding.why = ""
+    let secret = s.adding.secret.clone()
+    if renews { s.net.ask(.TokenRenewed { account: account.clone(), secret: secret.clone() }, "PUT", "/api/accounts/$account/token", .Json { text: object([("token", quoted(secret))]) }) }
+    else { s.net.ask(.TokenAdded { secret: secret.clone() }, "POST", "/api/accounts/token", .Json { text: object([("organization", quoted(named)), ("token", quoted(secret))]) }) }
 }
 
-pub fn token_checked(mut s: State, secret: str, status: i32, body: [u8]) {
-    let .Some(found) = read<Places>(status, body) else { s.phase = .SignedOut; s.why = problem(status, body); return }
-    let .Some(place) = found.organizations.get_view(0) else { s.phase = .SignedOut; s.why = "That organization has no projects"; return }
-    let same = s.prefs.account is .token && s.prefs.organization == place.name && !s.prefs.projectId.is_empty()
-    s.prefs.account = .token
-    s.secret = secret.clone()
-    s.orders.push(.Keep { name: TOKEN, secret: secret.clone() })
-    s.door = .Start
-    if same { s.open_project(); return }
-    s.prefs.organization = place.name.clone()
-    s.prefs.projectId = ""
-    s.start_engine()
-    s.choose()
+pub fn token_added(mut s: State, secret: str, status: i32, body: [u8]) {
+    let .Some(x) = read<NewAccount>(status, body) else { s.stop_adding(problem(status, body)); return }
+    s.keep_key(x.account, secret)
+    if s.adding.step is .Token { s.has_account(x.account) } else { s.ask_entrance() }
 }
 
-pub fn places_came(mut s: State, named: str, status: i32, body: [u8]) {
-    if !(s.phase is .Choosing) { return }
-    let .Some(found) = read<Places>(status, body) else {
-        if status == 409 { s.phase = .SignedOut; s.door = .Start; s.why = "Sign in again" } else if named.is_empty() { s.places.why = problem(status, body) } else { s.why = problem(status, body) }
+pub fn token_renewed(mut s: State, account: str, secret: str, status: i32, body: [u8]) {
+    if status != 200 { s.stop_adding(problem(status, body)); return }
+    s.keep_key(account, secret)
+    if s.adding.step is .Token && s.adding.account == account { s.has_account(account) } else { s.ask_entrance() }
+}
+
+/// A server keeps the access tokens of its spaces itself.
+priv fn State.keep_key(mut s: State, account: str, secret: str) {
+    if !s.is_local() { return }
+    s.secrets.retain({ x => x.0 != account })
+    s.secrets.push((account.clone(), secret.clone()))
+    if !s.prefs.tokens.contains(account) { s.prefs.tokens.push(account.clone()) }
+    s.orders.push(.Keep { name: key_of(account), secret: secret.clone() })
+}
+
+pub fn State.drop_key(mut s: State, account: str) {
+    if !s.prefs.tokens.contains(account) { return }
+    s.secrets.retain({ x => x.0 != account })
+    s.prefs.tokens.retain({ x => x != account })
+    s.orders.push(.Forget { name: key_of(account) })
+}
+
+pub fn State.settle_keys(mut s: State) { for id in s.prefs.tokens.clone() { if s.login_at(id) is .None { s.drop_key(id) } } }
+
+priv fn State.list_projects(mut s: State, account: str) {
+    s.adding = Adding { step: .Projects, account: account.clone() }
+    s.texts.insert("find-organization", "")
+    s.texts.insert("find-project", "")
+    if s.is_local() { s.net.ask(.Tools, "GET", "/api/desktop/state") }
+    s.net.ask(.Places { account: account.clone(), named: "" }, "GET", "/api/accounts/$account/organizations")
+}
+
+pub fn list_again(mut s: State) { let account = s.adding.account.clone(); s.list_projects(account) }
+
+pub fn find_organization(mut s: State) {
+    let (account, named) = (s.adding.account.clone(), s.text("find-organization").trim())
+    if named.is_empty() || s.is_finding() { return }
+    s.adding.why = ""
+    s.net.ask(.Places { account: account.clone(), named: named.clone() }, "GET", "/api/accounts/$account/organizations?named=${encode(named)}")
+}
+
+pub fn State.is_finding(s: State) -> bool { s.net.awaits({ ask => ask is .Places { .. } }) }
+
+pub fn places_came(mut s: State, account: str, named: str, status: i32, body: [u8]) {
+    if !(s.adding.step is .Projects) || s.adding.account != account { return }
+    let .Some(found) = read<Vec<Organization>>(status, body) else {
+        if status == 409 { s.adding = Adding { why: "Sign in again" } } else if named.is_empty() { s.adding.places.why = problem(status, body) } else { s.adding.why = problem(status, body) }
         return
     }
-    let all: Vec<Organization> = if named.is_empty() { [] } else { s.places.value.clone() ?? [] }
-    for o in found.organizations { all.retain({ x => x.name != o.name }); all.push(o.clone()) }
-    let only: Option<Organization> = if named.is_empty() && s.prefs.projectId.is_empty() && all.len() == 1 && all[0].projects.len() == 1 { .Some(all[0].clone()) } else { .None }
-    s.places = Loaded<Vec<Organization>> { value: .Some(move all), rev: s.places.rev + 1 }
-    if only is .Some(o) { use_project(mut s, o.name, o.tenant.clone() ?? "", o.projects[0]) }
+    let all: Vec<Organization> = if named.is_empty() { [] } else { s.adding.places.value.clone() ?? [] }
+    for o in found { all.retain({ x => x.name != o.name }); all.push(o.clone()) }
+    let only: Option<Organization> = if named.is_empty() && !(s.phase is .In) && all.len() == 1 && all[0].projects.len() == 1 { .Some(all[0].clone()) } else { .None }
+    s.adding.places = Loaded<Vec<Organization>> { value: .Some(move all), rev: s.adding.places.rev + 1 }
+    if only is .Some(o) { use_project(mut s, o.name, o.projects[0]) }
 }
 
-pub fn use_project(mut s: State, organization: str, tenant: str, project: Project) {
-    let same = s.prefs.projectId == project.id
-    let prefs = Prefs { organization: organization.clone(), tenant: tenant.clone(), projectId: project.id.clone(), project: project.name.clone(), ..s.prefs.clone() }
-    if !same { prefs.repos = []; prefs.collapsed = []; prefs.boardTeam = ""; prefs.boardLevel = ""; prefs.boardSprints = [] }
-    s.prefs = prefs
-    if same && !s.base.is_empty() && s.session is .Some(_) { s.enter(); return }
-    if !same { s.clean() }
-    s.open_project()
+/// Whether a space already shows that project with the account someone chose.
+pub fn State.has_project(s: State, organization: str, project: Project) -> bool {
+    for x in s.spaces { if x.account == s.adding.account && x.organization == organization && (x.projectId == .Some(project.id.clone()) || x.projectId is .None && x.project == project.name) { return true } }
+    false
+}
+
+pub fn use_project(mut s: State, organization: str, project: Project) {
+    if s.adding.busy || s.has_project(organization, project) { return }
+    s.adding.busy = true
+    s.adding.why = ""
+    s.net.ask(.SpaceAdded, "POST", "/api/spaces", .Json { text: object([("account", quoted(s.adding.account)), ("organization", quoted(organization)), ("project", quoted(project.id))]) })
+}
+
+pub fn space_added(mut s: State, status: i32, body: [u8]) {
+    let .Some(x) = read<Space>(status, body) else { s.stop_adding(problem(status, body)); return }
+    let entering = !(s.phase is .In)
+    s.adding = Adding {}
+    if s.space_at(x.id) is .None { s.spaces.push(x.clone()) }
+    if s.prefs.account is .none { s.prefs.account = .microsoft }
+    s.show_space(x.id)
+    s.ask_entrance()
+    if entering { s.follow_link() }
 }
 
 pub fn set_phone(mut s: State, way: str) {

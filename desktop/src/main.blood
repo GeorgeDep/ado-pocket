@@ -2,12 +2,18 @@ namespace pocket
 
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, Mac, ui.desktop.Host.Live, ui.desktop.CredentialHost.Live } {
-        let home = "${std.sys.Env.var("HOME") ?? "."}/Library/Application Support/ADO Pocket"
+        let named = app_info("CFBundleName")
+        let name = if named.is_empty() { NAME } else { named }
+        let tied = app_info("PocketServer")
+        let home = "${std.sys.Env.var("HOME") ?? "."}/Library/Application Support/$name"
         let prefs = recall(home)
-        let version = app_version()
-        let g = Rig { fd: Mac.start(), home: home.clone(), feed: std.sys.Env.var("ADO_POCKET_FEED") ?? FEED, engine: app_file("../Helpers/ado-pocket-engine"), web: app_file("web") }
-        let s = State { prefs: prefs.clone(), saved: prefs.clone(), token: if prefs.account is .server | .none { secret_of(prefs.server) } else { "" }, secret: if prefs.account is .token { secret_of(token_name(prefs)) } else { "" }, version, system_dark: Mac.dark() == 1, net: Net.new() }
-        restore(mut s, home)
+        if !tied.is_empty() { prefs.account = .server; prefs.server = tied.clone() }
+        let feed = if tied.is_empty() { std.sys.Env.var("ADO_POCKET_FEED") ?? FEED } else { "" }
+        let g = Rig { fd: Mac.start(), home: home.clone(), name: name.clone(), feed, engine: app_file("../Helpers/ado-pocket-engine"), web: app_file("web") }
+        if !app_info("PocketCookie").is_empty() { g.cookie = app_info("PocketCookie") }
+        let secrets = if tied.is_empty() { [(id.clone(), secret_of(name, key_of(id))) for id in keyed(prefs)] } else { [] }
+        secrets.retain({ x => !x.1.is_empty() })
+        let s = State { prefs: prefs.clone(), saved: prefs.clone(), token: if prefs.account is .server | .none { secret_of(name, prefs.server) } else { "" }, secrets: move secrets, tied: move tied, version: app_info("CFBundleShortVersionString"), system_dark: Mac.dark() == 1, net: Net.new() }
         read_clock(mut s)
         let look = Look.new(palette_of(prefs.theme, s.dark()))
         let r = ui.app.Runner.open<ui.app.Main, Msg>()

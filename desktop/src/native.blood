@@ -16,7 +16,7 @@ pub extern service Mac {
     fn pixels(mut out: [u8]) = "pocket_pixels"
     fn drag_areas(left: f32, left_width: f32, right: f32, right_width: f32, height: f32) = "pocket_drag_areas"
     fn file(name: [u8], mut out: [u8]) -> i32 = "pocket_file"
-    fn version(mut out: [u8]) -> i32 = "pocket_version"
+    fn info(key: [u8], mut out: [u8]) -> i32 = "pocket_info"
     fn update(url: [u8], version: [u8]) = "pocket_update"
     fn qr(text: [u8], most: u32, mut side: u32) -> i32 = "pocket_qr"
     fn engine(program: [u8], settings: [u8], log: [u8]) -> u64 = "pocket_engine"
@@ -109,9 +109,10 @@ pub fn random_secret() -> str needs { Mac } {
     web64(secret)
 }
 
-pub fn app_version() -> str needs { Mac } {
-    let out: Vec<u8> = std.Vec.filled(64, 0u8)
-    let n = Mac.version(mut out)
+/// What the app's Info.plist says under a key; empty when it says nothing.
+pub fn app_info(key: str) -> str needs { Mac } {
+    let out: Vec<u8> = std.Vec.filled(512, 0u8)
+    let n = Mac.info(key, mut out)
     std.text.from_utf8_lossy(out[0..n.to_u64()])
 }
 

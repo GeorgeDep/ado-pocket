@@ -8,21 +8,22 @@ fn with_pr(mut s: State, id: u64, body: |mut PrView| -> ()) {
 pub fn State.shows_pr(s: State, id: u64) -> bool { match s.pr { .Some(p) => p.id == id, .None => false } }
 
 pub fn answer(mut s: State, ask: Ask, status: i32, body: [u8]) {
-    if status == 401 && !(ask is .Token | .Feed) { if s.phase is .In { s.leave("You were signed out") }; return }
     match ask {
         .Token => match read<NewToken>(status, body) {
             .Some(t) => { s.token = t.token.clone(); s.proof = .None; s.orders.push(.Keep { name: s.prefs.server.clone(), secret: t.token.clone() }); s.enter() }
             .None => { s.phase = .SignedOut; s.proof = .None; s.why = problem(status, body) }
         }
         .Tools => tools_came(mut s, status, body)
-        .BrowserSignIn => browser_came(mut s, true, status, body)
-        .BrowserWait => browser_came(mut s, false, status, body)
-        .Places { named } => places_came(mut s, named, status, body)
-        .TokenCheck { secret, .. } => token_checked(mut s, secret, status, body)
+        .Entrance => entrance_came(mut s, status, body)
+        .SignInStarted => sign_in_started(mut s, status, body)
+        .SignInWait { id } => sign_in_answered(mut s, id, status, body)
+        .Places { account, named } => places_came(mut s, account, named, status, body)
+        .TokenAdded { secret } => token_added(mut s, secret, status, body)
+        .TokenRenewed { account, secret } => token_renewed(mut s, account, secret, status, body)
+        .SpaceAdded => space_added(mut s, status, body)
         .Phone => phone_came(mut s, status, body)
         .Invite => invited(mut s, status, body)
         .Session => if read<Session>(status, body) is .Some(x) {
-            s.falls = 0
             if !x.signedIn { s.leave("You were signed out"); return }
             if x.azure == "ok" { s.azure = .None }
             s.session = .Some(x.clone())
@@ -111,10 +112,20 @@ pub fn answer(mut s: State, ask: Ask, status: i32, body: [u8]) {
             }
         }
         .Feed => feed_came(mut s, status, body)
-        .Azure => match read<AzurePrompt>(status, body) { .Some(p) => s.azure = .Some(p.clone()), .None => s.say(problem(status, body), true) }
+        .Azure => match read<SignInPrompt>(status, body) {
+            .Some(p) => { s.azure = .Some(p.clone()); if !p.id.is_empty() { s.net.ask(.AzureWait { id: p.id.clone() }, "GET", "/api/azure/sign-in/${p.id}") } }
+            .None => s.say(problem(status, body), true)
+        }
+        .AzureWait { id } => {
+            if !(s.azure is .Some(p) && p.id == id) { return }
+            match read<SignInAnswer>(status, body) {
+                .Some(x) => if x.state == "waiting" { s.net.ask(.AzureWait { id: id.clone() }, "GET", "/api/azure/sign-in/$id") } else { s.azure = .None; if x.state != "done" { s.say("The sign-in was not finished", true) } }
+                .None => s.azure = .None
+            }
+        }
         .Linked => linked(mut s, status, body)
         .LinkedTicket { id } => linked_ticket(mut s, id, status, body)
-        .Picture { .. } | .Silent => {}
+        .LinkedHome { .. } | .Picture { .. } | .Silent => {}
         .Done { call } => done(mut s, call, status, body)
     }
     s.show_publishing()
@@ -277,12 +288,15 @@ pub fn push(mut s: State, body: [u8]) {
         }
         "run" => { let open = match s.run { .Some(r) => r.id == e.id, .None => false }; if open { s.load_run(e.id) } }
         "azure" => s.load_everything()
+        "spaces" => s.ask_entrance()
         "alert" => if s.prefs.notify && !(s.focused && s.shows(e.path)) { s.orders.push(.Notify { title: e.title.clone(), body: e.body.clone(), path: e.path.clone() }) }
         _ => {}
     }
 }
 
-priv fn State.shows(s: State, path: str) -> bool {
+priv fn State.shows(s: State, address: str) -> bool {
+    let .Some((space, path)) = s.place_of(address) else { return false }
+    if space != s.net.space { return false }
     let parts = [p.clone() for p in path.split("/")]
     if parts.len() < 3 { return false }
     let end = parts[2].find("?") ?? parts[2].len()
@@ -337,6 +351,7 @@ priv fn done(mut s: State, call: Call, status: i32, body: [u8]) {
     s.busy.retain({ b => b != key })
     let pr = pr_of(call.path)
     if call.then is .Published { s.publishing.retain({ id => id != pr }) }
+    if call.path.starts_with("/api/spaces/") || call.path.starts_with("/api/accounts/") { s.ask_entrance() }
     if status != 200 {
         s.say(problem(status, body), true)
         if call.then is .Published { s.show_draft(pr, true); s.load_prs(.active); s.load_found(); s.load_ticket() }
@@ -366,6 +381,7 @@ priv fn done(mut s: State, call: Call, status: i32, body: [u8]) {
             s.sheets.push(move sheet)
         }
         .SignedOut => s.leave("")
+        .Dropped { account } => { s.drop_key(account); let _ = s.sheets.try_pop() }
     }
     if pr > 0 && !call.path.ends_with("/viewed") {
         if s.shows_pr(pr) { s.load_pr(pr) }

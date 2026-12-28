@@ -41,14 +41,37 @@ pub struct Session {
 
 @derive(std.Json)
 pub struct Tools { pub cli: bool, pub git: bool }
-@derive(std.Json)
-pub struct BrowserSignIn { pub state: str }
 @derive(Eq, std.Json)
 pub struct Project { pub id: str, pub name: str }
 @derive(std.Json)
 pub struct Organization { pub name: str, pub tenant: Option<str> = .None, pub signIn: bool = false, pub projects: Vec<Project> = [] }
+/// A project someone moves to and back from. A server from before there were several has one without an id.
+@derive(Eq, std.Json)
+pub struct Space {
+    pub id: str = ""
+    pub name: str = ""
+    pub label: str = ""
+    pub account: str = ""
+    pub organization: str = ""
+    pub project: str = ""
+    pub projectId: Option<str> = .None
+    pub home: bool = false
+    pub fixed: bool = false
+    pub hue: u64 = 0
+    pub azure: str = "ok"
+    pub waiting: u64 = 0
+}
+@derive(Eq, std.Json)
+pub struct Login { pub id: str, pub kind: str, pub name: str, pub organization: Option<str> = .None, pub fixed: bool = false, pub azure: str = "ok" }
 @derive(std.Json)
-pub struct Places { pub organizations: Vec<Organization> }
+pub struct Entrance { pub signedIn: bool, pub manages: bool = false, pub spaces: Vec<Space> = [], pub accounts: Vec<Login> = [] }
+/// Without an address the sign-in is open in the browser of this Mac.
+@derive(std.Json)
+pub struct SignInPrompt { pub id: str = "", pub url: str = "", pub code: str = "" }
+@derive(std.Json)
+pub struct SignInAnswer { pub state: str, pub account: str = "" }
+@derive(std.Json)
+pub struct NewAccount { pub account: str }
 @derive(std.Json)
 pub struct Device { pub id: str, pub name: str, pub seenAt: i64 }
 @derive(std.Json)

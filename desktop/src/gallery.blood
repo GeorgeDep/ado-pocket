@@ -194,7 +194,7 @@ priv fn gallery_cell(look: Look, mut v: ui.View<Msg>, g: Gallery, x: Shown, size
         v.col("under-label", ui.Box { w: .Fill, h: .Fill, pad: inset(0.0, label, 0.0, 0.0) }) { mut v =>
             v.stack("window", ui.Box { w: .Fixed(grid.w), h: .Fixed(grid.h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
                 let drawn = ui.Size { w: size.w * z.scale, h: size.h * z.scale }
-                if look.shots.get_view_str(x.url) is .Some(shot) {
+                if look.shots.get_view_str(look.shot_key(x.url)) is .Some(shot) {
                     if shot.failed { v.row("missing", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => symbol(mut v, "icon", "image", 24.0, white(0.5)) } }
                     else { hung(mut v, shot.at(drawn.w, look.zoom), grid.w, grid.h, (grid.w - drawn.w) / 2.0 + z.x, grid.h / 2.0 + (above - grid.h / 2.0) * z.scale + z.y, drawn) }
                 }

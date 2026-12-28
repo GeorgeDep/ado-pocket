@@ -1,0 +1,296 @@
+namespace pocket
+
+pub fn State.has_spaces(s: State) -> bool { !s.spaces.is_empty() && !s.spaces[0].id.is_empty() }
+
+pub fn State.space_at(s: State, id: str) -> Option<Space> {
+    for x in s.spaces { if x.id == id { return .Some(x.clone()) } }
+    .None
+}
+pub fn State.space(s: State) -> Option<Space> { s.space_at(s.net.space) }
+
+/// The space that was there first, which addresses without a space lead to.
+pub fn State.home_space(s: State) -> str {
+    for x in s.spaces { if x.home { return x.id.clone() } }
+    if s.spaces.is_empty() { "" } else { s.spaces[0].id.clone() }
+}
+
+pub fn State.login_at(s: State, id: str) -> Option<Login> {
+    for x in s.logins { if x.id == id { return .Some(x.clone()) } }
+    .None
+}
+pub fn State.login(s: State) -> Option<Login> { match s.space() { .Some(x) => s.login_at(x.account), .None => .None } }
+
+pub fn Login.shown(a: Login) -> str {
+    let from = a.organization.clone() ?? ""
+    if a.kind == "token" && !from.is_empty() && from != a.name { "${a.name} · $from" } else { a.name.clone() }
+}
+
+/// What waits in the spaces that are not on screen.
+pub fn State.waits_elsewhere(s: State) -> u64 {
+    let n: u64 = 0
+    for x in s.spaces { if x.id != s.net.space { n += x.waiting } }
+    n
+}
+
+/// The server counts for all its spaces alike, so the sum stays the same whichever is on screen.
+pub fn State.waits_in_all(s: State) -> u64 {
+    let n: u64 = 0
+    for x in s.spaces { n += x.waiting }
+    n
+}
+
+pub fn Prefs.turn_to(mut p: Prefs, id: str) {
+    if p.space == id { return }
+    if !p.space.is_empty() { p.put_away(); p.take_out(id) } else if p.rooms.find_index({ r => r.id == id }) is .Some(_) { p.take_out(id) }
+    p.space = id.clone()
+}
+
+priv fn Prefs.put_away(mut p: Prefs) {
+    let id = p.space.clone()
+    p.rooms.retain({ r => r.id != id })
+    p.rooms.push(Room { id, repos: p.repos.clone(), collapsed: p.collapsed.clone(), runsView: p.runsView, boardTeam: p.boardTeam.clone(), boardLevel: p.boardLevel.clone(), boardSprints: p.boardSprints.clone(), boardMine: p.boardMine })
+    p.rooms.sort_by({ a, b => a.id.cmp(b.id) })
+}
+
+priv fn Prefs.wear(mut p: Prefs, r: Room) {
+    p.repos = r.repos.clone()
+    p.collapsed = r.collapsed.clone()
+    p.runsView = r.runsView
+    p.boardTeam = r.boardTeam.clone()
+    p.boardLevel = r.boardLevel.clone()
+    p.boardSprints = r.boardSprints.clone()
+    p.boardMine = r.boardMine
+}
+
+priv fn Prefs.take_out(mut p: Prefs, id: str) {
+    let room = Room {}
+    if p.rooms.find_index({ r => r.id == id }) is .Some(at) { if p.rooms.try_remove(at) is .Some(r) { room = r.clone() } }
+    p.wear(room)
+}
+
+pub fn Prefs.forget_rooms(mut p: Prefs) { p.space = ""; p.rooms = []; p.wear(Room {}) }
+
+/// The settings as they are written: a version without spaces finds the choices of the first space where it looks for its own.
+pub fn Prefs.filed(p: Prefs, home: str) -> Prefs {
+    let out = p.clone()
+    if out.space.is_empty() { return out }
+    out.put_away()
+    if out.rooms.find_index({ r => r.id == home }) is .Some(at) { let room = out.rooms[at].clone(); out.wear(room) }
+    out
+}
+
+pub fn Prefs.opened(p: Prefs) -> Prefs {
+    let out = p.clone()
+    let id = out.space.clone()
+    if !id.is_empty() && out.rooms.find_index({ r => r.id == id }) is .Some(_) { out.take_out(id) }
+    out
+}
+
+/// Moves what the app has only once. Everything not named here belongs to a space and stays behind.
+priv fn lend(mut from: State, mut to: State) {
+    std.mem.swap(mut from.prefs, mut to.prefs)
+    std.mem.swap(mut from.saved, mut to.saved)
+    std.mem.swap(mut from.pinned, mut to.pinned)
+    std.mem.swap(mut from.pin, mut to.pin)
+    std.mem.swap(mut from.base, mut to.base)
+    std.mem.swap(mut from.token, mut to.token)
+    std.mem.swap(mut from.tied, mut to.tied)
+    std.mem.swap(mut from.secrets, mut to.secrets)
+    std.mem.swap(mut from.falls, mut to.falls)
+    std.mem.swap(mut from.door, mut to.door)
+    std.mem.swap(mut from.tools, mut to.tools)
+    std.mem.swap(mut from.adding, mut to.adding)
+    std.mem.swap(mut from.spaces, mut to.spaces)
+    std.mem.swap(mut from.logins, mut to.logins)
+    std.mem.swap(mut from.manages, mut to.manages)
+    std.mem.swap(mut from.shelf, mut to.shelf)
+    std.mem.swap(mut from.visited, mut to.visited)
+    std.mem.swap(mut from.phone, mut to.phone)
+    std.mem.swap(mut from.wants_tailscale, mut to.wants_tailscale)
+    std.mem.swap(mut from.invitation, mut to.invitation)
+    std.mem.swap(mut from.phase, mut to.phase)
+    std.mem.swap(mut from.why, mut to.why)
+    std.mem.swap(mut from.proof, mut to.proof)
+    std.mem.swap(mut from.version, mut to.version)
+    std.mem.swap(mut from.upgrade, mut to.upgrade)
+    std.mem.swap(mut from.curious, mut to.curious)
+    std.mem.swap(mut from.feed_missed, mut to.feed_missed)
+    std.mem.swap(mut from.clock, mut to.clock)
+    std.mem.swap(mut from.system_dark, mut to.system_dark)
+    std.mem.swap(mut from.live, mut to.live)
+    std.mem.swap(mut from.focused, mut to.focused)
+    std.mem.swap(mut from.link, mut to.link)
+    std.mem.swap(mut from.link_tries, mut to.link_tries)
+    std.mem.swap(mut from.browsed, mut to.browsed)
+    std.mem.swap(mut from.browsed_at, mut to.browsed_at)
+    std.mem.swap(mut from.still, mut to.still)
+    std.mem.swap(mut from.toasts, mut to.toasts)
+    std.mem.swap(mut from.net, mut to.net)
+    std.mem.swap(mut from.spare, mut to.spare)
+    std.mem.swap(mut from.orders, mut to.orders)
+    std.mem.swap(mut from.later, mut to.later)
+}
+
+priv fn State.is_shelved(s: State, id: str) -> bool { s.shelf.find_index({ x => x.id == id }) is .Some(_) }
+
+pub fn State.park(mut s: State) {
+    let id = s.net.space.clone()
+    let next = State { net: Net.new() }
+    lend(mut s, mut next)
+    let view = std.mem.replace(mut s, move next)
+    s.shelf.push(Shelved { id, view: move view })
+    s.net.space = ""
+}
+
+priv fn State.unpark(mut s: State, id: str) {
+    let view = State { net: Net.new() }
+    if s.shelf.find_index({ x => x.id == id }) is .Some(at) { match move s.shelf.try_remove(at) { .Some(was) => { let kept = move was; view = move kept.view }, .None => {} } }
+    lend(mut s, mut view)
+    s = move view
+    s.net.space = id.clone()
+    s.prefs.turn_to(id)
+}
+
+/// Does something in a space whether or not it is on screen. A space that is gone leaves nothing to do.
+pub fn State.visit(mut s: State, id: str, body: |mut State| -> ()) {
+    if id.is_empty() || id == s.net.space { body(mut s); return }
+    if !(s.phase is .In) || !s.is_shelved(id) { return }
+    let here = s.net.space.clone()
+    let name = match s.space_at(id) { .Some(x) => x.label.clone(), .None => "" }
+    let orders = std.mem.replace(mut s.orders, [])
+    s.park()
+    s.unpark(id)
+    s.visited = move name
+    body(mut s)
+    s.visited = ""
+    s.park()
+    s.unpark(here)
+    for o in std.mem.replace(mut s.orders, move orders) { if !(o is .Focus { .. } | .Show) { s.orders.push(o.clone()) } }
+}
+
+fn is_of_the_app(sheet: Sheet) -> bool { sheet is .Settings | .Phone | .AddSpace | .Space { .. } | .Sure { .. } }
+
+pub fn State.leave_view(mut s: State) {
+    s.let_go(.None)
+    s.menu = .None
+    s.pin = .None
+    s.sheets.retain({ x => !is_of_the_app(x) })
+    s.toasts.retain({ t => !t.undo })
+    s.undo = .None
+    s.swipe = .None
+    s.filtering = false
+    s.areas.for_each_mut { _, mut a => a.focused = false }
+}
+
+/// Puts a space on screen, where it was left.
+pub fn State.show_space(mut s: State, id: str) {
+    if s.phase is .In {
+        if s.net.space == id { return }
+        s.leave_view()
+        s.park()
+    }
+    let fresh = !s.is_shelved(id)
+    s.unpark(id)
+    s.phase = .In
+    s.why = ""
+    if fresh { s.orders.push(.Restore { space: id.clone() }) }
+    s.load_everything()
+    s.orders.push(.Stream { on: true })
+}
+
+pub fn go_space(mut s: State, id: str) {
+    s.menu = .None
+    s.link = .None
+    if s.space_at(id) is .Some(_) { s.show_space(id) }
+}
+
+pub fn State.ask_entrance(mut s: State) { s.net.ask(.Entrance, "GET", "/api/entrance") }
+
+pub fn entrance_came(mut s: State, status: i32, body: [u8]) {
+    let one = status == 404 && !s.is_local()
+    let e: Entrance = match read<Entrance>(status, body) {
+        .Some(x) => x.clone()
+        .None => if one { Entrance { signedIn: true, spaces: [Space { home: true }] } } else { if !(s.phase is .In) { s.why = problem(status, body) }; return }
+    }
+    s.falls = 0
+    if !e.signedIn { s.leave("You were signed out"); return }
+    let before = std.mem.replace(mut s.spaces, e.spaces.clone())
+    s.logins = e.accounts.clone()
+    s.manages = e.manages
+    if s.is_local() { s.settle_keys() }
+    if s.spaces.is_empty() { s.close_last(before); return }
+    let first = s.home_space()
+    let entering = !(s.phase is .In)
+    if entering { let last = s.prefs.space.clone(); s.show_space(if s.space_at(last) is .Some(_) { last } else { first }) } else if s.space() is .None { s.show_space(first) }
+    if !one { s.forget_gone(before) }
+    let there = [x.id.clone() for x in s.spaces]
+    s.sheets.retain({ x => match x { .Space { id } => there.contains(id), _ => true } })
+    if entering { s.follow_link() }
+}
+
+priv fn State.close_last(mut s: State, before: Vec<Space>) {
+    if s.phase is .In {
+        s.park()
+        s.orders.push(.Stream { on: false })
+        s.adding = Adding {}
+        s.prefs.phone = ""
+        s.phone = unloaded<PhoneAccess>()
+        s.invitation = .None
+    }
+    s.shelf = []
+    s.phase = .SignedOut
+    s.door = .Start
+    s.forget_gone(before)
+}
+
+/// Lets go of all that belongs to spaces that were removed, here or on another device.
+priv fn State.forget_gone(mut s: State, before: Vec<Space>) {
+    let gone: Vec<Space> = [x.clone() for x in before if !x.id.is_empty()]
+    for r in s.prefs.rooms { if gone.find_index({ x => x.id == r.id }) is .None { gone.push(Space { id: r.id.clone() }) } }
+    for x in gone {
+        let id = x.id.clone()
+        if s.space_at(id) is .Some(_) { continue }
+        s.net.forget_space(id)
+        s.shelf.retain({ was => was.id != id })
+        if s.prefs.space == id { s.prefs.turn_to("") }
+        s.prefs.rooms.retain({ r => r.id != id })
+        s.orders.push(.Shred { name: unsent_file(s.prefs, x) })
+    }
+    let former = s.prefs.projectId.clone()
+    if s.is_local() && !former.is_empty() && s.spaces.find_index({ x => x.projectId == .Some(former.clone()) }) is .None {
+        s.prefs = Prefs { account: .microsoft, organization: "", tenant: "", projectId: "", project: "", ..s.prefs.clone() }
+    }
+}
+
+/// The file with what is being written in a space. The one that a version without spaces had keeps its file.
+pub fn unsent_file(prefs: Prefs, x: Space) -> str {
+    if prefs.account is .server { return if x.id.is_empty() || x.home { "unsent.json" } else { "unsent-${x.id}.json" } }
+    let project = x.projectId.clone() ?? ""
+    if !project.is_empty() && project == prefs.projectId { "unsent-$project.json" } else { "unsent-${x.id}.json" }
+}
+
+/// The space and the page in it that a notification names; `.None` for a space that is gone.
+pub fn State.place_of(s: State, path: str) -> Option<(str, str)> {
+    if path.starts_with("/s/") {
+        let rest = path[3..].clone()
+        let end = rest.find("/") ?? rest.len()
+        let id = rest[0..end].clone()
+        return if s.space_at(id) is .Some(_) { .Some((id, rest[end..].clone())) } else { .None }
+    }
+    if s.spaces.is_empty() { .None } else { .Some((s.home_space(), path.clone())) }
+}
+
+pub fn clicked(mut s: State, path: str) {
+    s.orders.push(.Show)
+    if !(s.phase is .In) { return }
+    let .Some(to) = s.place_of(path) else { return }
+    s.show_space(to.0)
+    open_path(mut s, to.1)
+}
+
+pub fn rename(mut s: State, id: str) {
+    let .Some(x) = s.space_at(id) else { return }
+    let name = s.text("space-name").trim()
+    if name.is_empty() || name == x.name { s.texts.insert("space-name", x.name.clone()); return }
+    s.call(Call { method: "PATCH", path: "/api/spaces/$id", body: object([("name", quoted(name))]) })
+}
