@@ -295,11 +295,15 @@ export function createFakeBoards(o: {
     orderRefused: null as string | null,
     sprints: structuredClone(SPRINTS),
     sprintsFail: false,
+    /** Comments are written, but the answer says otherwise. */
+    loseAnswers: false,
   };
+  const comments = new Map<number, RawItemComment[]>();
+  let lastComment = 900_000;
   let base = '';
   const shot = (id: number, name: string) =>
     `${base}/${project.id}/_apis/wit/attachments/${guid(id)}?fileName=${name}`;
-  const pictures = new Map([
+  const pictures = new Map<string, string | Uint8Array>([
     [guid(1), o.picture('Basket on a phone', '#8a3ffc')],
     [guid(2), o.picture('Basket with the fix', '#198038')],
     [guid(3), o.picture('Payment page', '#1192e8')],
@@ -328,7 +332,10 @@ export function createFakeBoards(o: {
   }
 
   const add = (...specs: Spec[]) => {
-    for (const s of specs) tickets.set(s.id, s);
+    for (const s of specs) {
+      tickets.set(s.id, s);
+      comments.delete(s.id);
+    }
   };
 
   function seed() {
@@ -341,6 +348,70 @@ export function createFakeBoards(o: {
       state: 'New',
       ...rest,
     });
+    const conversation = (): Spec['comments'] => [
+      {
+        by: noah,
+        hoursAgo: 24 * 40,
+        text: [
+          '<div>From: Sam Reid<br>Sent: Monday<br>Subject: RE: Saved cards</div><div><br></div>',
+          '<div>The bank is fine with it, as long as we never store the full number.</div>',
+          '<blockquote><div>Do we need a new contract?</div><blockquote><div>Not before the pilot, but do ask them.</div></blockquote></blockquote>',
+          '<p class=MsoNormal><span style="font-size:11.0pt;font-family:Calibri">Kind regards,<br>Noah</span></p>',
+        ].join(''),
+      },
+      {
+        by: ana,
+        hoursAgo: 24 * 12,
+        text: [
+          '<div>I went through the flow with two shoppers this morning.</div><div><br></div>',
+          '<div>Both of them looked for the saved card <b>above</b> the form, and one of them typed the number again because the saved one looked like an advert.</div><div><br></div>',
+          '<div>What I would change:</div>',
+          '<ul><li>Put the saved card first</li><li>Show the last four digits and the logo<ul><li>also in dark mode</li></ul></li><li>Say when it expires</li></ul>',
+          '<ol><li>Pay</li><li>Confirm at the bank</li><li>Back to the shop</li></ol>',
+        ].join(''),
+      },
+      {
+        by: lee,
+        hoursAgo: 24 * 9,
+        text: {
+          markdown: [
+            'This is what comes back from the bank when a card has expired:',
+            '',
+            '```json',
+            '{ "status": "declined", "reason": "expired_card", "retry": false, "reference": "b1946ac92492d2347c6235b4d2611184" }',
+            '```',
+            '',
+            'So `retry` has to be read, or we ask three times.',
+          ].join('\n'),
+        },
+      },
+      {
+        by: priya,
+        hoursAgo: 24 * 6,
+        text: [
+          '<table><tbody><tr><td><b>Card</b></td><td><b>Phone</b></td><td><b>Tablet</b></td><td><b>Computer</b></td><td><b>Notes</b></td></tr>',
+          '<tr><td>Credit</td><td>Works</td><td>Works</td><td>Works</td><td>Asks for the code every time</td></tr>',
+          '<tr><td>Debit</td><td>Works</td><td>Fails</td><td>Works</td><td>The keyboard covers the button</td></tr></tbody></table>',
+        ].join(''),
+      },
+      {
+        by: me,
+        hoursAgo: 24 * 5,
+        text: `<div>${mention(priya)} thanks, the tablet is <b>fixed</b>. Can you try again?</div>`,
+      },
+      {
+        by: priya,
+        hoursAgo: 24 * 4,
+        text: `<div><img src="${shot(3, 'payment.svg')}" alt="Payment page"></div>`,
+      },
+      {
+        by: ana,
+        hoursAgo: 30,
+        text: '<div>The rules are at <a href="https://example.com/payments/handbook/saved-cards/what-we-may-and-may-not-keep?version=2026-11&amp;section=storage-of-card-numbers#expiry">https://example.com/payments/handbook/saved-cards/what-we-may-and-may-not-keep?version=2026-11&amp;section=storage-of-card-numbers#expiry</a></div>',
+      },
+      { by: me, hoursAgo: 5, text: { markdown: 'Works on my tablet now. Next is **the expiry date**.' } },
+      { by: lee, hoursAgo: 1, text: '<div>Nice!</div>' },
+    ];
     const [ready, building, review] = ['Ready', 'In progress', 'Review'].map((column) => ({
       doing: { [STOREFRONT]: { column } },
       done: { [STOREFRONT]: { column, done: true } },
@@ -468,6 +539,7 @@ export function createFakeBoards(o: {
         to: ana,
         parent: 4210,
         links: everyLink(),
+        comments: conversation(),
         description: {
           markdown: [
             '## Why',
@@ -490,6 +562,9 @@ export function createFakeBoards(o: {
         state: 'Active',
         on: building?.done,
         to: lee,
+        description:
+          '<div>The basket shows the price of the items only, so the total at the end is a surprise.</div>',
+        comments: [{ by: ana, hoursAgo: 26, text: '<div>Support gets a call about this every day.</div>' }],
       }),
       {
         id: 4318,
@@ -691,7 +766,8 @@ export function createFakeBoards(o: {
     if (/_apis\/(work|wit|FeatureManagement)\//.test(pathname))
       state.asked.push(`${c.req.method} ${pathname}`);
     if (state.access === 'refused' && /_apis\/work\//.test(pathname)) return c.text('', 401);
-    if (state.access === 'reader' && c.req.method === 'PATCH') return c.text('', 401);
+    const writes = c.req.method !== 'GET' && !/\/(wiql|workitemsbatch)$/.test(pathname);
+    if (state.access === 'reader' && writes) return c.text('', 401);
     await next();
   });
   api.get('/_apis/projects/:id/teams', (c) =>
@@ -893,25 +969,87 @@ export function createFakeBoards(o: {
       ],
     });
   });
-  api.get('/:project/_apis/wit/workItems/:id/comments', (c) => {
-    const all = (tickets.get(Number(c.req.param('id')))?.comments ?? []).map(
-      ({ by, text, hoursAgo }, i): RawItemComment => ({
-        id: i + 1,
+  const commentsOf = (id: number): RawItemComment[] => {
+    const known = comments.get(id);
+    if (known) return known;
+    const seeded = (tickets.get(id)?.comments ?? []).map(({ by, text, hoursAgo }, i): RawItemComment => {
+      const at = ago(hoursAgo);
+      return {
+        id: id * 100 + i + 1,
         text: typeof text === 'object' ? text.markdown : text,
         format: typeof text === 'object' ? 'markdown' : 'html',
         createdBy: by,
-        createdDate: ago(hoursAgo),
-      }),
-    );
+        createdDate: at,
+        modifiedDate: at,
+      };
+    });
+    comments.set(id, seeded);
+    return seeded;
+  };
+  const talk = '/:project/_apis/wit/workItems/:id/comments';
+  api.use(`${talk}/*`, async (c, next) => {
+    const id = Number(c.req.param('id'));
+    const found = tickets.get(id);
+    if (!found) return c.json({ message: `TF401232: Work item ${id} does not exist.` }, 404);
+    if (c.req.method !== 'GET' && !o.mayEdit(areaToken(areaOf(found))))
+      return c.json(
+        { message: 'TF237111: The current user does not have permissions to save comments.' },
+        403,
+      );
+    if (['POST', 'PATCH'].includes(c.req.method) && !/^(markdown|html)$/.test(c.req.query('format') ?? ''))
+      return c.json({ message: 'The format of the comment is missing.' }, 400);
+    await next();
+  });
+  api.get(talk, (c) => {
+    const all = commentsOf(Number(c.req.param('id'))).filter((x) => !x.isDeleted);
+    if (c.req.query('order') === 'desc') all.reverse();
     const from = Number(c.req.query('continuationToken') ?? 0);
     const top = Math.min(Number(c.req.query('$top') ?? 2), 2);
-    const comments = all.slice(from, from + top);
+    const page = all.slice(from, from + top);
     const rest = from + top < all.length ? { continuationToken: String(from + top) } : {};
-    return c.json({ totalCount: all.length, count: comments.length, comments, ...rest });
+    return c.json({ totalCount: all.length, count: page.length, comments: page, ...rest });
+  });
+  api.post(talk, async (c) => {
+    const { text } = await c.req.json<{ text: string }>();
+    const at = new Date().toISOString();
+    const added: RawItemComment = {
+      id: ++lastComment,
+      text,
+      format: c.req.query('format'),
+      createdBy: me,
+      createdDate: at,
+      modifiedDate: at,
+    };
+    commentsOf(Number(c.req.param('id'))).push(added);
+    if (state.loseAnswers) return c.json({ message: 'The answer got lost.' }, 503);
+    return c.json(added);
+  });
+  api.on(['GET', 'PATCH', 'DELETE'], `${talk}/:comment`, async (c) => {
+    const found = commentsOf(Number(c.req.param('id'))).find((x) => x.id === Number(c.req.param('comment')));
+    if (!found || found.isDeleted) return c.json({ message: 'The comment does not exist.' }, 404);
+    if (c.req.method === 'GET') return c.json(found);
+    if (found.createdBy.id !== me.id) return c.json({ message: 'This is not your comment.' }, 403);
+    if (c.req.method === 'DELETE') found.isDeleted = true;
+    else {
+      const { text } = await c.req.json<{ text: string }>();
+      Object.assign(found, { text, format: c.req.query('format'), modifiedDate: new Date().toISOString() });
+    }
+    return c.json(found);
+  });
+  api.post('/:project/_apis/wit/attachments', async (c) => {
+    const id = guid(1000 + pictures.size);
+    pictures.set(id, new Uint8Array(await c.req.arrayBuffer()));
+    const name = encodeURIComponent(c.req.query('fileName') ?? '');
+    return c.json(
+      { id, url: `${base}/${c.req.param('project')}/_apis/wit/attachments/${id}?fileName=${name}` },
+      201,
+    );
   });
   api.get('/:project/_apis/wit/attachments/:id', (c) => {
     const found = pictures.get(c.req.param('id'));
-    return found ? c.body(found) : c.json({ message: 'The attachment does not exist.' }, 404);
+    return found
+      ? new Response(found as BodyInit)
+      : c.json({ message: 'The attachment does not exist.' }, 404);
   });
 
   return {
@@ -920,6 +1058,7 @@ export function createFakeBoards(o: {
     tickets,
     add,
     change,
+    commentsOf,
     start(url: string) {
       base = url;
       seed();

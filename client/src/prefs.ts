@@ -14,6 +14,7 @@ export type Prefs = {
   listOpen: boolean;
   listWidth: number;
   filesWidth: number;
+  ticketWidth: number | null;
   repos: string[];
   runsView: 'deployments' | 'all' | 'environments';
   collapsed: string[];
@@ -38,6 +39,7 @@ const defaults: Prefs = {
   listOpen: true,
   listWidth: 280,
   filesWidth: 310,
+  ticketWidth: null,
   repos: [],
   runsView: 'deployments',
   collapsed: [],

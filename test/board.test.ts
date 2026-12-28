@@ -240,11 +240,12 @@ test('describes a ticket in full', async () => {
       { id: 101, status: 'active', url: null, link: address(101) },
       { id: 90, status: 'completed', url: null, link: address(90) },
     ],
-    mentions: { [ana.id]: 'Ana Torres' },
+    mentions: { [ana.id]: 'Ana Torres', [me.id]: 'Sam Reid' },
+    canComment: true,
   });
   expect(t.texts.map((x) => x.name)).toEqual(['Description', 'Acceptance criteria']);
   expect(t.comments.map((c) => c.author.name)).toEqual(['Ana Torres', 'Sam Reid', 'Priya Shah']);
-  expect(t.comments[0]?.content).toBe('**@Sam Reid** does this include the wish list?');
+  expect(t.comments[0]?.content).toBe(`@<${me.id.toUpperCase()}> does this include the wish list?`);
   const { projectUrl } = await ok<Session>('/session');
   expect(t.url).toBe(`${projectUrl}/_workitems/edit/4321`);
   expect((await ok<Ticket>('/tickets/4318')).texts.map((x) => x.name)).toEqual(['Repro steps']);

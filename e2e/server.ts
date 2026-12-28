@@ -23,6 +23,7 @@ Bun.serve({
       forgetPermissions();
     }
     if (url.pathname === '/boards') ado.boards.state.access = url.searchParams.get('access') as 'refused';
+    if (url.pathname === '/lose') ado.boards.state.loseAnswers = url.searchParams.get('answers') === 'true';
     if (url.pathname === '/ticket') {
       const { id, ...ticket } = Object.fromEntries(url.searchParams) as Record<string, string>;
       ado.boards.add({ type: 'Bug', state: 'New', title: '', ...ticket, id: Number(id) });

@@ -1,7 +1,7 @@
-import { KebabHorizontalIcon, ProjectIcon } from '@primer/octicons-react';
+import { CommentIcon, KebabHorizontalIcon, ProjectIcon } from '@primer/octicons-react';
 import { useRef } from 'react';
-import type { Ticket, TicketComment, TicketRef } from '../../../shared/types';
-import { ago, fullDate } from '../format';
+import type { Ticket, TicketRef } from '../../../shared/types';
+import { plural } from '../format';
 import { Markdown } from '../Markdown';
 import { copyText } from '../plain';
 import { Section } from '../pr/Details';
@@ -14,6 +14,7 @@ import { Menu } from '../ui/Menu';
 import { toast } from '../ui/Toast';
 import { TicketState, TypeIcon } from './bits';
 import { MoveSheet, useTicketBoard } from './MoveSheet';
+import { TicketTalk } from './Talk';
 
 export function TicketMenu({ ticket }: { ticket: Ticket }) {
   const [moving, setMoving] = useKept(`moving/${ticket.id}`, false);
@@ -43,80 +44,97 @@ export function TicketMenu({ ticket }: { ticket: Ticket }) {
   );
 }
 
+export function TicketTalkButton({ ticket }: { ticket: Ticket }) {
+  const { comments, canComment } = ticket;
+  if (comments.length === 0 && !canComment) return null;
+  return (
+    <button
+      type="button"
+      className="icon-button to-talk"
+      aria-label={comments.length > 0 ? plural(comments.length, 'comment') : 'Comments'}
+      onClick={(e) =>
+        e.currentTarget
+          .closest('.screen, .ticket-pane')
+          ?.querySelector('.ticket-talk')
+          ?.scrollIntoView({ behavior: 'smooth' })
+      }
+    >
+      <CommentIcon size={20} />
+      {comments.length > 0 && comments.length}
+    </button>
+  );
+}
+
 export function TicketView({ ticket }: { ticket: Ticket }) {
-  const { column, assignee, texts, parent, children, prs, comments, mentions } = ticket;
+  const { column, assignee, texts, parent, children, prs, mentions } = ticket;
   const root = useRef<HTMLDivElement>(null);
   useKeptPlace(`ticket/${ticket.id}`, root);
   return (
     <div className="conversation ticket" ref={root}>
-      <div className="conversation-main">
-        <h1>{ticket.title}</h1>
-        <div className="byline">
-          <TicketState state={ticket.state} />
-          {column && (
-            <span className="ticket-column">
-              <ProjectIcon /> {column}
+      <div className="ticket-story">
+        <div className="conversation-main">
+          <h1>{ticket.title}</h1>
+          <div className="byline">
+            <TicketState state={ticket.state} />
+            {column && (
+              <span className="ticket-column">
+                <ProjectIcon /> {column}
+              </span>
+            )}
+            <span className="ticket-who">
+              {assignee && <Avatar person={assignee} />}
+              {assignee?.name ?? 'Unassigned'}
             </span>
-          )}
-          <span className="ticket-who">
-            {assignee && <Avatar person={assignee} />}
-            {assignee?.name ?? 'Unassigned'}
-          </span>
-        </div>
-        {texts.map(({ name, content }) => (
-          <section key={name} className="ticket-text">
-            {name !== 'Description' && <h2>{name}</h2>}
-            <Markdown text={content} mentions={mentions} />
-          </section>
-        ))}
-      </div>
-      {(parent || children.length > 0 || prs.length > 0) && (
-        <aside className="details">
-          {parent && (
-            <Section title="Parent">
-              <TicketRefs refs={[parent]} />
-            </Section>
-          )}
-          {children.length > 0 && (
-            <Section title="Children">
-              <TicketRefs refs={children} />
-            </Section>
-          )}
-          {prs.length > 0 && (
-            <Section title="Pull requests">
-              <ul>
-                {prs.map((pr) => (
-                  <li key={pr.id}>
-                    <PrIcon pr={pr} />
-                    {pr.url ? (
-                      <a
-                        {...prRowMenu(pr.title, pr.link)}
-                        className="clamp"
-                        href={pr.url}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        !{pr.id} {pr.title}
-                      </a>
-                    ) : (
-                      <Link {...prRowMenu(pr.title, pr.link)} className="clamp" to={paths.pr(pr.id)} over>
-                        !{pr.id} {pr.title}
-                      </Link>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          )}
-        </aside>
-      )}
-      {comments.length > 0 && (
-        <div className="timeline">
-          {comments.map((c) => (
-            <TicketTalk key={c.id} comment={c} mentions={mentions} />
+          </div>
+          {texts.map(({ name, content }) => (
+            <section key={name} className="ticket-text">
+              {name !== 'Description' && <h2>{name}</h2>}
+              <Markdown text={content} mentions={mentions} />
+            </section>
           ))}
         </div>
-      )}
+        {(parent || children.length > 0 || prs.length > 0) && (
+          <aside className="details">
+            {parent && (
+              <Section title="Parent">
+                <TicketRefs refs={[parent]} />
+              </Section>
+            )}
+            {children.length > 0 && (
+              <Section title="Children">
+                <TicketRefs refs={children} />
+              </Section>
+            )}
+            {prs.length > 0 && (
+              <Section title="Pull requests">
+                <ul>
+                  {prs.map((pr) => (
+                    <li key={pr.id}>
+                      <PrIcon pr={pr} />
+                      {pr.url ? (
+                        <a
+                          {...prRowMenu(pr.title, pr.link)}
+                          className="clamp"
+                          href={pr.url}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          !{pr.id} {pr.title}
+                        </a>
+                      ) : (
+                        <Link {...prRowMenu(pr.title, pr.link)} className="clamp" to={paths.pr(pr.id)} over>
+                          !{pr.id} {pr.title}
+                        </Link>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            )}
+          </aside>
+        )}
+      </div>
+      <TicketTalk ticket={ticket} />
     </div>
   );
 }
@@ -134,24 +152,5 @@ function TicketRefs({ refs }: { refs: TicketRef[] }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-function TicketTalk({ comment, mentions }: { comment: TicketComment; mentions: Record<string, string> }) {
-  return (
-    <article className="thread">
-      <div className="comment">
-        <Avatar person={comment.author} size={24} />
-        <div className="comment-main">
-          <div className="comment-head">
-            <strong>{comment.author.name}</strong>
-            <time dateTime={comment.createdAt} title={fullDate(comment.createdAt)}>
-              {ago(comment.createdAt)}
-            </time>
-          </div>
-          <Markdown text={comment.content} mentions={mentions} />
-        </div>
-      </div>
-    </article>
   );
 }

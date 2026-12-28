@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import type {
   Board,
   ChangedFile,
@@ -30,6 +30,7 @@ import type {
   RunKind,
   RunState,
   RunSummary,
+  SavedTicketComment,
   Session,
   StepLog,
   Suggestion,
@@ -412,3 +413,44 @@ export const useTicket = (id: number | null, team: string) =>
     queryFn: () => call<Ticket>('GET', `/tickets/${id}?${new URLSearchParams({ team })}`),
     enabled: id !== null,
   });
+
+export function useTicketComments(id: number) {
+  const client = useQueryClient();
+  return useMemo(() => {
+    const change = async (fn: (ticket: Ticket) => Ticket) => {
+      const queryKey = ['ticket', id];
+      await client.cancelQueries({ queryKey });
+      client.setQueriesData<Ticket>({ queryKey }, (ticket) => ticket && fn(ticket));
+    };
+    const send = async <T>(method: Method, path: string, body?: unknown) => {
+      try {
+        return await call<T>(method, `/tickets/${id}/comments${path}`, body);
+      } catch (e) {
+        toast.error((e as Error).message);
+        throw e;
+      }
+    };
+    const put = ({ comment, mentions }: SavedTicketComment) =>
+      change((ticket) => {
+        const known = ticket.comments.some((c) => c.id === comment.id);
+        return {
+          ...ticket,
+          comments: known
+            ? ticket.comments.map((c) => (c.id === comment.id ? comment : c))
+            : [...ticket.comments, comment],
+          mentions: { ...ticket.mentions, ...mentions },
+        };
+      });
+    return {
+      add: async (content: string) => put(await send('POST', '', { content })),
+      edit: async (comment: number, content: string) => put(await send('PATCH', `/${comment}`, { content })),
+      remove: async (comment: number) => {
+        await send('DELETE', `/${comment}`);
+        await change((ticket) => ({
+          ...ticket,
+          comments: ticket.comments.filter((c) => c.id !== comment),
+        }));
+      },
+    };
+  }, [client, id]);
+}

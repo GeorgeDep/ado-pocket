@@ -89,7 +89,7 @@ export function ThreadCard({ pr, thread, showPlace = false }: Props) {
       </div>
       {replying ? (
         <Composer
-          prId={pr.id}
+          subject={`/prs/${pr.id}`}
           storageKey={`reply:${pr.id}:${thread.id}`}
           placeholder="Reply"
           people={peopleIn(pr)}
@@ -271,7 +271,7 @@ function CommentView({ pr, thread, comment, own, onApplied }: CommentProps) {
         </div>
         {editing ? (
           <Composer
-            prId={pr.id}
+            subject={`/prs/${pr.id}`}
             storageKey={`edit:${pr.id}:${thread.id}:${comment.id}`}
             placeholder="Edit comment"
             people={peopleIn(pr)}
@@ -318,7 +318,7 @@ export function DraftCard({ draft, pr }: { draft: Draft; pr: PrDetail }) {
   if (editing) {
     return (
       <Composer
-        prId={pr.id}
+        subject={`/prs/${pr.id}`}
         storageKey={`draft:${draft.id}`}
         placeholder="Edit comment"
         people={peopleIn(pr)}
@@ -394,7 +394,7 @@ export function NewCommentBox({
   };
   return (
     <Composer
-      prId={pr.id}
+      subject={`/prs/${pr.id}`}
       storageKey={storageKey}
       placeholder="Comment"
       people={peopleIn(pr)}

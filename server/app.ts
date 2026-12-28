@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { RegistrationResponseJSON } from '@simplewebauthn/server';
-import { Hono } from 'hono';
+import { Hono, type HonoRequest } from 'hono';
 import { compress } from 'hono/compress';
 import { HTTPException } from 'hono/http-exception';
 import { streamSSE } from 'hono/streaming';
@@ -90,6 +90,7 @@ const CHALLENGE = /^[\w-]{43}$/;
 const JOIN_CODE = /^[\w-]{43}$/;
 
 const imageType = (name: string) => IMAGE_TYPES[name.split('.').at(-1)?.toLowerCase() ?? ''];
+const attachmentName = (name = 'image.png') => name.replace(/[^\w.-]+/g, '-');
 const bad = (message: string) => new HTTPException(400, { message });
 const sha = (value: string | undefined): string => {
   if (!value || !SHA.test(value)) throw bad('That is not a commit');
@@ -477,6 +478,33 @@ export function createApp(deps: Deps) {
     const place = { team, level, column, lane, done, after: beside[0], before: beside[1], rev } as TicketMove;
     return c.json(await boards.move(id, place));
   });
+  const commentId = (value: string): number => {
+    const id = Number(value);
+    if (!Number.isInteger(id) || id <= 0) throw bad('That is not a comment');
+    return id;
+  };
+  const commentText = async (request: HonoRequest): Promise<string> => {
+    const body = await request.json<{ content?: unknown } | null>().catch(() => null);
+    const content = typeof body?.content === 'string' ? body.content.trim() : '';
+    if (!content) throw bad('Write a comment first');
+    return content;
+  };
+  app.post('/api/tickets/:id/comments', async (c) =>
+    c.json(await boards.comments.add(ticketId(c.req.param('id')), await commentText(c.req))),
+  );
+  app.patch('/api/tickets/:id/comments/:comment', async (c) => {
+    const [id, comment] = [ticketId(c.req.param('id')), commentId(c.req.param('comment'))];
+    return c.json(await boards.comments.edit(id, comment, await commentText(c.req)));
+  });
+  app.delete('/api/tickets/:id/comments/:comment', async (c) => {
+    await boards.comments.remove(ticketId(c.req.param('id')), commentId(c.req.param('comment')));
+    return c.json({ ok: true });
+  });
+  app.post('/api/tickets/:id/attachments', async (c) => {
+    const id = ticketId(c.req.param('id'));
+    const name = attachmentName(c.req.query('name'));
+    return c.json({ url: await boards.comments.attach(id, name, await c.req.arrayBuffer()) });
+  });
 
   app.post('/api/prs', async (c) => {
     const pr = await api.createPr(await c.req.json<api.NewPr>());
@@ -691,8 +719,7 @@ export function createApp(deps: Deps) {
 
   app.post('/api/prs/:id/attachments', async (c) => {
     const ref = await prRef(c.req.param('id'));
-    const name = (c.req.query('name') ?? 'image.png').replace(/[^\w.-]+/g, '-');
-    const unique = `${Date.now().toString(36)}-${name}`;
+    const unique = `${Date.now().toString(36)}-${attachmentName(c.req.query('name'))}`;
     return c.json({ url: await api.attach(ref, unique, await c.req.arrayBuffer()) });
   });
 

@@ -12,7 +12,7 @@ export default defineConfig({
   projects: [
     {
       name: 'mac',
-      testMatch: ['mac.spec.ts', 'conversation.spec.ts'],
+      testMatch: ['mac.spec.ts', 'conversation.spec.ts', 'comments.spec.ts'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, channel: 'chromium' },
     },
     {

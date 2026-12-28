@@ -11,7 +11,7 @@ import {
   TagIcon,
   XIcon,
 } from '@primer/octicons-react';
-import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { inRepos } from '../../shared/search';
 import type { Person, PrDetail, RunDetail, Session } from '../../shared/types';
 import { AzureBanner } from './AzureBanner';
@@ -32,7 +32,8 @@ import {
 } from './api';
 import { BoardMenu, BoardPane } from './board/Board';
 import { TypeIcon } from './board/bits';
-import { TicketMenu, TicketView } from './board/Ticket';
+import { keepShown } from './board/steady';
+import { TicketMenu, TicketTalkButton, TicketView } from './board/Ticket';
 import { EditPr, NewPr, type NewPrSeed } from './dialogs/PrForms';
 import { Settings } from './dialogs/Settings';
 import { TurnOnNotifications } from './dialogs/TurnOnNotifications';
@@ -306,6 +307,7 @@ function TicketScreen({ id }: { id: number }) {
   return (
     <>
       <NavBar title={ticket?.title ?? `#${id}`} detail={ticket && `${ticket.type.name} ${id}`}>
+        {ticket && <TicketTalkButton ticket={ticket} />}
         {ticket && <TicketMenu ticket={ticket} />}
       </NavBar>
       {query.isError && !ticket && <Failure error={query.error} onRetry={query.refetch} />}
@@ -579,6 +581,62 @@ function useResize(name: 'listWidth' | 'filesWidth') {
   };
 }
 
+const WIDEST_TICKET = 1270;
+
+/** The width that is asked for. The stylesheet leaves the board its own, so less of it can be there. */
+function useTicketWidth() {
+  const { ticketWidth } = usePrefs();
+  const [width, setWidth] = useState(ticketWidth);
+  const latest = useRef(ticketWidth);
+  const narrower = useRef(ticketWidth);
+  const pane = useRef<HTMLElement>(null);
+  const keep = useRef(() => {});
+  const widthNow = () => (pane.current?.getBoundingClientRect().width ?? 0) / scaled(1);
+  useLayoutEffect(() => keep.current(), [width]);
+
+  const change = (to: number | null) => {
+    latest.current = to;
+    setWidth(to);
+  };
+  const start = (e: PointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || !pane.current) return;
+    e.preventDefault();
+    const from = e.clientX;
+    const initial = widthNow();
+    const share = scaled(1);
+    keep.current = keepShown(pane.current);
+    const move = (ev: globalThis.PointerEvent) => {
+      if (ev.clientX === from && latest.current === ticketWidth) return;
+      change(Math.min(WIDEST_TICKET, initial + (from - ev.clientX) / share));
+    };
+    const done = new AbortController();
+    const stop = () => {
+      done.abort();
+      keep.current = () => {};
+      if (latest.current === ticketWidth) return;
+      latest.current = widthNow();
+      narrower.current = latest.current;
+      setPrefs({ ticketWidth: latest.current });
+    };
+    const { signal } = done;
+    window.addEventListener('pointermove', move, { signal });
+    window.addEventListener('pointerup', stop, { signal });
+    window.addEventListener('pointercancel', stop, { signal });
+  };
+  const toggle = () => {
+    if (!pane.current) return;
+    keep.current = keepShown(pane.current);
+    const to = latest.current === WIDEST_TICKET ? narrower.current : WIDEST_TICKET;
+    change(to);
+    setPrefs({ ticketWidth: to });
+  };
+  return {
+    pane,
+    style: width === null ? undefined : ({ '--asked': rem(width) } as CSSProperties),
+    handle: <div className="resizer" onPointerDown={start} onDoubleClick={toggle} aria-hidden="true" />,
+  };
+}
+
 function useFileKeys(pr: PrDetail | undefined, route: Route) {
   const set = useFiles(pr, compareOf(route)).data;
   const setViewed = useSetViewed(pr?.id ?? 0);
@@ -814,8 +872,10 @@ function Desktop({ trail, ...shell }: ShellProps & { trail: string[] }) {
 
 function TicketPane({ query }: { query: ReturnType<typeof useTicket> }) {
   const ticket = query.data;
+  const { pane, style, handle } = useTicketWidth();
   return (
-    <main className="main ticket-pane">
+    <main className="main ticket-pane" ref={pane} style={style}>
+      {handle}
       <header className="ticket-head">
         {ticket && (
           <>
@@ -824,6 +884,7 @@ function TicketPane({ query }: { query: ReturnType<typeof useTicket> }) {
           </>
         )}
         <div className="ticket-tools">
+          {ticket && <TicketTalkButton ticket={ticket} />}
           {ticket && <TicketMenu ticket={ticket} />}
           <button
             type="button"

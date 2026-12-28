@@ -1,12 +1,13 @@
 import type { Board, MovedTicket, Team, Ticket, TicketMove, TicketPr, TicketRef } from '../../shared/types';
-import { projectId, resolveMentions } from '../ado/api';
+import { projectId, resolveMentions, whoAmI } from '../ado/api';
 import { AdoError } from '../ado/client';
-import { person, prAddress, shortName } from '../ado/map';
+import { prAddress, shortName } from '../ado/map';
 import { allowed } from '../ado/permissions';
 import { cached } from '../cached';
 import { config } from '../config';
 import { mapLimited } from '../limited';
 import * as ado from './ado';
+import { createComments, peopleIn, readComment } from './comments';
 import {
   areaTokens,
   assignee,
@@ -24,7 +25,7 @@ import {
   ticketRef,
 } from './map';
 import { besides, changesFor, neighbours, rankBetween } from './move';
-import { htmlToMarkdown } from './text';
+import { htmlToMarkdown, mentionedIn } from './text';
 
 const SETUP_MS = 10 * 60_000;
 const CARDS_MS = 20_000;
@@ -116,6 +117,8 @@ export function createBoards() {
       mayChange = { at: Date.now(), answer: ado.mayChange(item) };
     return mayChange.answer;
   };
+  const mayComment = async (item: ado.RawWorkItem) =>
+    (await inWritableAreas([item])).length > 0 && (await canWrite(item));
   const sprints = remembered(CARDS_MS, async (team: string) => sprintList(await ado.sprints(team)));
   const lastSprints = new Map<string, ReturnType<typeof sprintList>>();
   const sprintsOf = async (team: string) => {
@@ -206,6 +209,7 @@ export function createBoards() {
 
   return {
     teams,
+    comments: createComments(),
     async board(wantedTeam?: string, wantedLevel?: string, wantedSprint?: string): Promise<Board> {
       const all = await teams();
       const team = all.find((t) => t.id === wantedTeam) ?? all[0];
@@ -301,22 +305,21 @@ export function createBoards() {
       const [parentId] = related('System.LinkTypes.Hierarchy-Reverse');
       const childIds = related('System.LinkTypes.Hierarchy-Forward');
       const owner = field(item, 'System.TeamProject');
-      const [column, refs, prs, rawComments] = await Promise.all([
+      const [column, refs, prs, rawComments, canComment, me] = await Promise.all([
         viewed ? columnOf(item, viewed.id).catch(() => null) : null,
         linked([...(parentId ? [parentId] : []), ...childIds], known),
         linkedPrs(item),
         ado.comments(id, owner),
+        mayComment(item),
+        whoAmI(),
       ]);
-      const comments = rawComments.map((c) => ({
-        id: c.id,
-        author: person(c.createdBy),
-        content: c.format?.toLowerCase() === 'markdown' ? (c.text ?? '') : htmlToMarkdown(c.text ?? ''),
-        createdAt: c.createdDate,
-      }));
+      const comments = rawComments.map((c) => readComment(c, me.id));
+      const people = peopleIn(rawComments);
       const texts = TEXTS.flatMap(([name, key]) => {
         const written = field(item, key);
         const markdown = item.multilineFieldsFormat?.[key]?.toLowerCase() === 'markdown';
         const content = markdown ? written.trim() : htmlToMarkdown(written);
+        if (!markdown) people.push(...mentionedIn(written));
         return content ? [{ name, content }] : [];
       });
       const holder = assignee(item);
@@ -326,12 +329,13 @@ export function createBoards() {
         assignee: holder,
         texts,
         comments,
+        canComment,
         parent: refs.find((r) => r.id === parentId) ?? null,
         children: refs.filter((r) => r.id !== parentId),
         prs,
         mentions: await resolveMentions(
           [...texts, ...comments].map((t) => t.content),
-          [...comments.map((c) => c.author), ...(holder ? [holder] : [])],
+          [...people, ...(holder ? [holder] : [])],
         ),
         url: `${config.adoBase}/${encodeURIComponent(owner)}/_workitems/edit/${id}`,
       };

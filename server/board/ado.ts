@@ -58,6 +58,7 @@ export type RawItemComment = {
   format?: string;
   createdBy: RawIdentity;
   createdDate: string;
+  modifiedDate?: string;
   isDeleted?: boolean;
 };
 export type RawItemType = {
@@ -154,18 +155,74 @@ export const reorder = (
   body: { ids: number[]; parentId: number; previousId: number; nextId: number },
 ) => ado(`${work(team)}/workitemsorder`, { method: 'PATCH', body, refusable: true });
 
+type CommentPage = { comments: RawItemComment[]; continuationToken?: string };
+type CommentFormat = 'markdown' | 'html';
+
+const COMMENTS = '7.1-preview.4';
+const commentsPath = (id: number, owner: string) =>
+  `${encodeURIComponent(owner)}/_apis/wit/workItems/${id}/comments`;
+export const formatOf = (c: RawItemComment): CommentFormat =>
+  c.format?.toLowerCase() === 'markdown' ? 'markdown' : 'html';
+
 export async function comments(id: number, owner: string): Promise<RawItemComment[]> {
   const all: RawItemComment[] = [];
   let continuationToken: string | undefined;
   do {
-    const page = await ado<{ comments: RawItemComment[]; continuationToken?: string }>(
-      `${encodeURIComponent(owner)}/_apis/wit/workItems/${id}/comments`,
-      { query: { $top: BATCH, order: 'asc', continuationToken }, version: '7.1-preview.4' },
-    );
+    const page = await ado<CommentPage>(commentsPath(id, owner), {
+      query: { $top: BATCH, order: 'asc', continuationToken },
+      version: COMMENTS,
+    });
     all.push(...page.comments);
     continuationToken = page.comments.length > 0 ? page.continuationToken : undefined;
   } while (continuationToken);
   return all.filter((c) => !c.isDeleted);
+}
+
+export async function lastComment(id: number, owner: string): Promise<RawItemComment | undefined> {
+  const query = { $top: 1, order: 'desc' };
+  const page = await ado<CommentPage>(commentsPath(id, owner), { query, version: COMMENTS });
+  return page.comments[0];
+}
+
+export const comment = (id: number, owner: string, commentId: number) =>
+  ado<RawItemComment>(`${commentsPath(id, owner)}/${commentId}`, { version: COMMENTS });
+
+export const addComment = (id: number, owner: string, text: string) =>
+  ado<RawItemComment>(commentsPath(id, owner), {
+    method: 'POST',
+    query: { format: 'markdown' },
+    body: { text },
+    version: COMMENTS,
+    refusable: true,
+  });
+
+export const editComment = (
+  id: number,
+  owner: string,
+  commentId: number,
+  text: string,
+  format: CommentFormat,
+) =>
+  ado<RawItemComment>(`${commentsPath(id, owner)}/${commentId}`, {
+    method: 'PATCH',
+    query: { format },
+    body: { text },
+    version: COMMENTS,
+    refusable: true,
+  });
+
+export const deleteComment = (id: number, owner: string, commentId: number) =>
+  ado(`${commentsPath(id, owner)}/${commentId}`, { method: 'DELETE', version: COMMENTS, refusable: true });
+
+export async function attach(owner: string, fileName: string, data: ArrayBuffer): Promise<string> {
+  const { url } = await ado<{ url: string }>(`${encodeURIComponent(owner)}/_apis/wit/attachments`, {
+    method: 'POST',
+    query: { fileName },
+    raw: data,
+    contentType: 'application/octet-stream',
+    refusable: true,
+  });
+  return new URL(url).href;
 }
 
 export const itemTypes = async () =>
