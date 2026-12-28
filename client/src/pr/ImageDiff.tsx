@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import type { ChangedFile } from '../../../shared/types';
 import { openPictures } from '../images';
+import { useSpace } from '../space';
 import { useKept } from '../turning';
 import { Segmented } from '../ui/bits';
 
@@ -15,10 +16,11 @@ export function ImageDiff({ repoId, file }: { repoId: string; file: ChangedFile 
   const [mode, setMode] = useKept<Mode>(`image/${repoId}/${file.path}/mode`, 'side');
   const [amount, setAmount] = useKept(`image/${repoId}/${file.path}/amount`, 50);
   const box = useRef<HTMLDivElement>(null);
-  const url = (sha: string, path: string) =>
-    `/api/repos/${repoId}/blob/${sha}?name=${encodeURIComponent(path)}`;
-  const before = file.oldSha && { src: url(file.oldSha, file.oldPath ?? file.path), alt: 'Before' };
-  const after = file.newSha && { src: url(file.newSha, file.path), alt: 'After' };
+  const { url } = useSpace();
+  const blob = (sha: string, path: string) =>
+    url(`/repos/${repoId}/blob/${sha}?name=${encodeURIComponent(path)}`);
+  const before = file.oldSha && { src: blob(file.oldSha, file.oldPath ?? file.path), alt: 'Before' };
+  const after = file.newSha && { src: blob(file.newSha, file.path), alt: 'After' };
   const both = before && after;
   const pictures = [before, after].filter((p) => p !== null && p !== '') as { src: string; alt: string }[];
   const open = (index: number) => {

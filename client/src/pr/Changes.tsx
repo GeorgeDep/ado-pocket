@@ -16,7 +16,8 @@ import type { ChangedFile, FileStatus, LineTotal, PrDetail, Side } from '../../.
 import { type FileSet, useFiles, useSetViewed } from '../api';
 import { plural, splitPath } from '../format';
 import { setPrefs, usePrefs } from '../prefs';
-import { type Compare, everything, navigate, paths } from '../router';
+import { type Compare, everything, type Navigation, paths } from '../router';
+import { useSpace } from '../space';
 import { useKeptPlace } from '../turning';
 import { Bones, Checkbox, Failure, LineCounts } from '../ui/bits';
 import { usePhone } from '../ui/hooks';
@@ -50,7 +51,7 @@ const icons: Record<FileStatus, typeof DiffAddedIcon> = {
   renamed: DiffRenamedIcon,
 };
 
-export function compareItems(pr: PrDetail, compare: Compare): MenuItem[] {
+export function compareItems(pr: PrDetail, compare: Compare, { navigate }: Navigation): MenuItem[] {
   const pick = (next: Compare) => () => navigate(paths.changes(pr.id, next), { replace: true });
   const older = pr.updates.slice(0, -1).reverse();
   const reviewed = older.find((u) => u.id === pr.lastVotedUpdate);
@@ -91,6 +92,7 @@ type Props = { pr: PrDetail; compare: Compare; selected: string | null; onSearch
 
 export function FileList({ pr, compare, selected, onSearch }: Props) {
   const query = useFiles(pr, compare);
+  const { navigation } = useSpace();
   const setViewed = useSetViewed(pr.id);
   const list = useRef<HTMLUListElement>(null);
   useKeptPlace(`files/${pr.id}`, list, query.data !== undefined);
@@ -119,7 +121,12 @@ export function FileList({ pr, compare, selected, onSearch }: Props) {
         <LineCounts additions={sum(files, 'additions')} deletions={sum(files, 'deletions')} />
         <span className="spacer" />
         {(pr.updates.length > 1 || compare.commit) && (
-          <Menu title="Compare" items={compareItems(pr, compare)} className="text-button" align="end">
+          <Menu
+            title="Compare"
+            items={compareItems(pr, compare, navigation)}
+            className="text-button"
+            align="end"
+          >
             <span className="ellipsis">{compareLabel(pr, compare)}</span> <ChevronDownIcon />
           </Menu>
         )}
@@ -158,6 +165,7 @@ type RowProps = {
 };
 
 function FileRow({ file, comments, current, to, onViewed }: RowProps) {
+  const { href, navigation } = useSpace();
   const phone = usePhone();
   const [, name] = splitPath(file.path);
   const Icon = icons[file.status];
@@ -165,12 +173,12 @@ function FileRow({ file, comments, current, to, onViewed }: RowProps) {
     <li className="file-row" aria-current={current || undefined} data-viewed={file.viewed || undefined}>
       <Checkbox label={`${name} viewed`} checked={file.viewed} onChange={onViewed} />
       <a
-        href={to}
+        href={href(to)}
         title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
         onClick={(e) => {
           if (e.metaKey || e.ctrlKey) return;
           e.preventDefault();
-          navigate(to, { replace: !phone && window.location.pathname.includes('/changes/') });
+          navigation.navigate(to, { replace: !phone && navigation.snapshot().path.includes('/changes/') });
         }}
       >
         <FilePath path={file.path} stacked={phone} />
@@ -222,6 +230,7 @@ type WholeFileProps = {
 };
 
 function WholeFile({ pr, set, file, diff }: WholeFileProps) {
+  const { navigate } = useSpace().navigation;
   const phone = usePhone();
   if (file.binary) return null;
   const commit = file.newSha ? set.head : set.base;
@@ -283,6 +292,7 @@ type PagerProps = {
 };
 
 export function DiffPager({ pr, set, compare, selected, review, onSearch }: PagerProps) {
+  const { navigate } = useSpace().navigation;
   const setViewed = useSetViewed(pr.id);
   const track = useRef<HTMLDivElement>(null);
   const settle = useRef(0);
@@ -388,6 +398,7 @@ export function DiffPager({ pr, set, compare, selected, review, onSearch }: Page
 }
 
 export function CommitList({ pr, selected }: { pr: PrDetail; selected: string | null }) {
+  const { navigate } = useSpace().navigation;
   const list = useRef<HTMLUListElement>(null);
   useKeptPlace(`commits/${pr.id}`, list);
   return (

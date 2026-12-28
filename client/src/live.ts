@@ -1,10 +1,12 @@
-import { useEffect } from 'react';
+import type { QueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
 import type { ServerEvent } from '../../shared/types';
-import { queryClient } from './api';
+import { refreshEntrance } from './entrance';
+import { useSpace } from './space';
 
 const RECONNECT_MS = 3000;
 
-function apply(event: ServerEvent) {
+function apply(event: ServerEvent, queryClient: QueryClient) {
   if (event.type === 'list') {
     for (const key of ['prs', 'found']) queryClient.invalidateQueries({ queryKey: [key] });
   }
@@ -19,6 +21,7 @@ function apply(event: ServerEvent) {
     for (const key of ['run', 'tests']) queryClient.invalidateQueries({ queryKey: [key, event.id] });
   }
   if (event.type === 'azure') queryClient.invalidateQueries();
+  if (event.type === 'spaces') refreshEntrance();
 }
 
 const followed = [
@@ -37,27 +40,31 @@ const followed = [
   'ticket',
 ];
 
-const catchUp = () => {
+const catchUp = (queryClient: QueryClient) => {
   for (const key of followed) {
     queryClient.invalidateQueries({ queryKey: [key] });
   }
 };
 
-export function useLiveUpdates(enabled: boolean) {
+/** Follows the space on screen, and what changes about the others. */
+export function useLiveUpdates() {
+  const { url, queryClient } = useSpace();
+  const opened = useRef(false);
   useEffect(() => {
-    if (!enabled) return;
     let source: EventSource | null = null;
     let retry = 0;
-    let opened = false;
 
     const connect = () => {
       source?.close();
-      source = new EventSource('/api/events');
+      source = new EventSource(url('/events'));
       source.onopen = () => {
-        if (opened) catchUp();
-        opened = true;
+        if (opened.current) {
+          catchUp(queryClient);
+          refreshEntrance();
+        }
+        opened.current = true;
       };
-      source.onmessage = (e) => apply(JSON.parse(e.data) as ServerEvent);
+      source.onmessage = (e) => apply(JSON.parse(e.data) as ServerEvent, queryClient);
       source.onerror = () => {
         source?.close();
         window.clearTimeout(retry);
@@ -76,5 +83,5 @@ export function useLiveUpdates(enabled: boolean) {
       window.clearTimeout(retry);
       source?.close();
     };
-  }, [enabled]);
+  }, [url, queryClient]);
 }

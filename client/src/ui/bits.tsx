@@ -19,9 +19,11 @@ import { type ReactNode, useRef, useState } from 'react';
 import type { CheckState, LineTotal, Person, PrSummary, RunState, Vote } from '../../../shared/types';
 import { checkLabel, lines, runLabel, voteLabel } from '../format';
 import { rem } from '../size';
+import { useSpace } from '../space';
 import { useTabInView } from './hooks';
 
 export function Avatar({ person, size = 20 }: { person: Person; size?: number }) {
+  const { url } = useSpace();
   const [failed, setFailed] = useState(false);
   const initials = person.name
     .split(/\s+/)
@@ -38,7 +40,7 @@ export function Avatar({ person, size = 20 }: { person: Person; size?: number })
         initials
       ) : (
         <img
-          src={`/api/avatars/${person.id}`}
+          src={url(`/avatars/${person.id}`)}
           width={size}
           height={size}
           alt=""

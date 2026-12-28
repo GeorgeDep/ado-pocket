@@ -2,13 +2,14 @@ import { AlertIcon, ChevronDownIcon, CommentIcon, SyncIcon, XCircleFillIcon } fr
 import { useMemo, useState } from 'react';
 import { inRepos } from '../../shared/search';
 import type { Group, ListedPr, Person, PrStatus, PrSummary } from '../../shared/types';
-import { call, type PrPage, queryClient, useFoundPrs, usePrs, usePublish } from './api';
+import { type PrPage, useFoundPrs, usePrs, usePublish } from './api';
 import { findIn } from './finding';
 import { ago, plural } from './format';
 import { ListFrame, ListRow } from './ListFrame';
 import { prRowMenu } from './pr/PrMenu';
-import { setPrefs, usePrefs } from './prefs';
+import { useSpacePrefs } from './prefs';
 import { paths } from './router';
+import { useSpace } from './space';
 import { useKept } from './turning';
 import { Avatar, Bones, Failure, LineCounts, PrIcon, Segmented, VoteIcon } from './ui/bits';
 import { useMinuteTick, usePhone, useSettled } from './ui/hooks';
@@ -42,7 +43,8 @@ export function PrList({ me, hidden, selected, onNew, onSettings }: Props) {
   useMinuteTick();
   const [status, setStatus] = useKept<PrStatus>('prs/status', 'active');
   const [text, setText] = useKept('prs/text', '');
-  const { repos, collapsed } = usePrefs();
+  const { call, queryClient, prefs } = useSpace();
+  const { repos, collapsed } = useSpacePrefs();
   const query = usePrs(status);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -87,7 +89,7 @@ export function PrList({ me, hidden, selected, onNew, onSettings }: Props) {
     .map((s) => ({ ...s, prs: shown.filter((pr) => pr.status === s.value) }));
 
   const toggle = (id: Group) =>
-    setPrefs({ collapsed: collapsed.includes(id) ? collapsed.filter((c) => c !== id) : [...collapsed, id] });
+    prefs.set({ collapsed: collapsed.includes(id) ? collapsed.filter((c) => c !== id) : [...collapsed, id] });
 
   const more = async () => {
     setLoadingMore(true);

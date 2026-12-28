@@ -1,7 +1,6 @@
 import {
   type InfiniteData,
   keepPreviousData,
-  QueryClient,
   type QueryFilters,
   useInfiniteQuery,
   useMutation,
@@ -43,7 +42,9 @@ import type {
   Ticket,
   Token,
 } from '../../shared/types';
+import type { Call, Method } from './request';
 import type { Compare, TestId } from './router';
+import { type SpaceClient, useSpace } from './space';
 import { toast } from './ui/Toast';
 
 const RUN_POLL_MS = 5000;
@@ -51,56 +52,16 @@ const SEARCH_POLL_MS = 3000;
 const BOARD_POLL_MS = 60_000;
 const TEAMS_STALE_MS = 10 * 60_000;
 
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-  }
-}
+const useCall = () => useSpace().call;
 
-type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-
-export async function call<T = unknown>(
-  method: Method,
-  path: string,
-  body?: unknown,
-  signal?: AbortSignal,
-): Promise<T> {
-  const raw = body instanceof Blob;
-  let res: Response;
-  try {
-    res = await fetch(`/api${path}`, {
-      method,
-      signal,
-      headers: body === undefined || raw ? {} : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
-    });
-  } catch (e) {
-    if (signal?.aborted) throw e;
-    throw new ApiError("Can't reach the server", 0);
-  }
-  if (!res.ok) {
-    const { error } = (await res.json().catch(() => ({}))) as { error?: string };
-    if (res.status === 401) queryClient.invalidateQueries({ queryKey: ['session'] });
-    throw new ApiError(error ?? `The server returned an error (${res.status})`, res.status);
-  }
-  return res.json() as Promise<T>;
-}
-
-export const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 15_000,
-      gcTime: 7 * 24 * 3600_000,
-      retry: (count, e) => count < 2 && !(e instanceof ApiError && e.status >= 400 && e.status < 500),
-    },
-  },
-});
-
-export const useSession = () =>
-  useQuery({ queryKey: ['session'], queryFn: () => call<Session>('GET', '/session'), staleTime: 60_000 });
+export const useSession = () => {
+  const call = useCall();
+  return useQuery({
+    queryKey: ['session'],
+    queryFn: () => call<Session>('GET', '/session'),
+    staleTime: 60_000,
+  });
+};
 
 const PUBLISH = ['publish'];
 type Publish<T> = (data: T, ids: number[]) => T;
@@ -125,7 +86,7 @@ function usePublished<T>(publish: Publish<T>) {
 }
 
 export function usePublish() {
-  const client = useQueryClient();
+  const { call, queryClient: client } = useSpace();
   const { mutate } = useMutation({
     mutationKey: PUBLISH,
     networkMode: 'always',
@@ -159,15 +120,18 @@ export function usePublish() {
 }
 
 export type PrPage = { prs: ListedPr[]; refreshedAt: number; more: boolean; project: string };
-export const usePrs = (status: PrStatus) =>
-  useQuery({
+export const usePrs = (status: PrStatus) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['prs', status],
     queryFn: () => call<PrPage>('GET', `/prs?status=${status}`),
     select: usePublished(inPage),
   });
+};
 
-export const useFoundPrs = (text: string, repos: string[]) =>
-  useInfiniteQuery({
+export const useFoundPrs = (text: string, repos: string[]) => {
+  const call = useCall();
+  return useInfiniteQuery({
     queryKey: ['found', text, [...repos].sort().join(',')],
     queryFn: ({ pageParam }) => {
       const query = new URLSearchParams({ q: text, repos: repos.join(',') });
@@ -183,21 +147,26 @@ export const useFoundPrs = (text: string, repos: string[]) =>
     refetchInterval: (q) => q.state.data?.pages.some((p) => !p.complete) && SEARCH_POLL_MS,
     select: usePublished(inFound),
   });
+};
 
-export const usePr = (id: number | null) =>
-  useQuery({
+export const usePr = (id: number | null) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['pr', id],
     queryFn: () => call<PrDetail>('GET', `/prs/${id}`),
     enabled: id !== null,
     select: usePublished(inDetail),
   });
+};
 
-export const useSuggestions = (id: number, enabled: boolean) =>
-  useQuery({
+export const useSuggestions = (id: number, enabled: boolean) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['pr', id, 'suggestions'],
     queryFn: () => call<Suggestion[]>('GET', `/prs/${id}/suggestions`),
     enabled,
   });
+};
 
 export type FileSet = { base: string; head: string; files: ChangedFile[] };
 
@@ -210,6 +179,7 @@ function filesQuery(pr: PrDetail, { commit, since }: Compare): string | null {
 }
 
 export function useFiles(pr: PrDetail | undefined, compare: Compare) {
+  const call = useCall();
   const query = pr ? filesQuery(pr, compare) : null;
   return useQuery({
     queryKey: ['files', pr?.id, query],
@@ -226,6 +196,7 @@ export function useDiff(
   ignoreSpace: boolean,
   enabled = true,
 ) {
+  const call = useCall();
   const query = new URLSearchParams({ base: set.base, head: set.head, path: file.path });
   if (file.oldPath) query.set('oldPath', file.oldPath);
   if (file.oldSha) query.set('oldSha', file.oldSha);
@@ -240,7 +211,14 @@ export function useDiff(
   });
 }
 
-export const fetchLines = (repoId: string, path: string, sha: string, from: number, to: number) =>
+export const fetchLines = (
+  { call, queryClient }: SpaceClient,
+  repoId: string,
+  path: string,
+  sha: string,
+  from: number,
+  to: number,
+) =>
   queryClient.fetchQuery({
     queryKey: ['lines', sha, path, from, to],
     queryFn: () =>
@@ -253,6 +231,7 @@ export const fetchLines = (repoId: string, path: string, sha: string, from: numb
   });
 
 export const useLines = (repoId: string, path: string, sha: string, from: number, to: number) => {
+  const call = useCall();
   const query = new URLSearchParams({ path, sha, from: `${from}`, to: `${to}`, cut: 'long' });
   return useQuery({
     queryKey: ['lines', repoId, query.toString()],
@@ -261,18 +240,27 @@ export const useLines = (repoId: string, path: string, sha: string, from: number
     gcTime: 10 * 60_000,
   });
 };
-export const useCodeFile = (repoId: string, commit: string, path: string) =>
-  useQuery({
+export const useCodeFile = (repoId: string, commit: string, path: string) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['file', repoId, commit, path],
     queryFn: () => call<CodeFile>('GET', `/repos/${repoId}/file?${new URLSearchParams({ commit, path })}`),
     enabled: commit !== '',
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 10 * 60_000,
   });
+};
 
 export const SHORTEST_SEARCH = 2;
-const useFound = <T>(what: 'files' | 'search', repoId: string, commit: string, q: string, enabled: boolean) =>
-  useQuery({
+const useFound = <T>(
+  what: 'files' | 'search',
+  repoId: string,
+  commit: string,
+  q: string,
+  enabled: boolean,
+) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['code', what, repoId, commit, q],
     queryFn: ({ signal }) =>
       call<T>('GET', `/repos/${repoId}/${what}?${new URLSearchParams({ commit, q })}`, undefined, signal),
@@ -281,57 +269,73 @@ const useFound = <T>(what: 'files' | 'search', repoId: string, commit: string, q
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 10 * 60_000,
   });
-export const useFoundFiles = (repoId: string, commit: string, typed: string) =>
-  useFound<FoundFiles>('files', repoId, commit, typed.trim(), typed.trim() !== '');
-export const useFoundCode = (repoId: string, commit: string, text: string) =>
-  useFound<FoundCode>('search', repoId, commit, text, text.trim().length >= SHORTEST_SEARCH);
+};
+export const useFoundFiles = (repoId: string, commit: string, typed: string) => {
+  return useFound<FoundFiles>('files', repoId, commit, typed.trim(), typed.trim() !== '');
+};
+export const useFoundCode = (repoId: string, commit: string, text: string) => {
+  return useFound<FoundCode>('search', repoId, commit, text, text.trim().length >= SHORTEST_SEARCH);
+};
 
-export const useDrafts = (id: number | null) =>
-  useQuery({
+export const useDrafts = (id: number | null) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['drafts', id],
     queryFn: () => call<Draft[]>('GET', `/prs/${id}/drafts`),
     enabled: id !== null,
   });
+};
 
-export const useRepos = () =>
-  useQuery({ queryKey: ['repos'], queryFn: () => call<Repo[]>('GET', '/repos'), staleTime: 600_000 });
-export const useBranches = (repoId: string | null) =>
-  useQuery({
+export const useRepos = () => {
+  const call = useCall();
+  return useQuery({ queryKey: ['repos'], queryFn: () => call<Repo[]>('GET', '/repos'), staleTime: 600_000 });
+};
+export const useBranches = (repoId: string | null) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['branches', repoId],
     queryFn: () => call<string[]>('GET', `/repos/${repoId}/branches`),
     enabled: repoId !== null,
   });
-export const usePeople = (query: string) =>
-  useQuery({
+};
+export const usePeople = (query: string) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['people', query],
     queryFn: () => call<Person[]>('GET', `/people?q=${encodeURIComponent(query)}`),
     enabled: query.length >= 2,
     placeholderData: keepPreviousData,
     staleTime: 600_000,
   });
+};
 
 export const isActive = (state: RunState) => state === 'queued' || state === 'waiting' || state === 'running';
 
 export type RunPage = { runs: RunSummary[]; more: boolean };
-export const fetchRuns = (kind: RunKind, repos: string[], before?: string) => {
+export const fetchRuns = (call: Call, kind: RunKind, repos: string[], before?: string) => {
   const query = new URLSearchParams({ kind, repos: repos.join(','), ...(before ? { before } : {}) });
   return call<RunPage>('GET', `/runs?${query}`);
 };
-export const useRuns = (kind: RunKind, repos: string[], enabled = true) =>
-  useQuery({
+export const useRuns = (kind: RunKind, repos: string[], enabled = true) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['runs', kind, [...repos].sort().join(',')],
-    queryFn: () => fetchRuns(kind, repos),
+    queryFn: () => fetchRuns(call, kind, repos),
     enabled,
   });
-export const useRun = (id: number | null, watching = true) =>
-  useQuery({
+};
+export const useRun = (id: number | null, watching = true) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['run', id],
     queryFn: () => call<RunDetail>('GET', `/runs/${id}`),
     enabled: id !== null,
     refetchInterval: (q) => watching && q.state.data && isActive(q.state.data.state) && RUN_POLL_MS,
   });
-export const useStepLog = (run: number, log: number | null, growing: boolean) =>
-  useQuery({
+};
+export const useStepLog = (run: number, log: number | null, growing: boolean) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['log', run, log, growing],
     queryFn: () => call<StepLog>('GET', `/runs/${run}/logs/${log}`),
     enabled: log !== null,
@@ -339,7 +343,9 @@ export const useStepLog = (run: number, log: number | null, growing: boolean) =>
     staleTime: growing ? 0 : Number.POSITIVE_INFINITY,
     gcTime: 10 * 60_000,
   });
+};
 export const useFailedTests = ({ id, state }: Pick<RunDetail, 'id' | 'state'>, watching: boolean) => {
+  const call = useCall();
   const active = isActive(state);
   return useQuery({
     queryKey: ['tests', id, active],
@@ -349,36 +355,52 @@ export const useFailedTests = ({ id, state }: Pick<RunDetail, 'id' | 'state'>, w
     placeholderData: keepPreviousData,
   });
 };
-export const useTestFailure = ({ run, id }: TestId) =>
-  useQuery({
+export const useTestFailure = ({ run, id }: TestId) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['test', run, id],
     queryFn: () => call<TestFailure>('GET', `/tests/${run}/${id}`),
     gcTime: 10 * 60_000,
   });
-export const useFollowing = (pr: number) =>
-  useQuery({ queryKey: ['pr', pr, 'follow'], queryFn: () => call<Following>('GET', `/prs/${pr}/follow`) });
-export const usePrRuns = (pr: number) =>
-  useQuery({ queryKey: ['prRuns', pr], queryFn: () => call<RunSummary[]>('GET', `/prs/${pr}/runs`) });
-export const useEnvironments = (enabled: boolean) =>
-  useQuery({
+};
+export const useFollowing = (pr: number) => {
+  const call = useCall();
+  return useQuery({
+    queryKey: ['pr', pr, 'follow'],
+    queryFn: () => call<Following>('GET', `/prs/${pr}/follow`),
+  });
+};
+export const usePrRuns = (pr: number) => {
+  const call = useCall();
+  return useQuery({ queryKey: ['prRuns', pr], queryFn: () => call<RunSummary[]>('GET', `/prs/${pr}/runs`) });
+};
+export const useEnvironments = (enabled: boolean) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['environments'],
     queryFn: () => call<Environment[]>('GET', '/environments'),
     enabled,
   });
-export const usePipelines = () =>
-  useQuery({
+};
+export const usePipelines = () => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['pipelines'],
     queryFn: () => call<Pipeline[]>('GET', '/pipelines'),
     staleTime: 600_000,
   });
-export const useTags = (repoId: string | null) =>
-  useQuery({
+};
+export const useTags = (repoId: string | null) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['tags', repoId],
     queryFn: () => call<string[]>('GET', `/repos/${repoId}/tags`),
     enabled: repoId !== null,
   });
-export const useParameters = (pipeline: number | null, ref: GitRef | null) =>
-  useQuery({
+};
+export const useParameters = (pipeline: number | null, ref: GitRef | null) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['parameters', pipeline, ref?.name, ref?.tag],
     queryFn: () =>
       call<Parameter[]>(
@@ -387,8 +409,10 @@ export const useParameters = (pipeline: number | null, ref: GitRef | null) =>
       ),
     enabled: pipeline !== null && ref !== null,
   });
+};
 
 export function useRunAction(id: number) {
+  const call = useCall();
   const client = useQueryClient();
   return useCallback(
     async (path: string, body?: unknown): Promise<boolean> => {
@@ -402,11 +426,12 @@ export function useRunAction(id: number) {
         return false;
       }
     },
-    [client, id],
+    [call, client, id],
   );
 }
 
 export function usePrAction(id: number) {
+  const call = useCall();
   const client = useQueryClient();
   return useCallback(
     async <T>(
@@ -431,11 +456,12 @@ export function usePrAction(id: number) {
         return undefined;
       }
     },
-    [client, id],
+    [call, client, id],
   );
 }
 
 export function useSetViewed(prId: number) {
+  const call = useCall();
   const client = useQueryClient();
   return useCallback(
     async (files: ChangedFile[], viewed: boolean) => {
@@ -452,19 +478,22 @@ export function useSetViewed(prId: number) {
         client.invalidateQueries({ queryKey: ['files', prId] });
       }
     },
-    [client, prId],
+    [call, client, prId],
   );
 }
 
-export const useTeams = () =>
-  useQuery({
+export const useTeams = () => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['teams'],
     queryFn: () => call<Team[]>('GET', '/boards'),
     staleTime: TEAMS_STALE_MS,
   });
+};
 
-export const useBoard = (team: string, level: string, sprint: string, enabled: boolean) =>
-  useQuery({
+export const useBoard = (team: string, level: string, sprint: string, enabled: boolean) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['board', team, level, sprint],
     queryFn: () => call<Board>('GET', `/board?${new URLSearchParams({ team, level, sprint })}`),
     placeholderData: (before, query) =>
@@ -472,17 +501,21 @@ export const useBoard = (team: string, level: string, sprint: string, enabled: b
     enabled,
     refetchInterval: BOARD_POLL_MS,
   });
+};
 
-export const useTicket = (id: number | null, team: string) =>
-  useQuery({
+export const useTicket = (id: number | null, team: string) => {
+  const call = useCall();
+  return useQuery({
     queryKey: ['ticket', id, team],
     queryFn: () => call<Ticket>('GET', `/tickets/${id}?${new URLSearchParams({ team })}`),
     enabled: id !== null,
     select: usePublished(inTicket),
   });
+};
 
 export function useTicketComments(id: number) {
   const client = useQueryClient();
+  const { call } = useSpace();
   return useMemo(() => {
     const change = async (fn: (ticket: Ticket) => Ticket) => {
       const queryKey = ['ticket', id];
@@ -519,5 +552,5 @@ export function useTicketComments(id: number) {
         }));
       },
     };
-  }, [client, id]);
+  }, [client, call, id]);
 }

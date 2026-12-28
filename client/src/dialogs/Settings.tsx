@@ -1,16 +1,20 @@
-import { DashIcon, PlusIcon } from '@primer/octicons-react';
+import { AlertFillIcon, ChevronRightIcon, DashIcon, PlusIcon } from '@primer/octicons-react';
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import { themes as colorThemes, type Palette, themeOf } from '../../../shared/themes';
-import type { Session } from '../../../shared/types';
-import { call, queryClient } from '../api';
+import type { Entrance } from '../../../shared/types';
 import { addPasskey } from '../auth';
+import { call, useEntrance } from '../entrance';
 import { needsInstall, useNotifications } from '../notifications';
 import { isDark, setPrefs, type Theme, usePrefs } from '../prefs';
+import { SpaceTile } from '../SpaceSwitch';
 import { SIZES } from '../size';
+import { forgetEverything } from '../spaces';
 import { Segmented, Switch } from '../ui/bits';
 import { usePhone } from '../ui/hooks';
 import { Sheet } from '../ui/Sheet';
 import { toast } from '../ui/Toast';
+import { AddSpace } from './AddSpace';
+import { SpaceSheet } from './SpaceSheet';
 
 const appearances: { value: Theme; label: string }[] = [
   { value: 'system', label: 'System' },
@@ -20,14 +24,15 @@ const appearances: { value: Theme; label: string }[] = [
 
 export async function signOut() {
   await call('POST', '/sign-out').catch(() => {});
-  queryClient.clear();
+  await forgetEverything();
   window.location.assign('/');
 }
 
-export function Settings({ session, onClose }: { session: Session; onClose: () => void }) {
+export function Settings({ onClose }: { onClose: () => void }) {
+  const entrance = useEntrance().data;
   const phone = usePhone();
   const prefs = usePrefs();
-  const push = useNotifications(session.pushKey);
+  const push = useNotifications(entrance?.pushKey);
   const [busy, setBusy] = useState(false);
   const toggle = async (next: boolean) => {
     setBusy(true);
@@ -44,6 +49,7 @@ export function Settings({ session, onClose }: { session: Session; onClose: () =
   };
   return (
     <Sheet title="Settings" onClose={onClose}>
+      {entrance?.manages && <SpaceRows entrance={entrance} />}
       {(needsInstall || push.supported) && (
         <div className="rows">
           {needsInstall ? (
@@ -101,7 +107,7 @@ export function Settings({ session, onClose }: { session: Session; onClose: () =
         />
       </div>
       <div className="rows">
-        {session.signIn === 'passkey' && (
+        {entrance?.signIn === 'passkey' && (
           <button type="button" className="row link" onClick={passkey}>
             Add a passkey
           </button>
@@ -111,6 +117,33 @@ export function Settings({ session, onClose }: { session: Session; onClose: () =
         </button>
       </div>
     </Sheet>
+  );
+}
+
+function SpaceRows({ entrance }: { entrance: Entrance }) {
+  const { spaces } = entrance;
+  const [opened, setOpened] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const space = spaces.find((s) => s.id === opened);
+  return (
+    <div className="rows">
+      {spaces.length > 1 &&
+        spaces.map((s) => (
+          <button key={s.id} type="button" className="row" onClick={() => setOpened(s.id)}>
+            <SpaceTile space={s} size={24} />
+            <span className="ellipsis">{s.label}</span>
+            <span className="row-end tone-muted">
+              {s.azure === 'expired' && <AlertFillIcon className="tone-warn" aria-label="Sign-in expired" />}
+              <ChevronRightIcon />
+            </span>
+          </button>
+        ))}
+      <button type="button" className="row link" onClick={() => setAdding(true)}>
+        Add space
+      </button>
+      {space && <SpaceSheet space={space} entrance={entrance} onClose={() => setOpened(null)} />}
+      {adding && <AddSpace onClose={() => setAdding(false)} />}
+    </div>
   );
 }
 

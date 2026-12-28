@@ -13,6 +13,7 @@ import type {
 import { type FileSet, fetchLines, useDiff, useDrafts } from '../api';
 import { usePrefs } from '../prefs';
 import { rem } from '../size';
+import { useSpace } from '../space';
 import { DraftCard, NewCommentBox, ThreadCard } from '../Threads';
 import { useKept, useKeptPlace } from '../turning';
 import { Bones, Failure } from '../ui/bits';
@@ -144,6 +145,7 @@ function pairUp(lines: DiffLine[]): Pair[] {
 }
 
 function TextDiff({ pr, set, file, onSearch, diff }: Props & { diff: TextFileDiff }) {
+  const space = useSpace();
   const { wrap, split } = usePrefs();
   const phone = usePhone();
   const touch = useTouch();
@@ -199,7 +201,7 @@ function TextDiff({ pr, set, file, onSearch, diff }: Props & { diff: TextFileDif
   const expand = async (gap: Gap, from: number, to: number) => {
     if (!file.newSha) return;
     try {
-      const lines = await fetchLines(pr.repo.id, file.path, file.newSha, from, to);
+      const lines = await fetchLines(space, pr.repo.id, file.path, file.newSha, from, to);
       setExtra((now) => {
         const next = new Map(now);
         lines.forEach((s: Token[], i) => {

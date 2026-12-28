@@ -4,6 +4,7 @@ import { useFailedTests, useTestFailure } from '../api';
 import { plural } from '../format';
 import { openPictures } from '../images';
 import { paths, type TestId } from '../router';
+import { useSpace } from '../space';
 import { useKept, useKeptPlace } from '../turning';
 import { Bones, Failure, RunIcon } from '../ui/bits';
 import { Link } from '../ui/Link';
@@ -53,6 +54,7 @@ function TestRow({ run, test }: { run: number; test: FailedTest }) {
 }
 
 export function TestLog({ test }: { test: TestId }) {
+  const { url } = useSpace();
   const query = useTestFailure(test);
   const pictures = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -81,7 +83,7 @@ export function TestLog({ test }: { test: TestId }) {
               onClick={() => open(i)}
             >
               <img
-                src={`/api/tests/${test.run}/${test.id}/pictures/${f.id}?name=${encodeURIComponent(f.name)}`}
+                src={url(`/tests/${test.run}/${test.id}/pictures/${f.id}?name=${encodeURIComponent(f.name)}`)}
                 alt={f.name}
                 decoding="async"
               />

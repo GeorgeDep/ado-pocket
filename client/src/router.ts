@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from 'react';
+import { useContext, useSyncExternalStore } from 'react';
+import { SpaceContext } from './space';
 
 export type Tab = 'conversation' | 'changes' | 'commits';
 export type Compare = { commit: string | null; since: number | null };
@@ -22,6 +23,9 @@ export type Route = Compare & {
   step: string | null;
   test: TestId | null;
   item: number | null;
+};
+/** The pages in front of the spaces. */
+export type Doorway = {
   setup: boolean;
   connect: 'ask' | 'done' | null;
   join: boolean;
@@ -97,17 +101,24 @@ export function parseRoute(url: { pathname: string; search: string }): Route {
         ? { run: Number(rest[0]), id: Number(rest[1]) }
         : null,
     item,
+  };
+}
+
+function parseDoorway(url: { pathname: string; search: string }): Doorway {
+  const root = url.pathname.split('/')[1];
+  return {
     setup: root === 'setup',
     connect: root === 'connect' ? 'ask' : root === 'connected' ? 'done' : null,
-    join: query.has('join'),
+    join: new URLSearchParams(url.search).has('join'),
     phone: root === 'join' || root === 'install' ? root : null,
   };
 }
 
+/** Everything in here is inside one space; only `base` and the window's address name the space. */
 type Entry = { from?: string; trail?: string[] } | null;
-type Snapshot = { route: Route; trail: string[]; animate: boolean };
+type Snapshot = { path: string; route: Route; trail: string[]; animate: boolean };
+export type Navigation = ReturnType<typeof createNavigation>;
 
-const here = () => window.location.pathname + window.location.search;
 export const parsePath = (path: string) => parseRoute(new URL(path, window.location.origin));
 
 function screenOf({ pr, file, reading, run, step, test, item }: Route): string {
@@ -126,66 +137,143 @@ function parents({ pr, file, reading, run, step, test, item, commit, since }: Ro
   return [];
 }
 
-function trailTo(to: string, over: boolean): string[] {
-  const { trail } = snapshot;
-  if (over) return [...trail, here()];
-  if (sameScreen(to, here())) return trail;
-  const usual = parents(parsePath(to));
-  const parent = usual.at(-1);
-  if (parent && sameScreen(parent, here())) return [...trail, here()];
-  const above = trail.findIndex((path) => sameScreen(path, to));
-  return above >= 0 ? trail.slice(0, above) : usual;
-}
-
 export function beneath(route: Route, trail: string[]): Route {
   if (!route.reading || route.pr === null) return route;
   const under = trail.map(parsePath).findLast((r) => r.pr === route.pr && !r.reading);
   return under ?? parsePath(paths.changes(route.pr));
 }
 
-const listeners = new Set<() => void>();
-let snapshot = read(false);
-let backRequested = false;
+/** What the address of a space's pages starts with; empty for the first space. */
+export const baseOf = (pathname: string) => /^\/s\/[a-z0-9]+(?=\/|$)/.exec(pathname)?.[0] ?? '';
 
-function read(animate: boolean): Snapshot {
-  const route = parseRoute(window.location);
-  return { route, trail: (history.state as Entry)?.trail ?? parents(route), animate };
-}
+const listeners = new Set<() => void>();
+const navigations = new Map<string, Navigation>();
+let backRequested = false;
+let shown = baseOf(window.location.pathname);
+let doorway = parseDoorway(window.location);
+
+const subscribe = (fn: () => void) => {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+};
 
 function publish(animate: boolean) {
-  snapshot = read(animate);
+  const before = shown;
+  shown = baseOf(window.location.pathname);
+  doorway = parseDoorway(window.location);
+  navigations.get(shown)?.read(animate && shown === before);
   for (const fn of listeners) fn();
 }
+
+function createNavigation(base: string) {
+  const isShown = () => shown === base;
+  const inside = () => {
+    const { pathname, search } = window.location;
+    return `${pathname.slice(base.length) || '/'}${search}`;
+  };
+  const at = (path: string, trail: string[] | undefined, animate: boolean): Snapshot => {
+    const route = parsePath(path);
+    return { path, route, trail: trail ?? parents(route), animate };
+  };
+  let snapshot = isShown() ? at(inside(), (history.state as Entry)?.trail, false) : at('/', [], false);
+
+  function trailTo(to: string, over: boolean): string[] {
+    const { trail, path: here } = snapshot;
+    if (over) return [...trail, here];
+    if (sameScreen(to, here)) return trail;
+    const usual = parents(parsePath(to));
+    const parent = usual.at(-1);
+    if (parent && sameScreen(parent, here)) return [...trail, here];
+    const above = trail.findIndex((path) => sameScreen(path, to));
+    return above >= 0 ? trail.slice(0, above) : usual;
+  }
+
+  function navigate(to: string, { replace = false, animate = true, over = false } = {}) {
+    if (to === snapshot.path) return;
+    const trail = trailTo(to, over);
+    if (!isShown()) {
+      snapshot = at(to, trail, false);
+      for (const fn of listeners) fn();
+      return;
+    }
+    const from = replace ? (history.state as Entry)?.from : snapshot.path;
+    const entry: Entry = { from, trail };
+    if (replace) history.replaceState(entry, '', base + to);
+    else history.pushState(entry, '', base + to);
+    publish(animate);
+  }
+
+  return {
+    base,
+    navigate,
+    snapshot: () => snapshot,
+    read(animate: boolean) {
+      snapshot = at(inside(), (history.state as Entry)?.trail, animate);
+    },
+    goUp() {
+      const parent = snapshot.trail.at(-1) ?? paths.list;
+      const from = (history.state as Entry)?.from;
+      if (from !== undefined && sameScreen(from, parent)) {
+        backRequested = true;
+        history.back();
+      } else {
+        navigate(parent, { replace: true });
+      }
+    },
+    /** Puts the space on screen, where it was left. */
+    show({ replace = false } = {}) {
+      if (isShown()) return;
+      const entry: Entry = { trail: snapshot.trail };
+      if (replace) history.replaceState(entry, '', base + snapshot.path);
+      else history.pushState(entry, '', base + snapshot.path);
+      publish(false);
+    },
+    /** Where the space was left before this page was opened. */
+    restore({ path, trail }: Pick<Snapshot, 'path' | 'trail'>) {
+      if (!isShown()) snapshot = at(path, trail, false);
+    },
+  };
+}
+
+export function navigationAt(base: string): Navigation {
+  const known = navigations.get(base);
+  if (known) return known;
+  const made = createNavigation(base);
+  navigations.set(base, made);
+  return made;
+}
+
+export const forgetNavigation = (base: string) => navigations.delete(base);
 
 window.addEventListener('popstate', () => {
   publish(backRequested);
   backRequested = false;
 });
 
-export function navigate(to: string, { replace = false, animate = true, over = false } = {}) {
-  if (to === here()) return;
-  const from = replace ? (history.state as Entry)?.from : here();
-  const entry: Entry = { from, trail: trailTo(to, over) };
-  if (replace) history.replaceState(entry, '', to);
-  else history.pushState(entry, '', to);
-  publish(animate);
+/** Opens an address of the app, which can be in another space than the one on screen. */
+export function openAddress(address: string) {
+  const base = baseOf(address);
+  const navigation = navigationAt(base);
+  navigation.navigate(address.slice(base.length) || '/', { animate: shown === base });
+  navigation.show();
 }
 
-export function goUp() {
-  const parent = snapshot.trail.at(-1) ?? paths.list;
-  const from = (history.state as Entry)?.from;
-  if (from !== undefined && sameScreen(from, parent)) {
-    backRequested = true;
-    history.back();
-  } else {
-    navigate(parent, { replace: true });
-  }
+/** Leaves a page that is in front of the spaces. */
+export function enterApp() {
+  history.replaceState(null, '', '/');
+  publish(false);
 }
 
-const subscribe = (fn: () => void) => {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-};
+export const addressNow = () => window.location.pathname + window.location.search;
+export const onNavigation = subscribe;
+export const useBase = () => useSyncExternalStore(subscribe, () => shown);
+export const useDoorway = () => useSyncExternalStore(subscribe, () => doorway);
 
-export const useNavigation = () => useSyncExternalStore(subscribe, () => snapshot);
+/** Where the space around the component is, also while another one is on screen. */
+export function useNavigation(): Snapshot {
+  const { navigation } = useContext(SpaceContext);
+  return useSyncExternalStore(subscribe, navigation.snapshot);
+}
 export const useRoute = () => useNavigation().route;

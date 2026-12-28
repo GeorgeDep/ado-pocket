@@ -10,9 +10,11 @@ import {
   SearchIcon,
 } from '@primer/octicons-react';
 import { type ReactNode, useRef } from 'react';
-import { call, queryClient, useRepos, useTeams } from './api';
-import { setPrefs, usePrefs } from './prefs';
-import { navigate, paths, type Section } from './router';
+import { useRepos, useTeams } from './api';
+import { useSpacePrefs } from './prefs';
+import { paths, type Section } from './router';
+import { SpaceSwitch } from './SpaceSwitch';
+import { type SpaceClient, useSpace } from './space';
 import { useKeptPlace } from './turning';
 import { usePhone } from './ui/hooks';
 import { Link } from './ui/Link';
@@ -20,7 +22,8 @@ import { Menu, type MenuItem, type rowMenu } from './ui/Menu';
 import { PullRefresh } from './ui/PullRefresh';
 import { toast } from './ui/Toast';
 
-export async function refreshLists() {
+/** Reads the lists of a space again, from Azure DevOps. */
+export async function refreshLists({ call, queryClient }: SpaceClient) {
   try {
     await call('POST', '/refresh');
     await Promise.all(
@@ -34,11 +37,12 @@ export async function refreshLists() {
 }
 
 export function useRepoFilter(): { items: MenuItem[]; label: string } {
-  const { repos: chosen } = usePrefs();
+  const { prefs } = useSpace();
+  const { repos: chosen } = useSpacePrefs();
   const repos = [...(useRepos().data ?? [])].sort((a, b) => a.short.localeCompare(b.short));
   const names = repos.filter((r) => chosen.includes(r.id)).map((r) => r.short);
   const toggle = (id: string) => () =>
-    setPrefs({ repos: chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id] });
+    prefs.set({ repos: chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id] });
   return {
     label:
       names.length === 0
@@ -47,7 +51,7 @@ export function useRepoFilter(): { items: MenuItem[]; label: string } {
           ? names.join(', ')
           : `${names.length} repositories`,
     items: [
-      { label: 'All repositories', checked: chosen.length === 0, onSelect: () => setPrefs({ repos: [] }) },
+      { label: 'All repositories', checked: chosen.length === 0, onSelect: () => prefs.set({ repos: [] }) },
       'divider',
       ...repos.map((r) => ({
         label: r.short,
@@ -68,10 +72,11 @@ const sections: { id: Section; label: string; path: string; icon: Icon }[] = [
 type SectionTabsProps = { section: Section; waiting: Record<Section, number>; className: string };
 
 export function SectionTabs({ section, waiting, className }: SectionTabsProps) {
+  const { navigate } = useSpace().navigation;
   const phone = usePhone();
   const hasBoard = Boolean(useTeams().data?.length);
   const shown = sections.filter((s) => s.id !== 'board' || hasBoard);
-  return (
+  const tabs = (
     <div className={className} role="tablist" aria-label="Section">
       {shown.map(({ id, label, path, icon: SectionIcon }) => (
         <button
@@ -87,6 +92,13 @@ export function SectionTabs({ section, waiting, className }: SectionTabsProps) {
         </button>
       ))}
     </div>
+  );
+  if (!phone) return tabs;
+  return (
+    <nav className="tab-bar">
+      {tabs}
+      <SpaceSwitch place="tab-bar" />
+    </nav>
   );
 }
 
@@ -121,6 +133,7 @@ type FrameProps = {
 
 export function ListFrame(props: FrameProps) {
   const { name, hidden, views, text, onText, addLabel, onAdd, onSettings, children } = props;
+  const space = useSpace();
   const phone = usePhone();
   const filter = useRepoFilter();
   const list = useRef<HTMLDivElement>(null);
@@ -157,7 +170,7 @@ export function ListFrame(props: FrameProps) {
           </div>
         </div>
       )}
-      <PullRefresh onRefresh={refreshLists}>
+      <PullRefresh onRefresh={() => refreshLists(space)}>
         {phone && (
           <>
             <div className="nav-tools">{search}</div>

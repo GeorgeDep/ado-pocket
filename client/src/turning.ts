@@ -1,18 +1,19 @@
 import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { firstShown, holdWhile } from './size';
+import { useSpace } from './space';
 import { isPhone } from './ui/hooks';
 
 const SETTLED_MS = 80;
 
-type Kept = { onPhone: boolean; held: RefObject<unknown> };
-
-const kept = new Map<string, Kept>();
+/** What the components of a space hold, by key. */
+export type Kept = Map<string, { onPhone: boolean; held: RefObject<unknown> }>;
 
 /**
  * A value that survives turning a phone, which can swap the layout for the other one: what a component holds
  * under `key` then is where its counterpart starts. It is forgotten when it goes for any other reason.
  */
 export function useKeptRef<T>(key: string, initial: T): RefObject<T> {
+  const { kept } = useSpace();
   const [onPhone] = useState(isPhone);
   const [first] = useState<T>(() => {
     const left = kept.get(key);
@@ -25,7 +26,7 @@ export function useKeptRef<T>(key: string, initial: T): RefObject<T> {
     return () => {
       if (kept.get(key)?.held === held && isPhone() === onPhone) kept.delete(key);
     };
-  }, [key, onPhone]);
+  }, [kept, key, onPhone]);
   return held;
 }
 
@@ -37,7 +38,7 @@ export function useKept<T>(key: string, initial: T) {
 }
 
 /** What the other layout held under `key` when the phone was turned, once. */
-export function takeKept<T>(key: string): T | undefined {
+export function takeKept<T>(kept: Kept, key: string): T | undefined {
   const left = kept.get(key);
   if (!left || left.onPhone === isPhone()) return undefined;
   kept.delete(key);
@@ -156,13 +157,14 @@ type Move = () => void;
  * A move to another place goes through the ref it returns, or a turn just before would undo it.
  */
 export function useKeptPlace(key: string, root: RefObject<HTMLElement | null>, ready = true) {
+  const { kept } = useSpace();
   const [onPhone] = useState(isPhone);
   const mover = useRef((move: Move) => move());
   useLayoutEffect(() => {
     const content = ready ? root.current : null;
     const scroller = content?.closest<HTMLElement>('.scroll, .diff-scroll');
     if (!content || !scroller) return;
-    let place = takeKept<Place>(key) ?? null;
+    let place = takeKept<Place>(kept, key) ?? null;
     let due = place !== null;
     let { clientWidth: width } = scroller;
     let { innerWidth: across } = window;
@@ -217,6 +219,6 @@ export function useKeptPlace(key: string, root: RefObject<HTMLElement | null>, r
       window.clearTimeout(settled);
       if (place && isPhone() !== onPhone) kept.set(key, { onPhone, held: { current: place } });
     };
-  }, [key, onPhone, root, ready]);
+  }, [kept, key, onPhone, root, ready]);
   return mover;
 }

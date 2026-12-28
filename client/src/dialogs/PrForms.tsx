@@ -1,10 +1,11 @@
 import { XIcon } from '@primer/octicons-react';
 import { useEffect, useState } from 'react';
 import type { Person, PrDetail } from '../../../shared/types';
-import { call, queryClient, useBranches, usePrAction, useRepos } from '../api';
+import { useBranches, usePrAction, useRepos } from '../api';
 import { PeopleSheet } from '../pr/Details';
-import { usePrefs } from '../prefs';
-import { navigate, paths } from '../router';
+import { useSpacePrefs } from '../prefs';
+import { paths } from '../router';
+import { useSpace } from '../space';
 import { Avatar, Switch } from '../ui/bits';
 import { dismissSheet, Sheet } from '../ui/Sheet';
 import { toast } from '../ui/Toast';
@@ -94,7 +95,8 @@ export function EditPr({ pr, onClose }: { pr: PrDetail; onClose: () => void }) {
 export type NewPrSeed = { repoId?: string; source?: string; title?: string; target?: string };
 
 export function NewPr({ seed, onClose }: { seed: NewPrSeed; onClose: () => void }) {
-  const prefs = usePrefs();
+  const { call, queryClient, navigation } = useSpace();
+  const prefs = useSpacePrefs();
   const repos = useRepos().data ?? [];
   const [repoId, setRepoId] = useState(seed.repoId ?? '');
   const [source, setSource] = useState(seed.source ?? '');
@@ -132,7 +134,7 @@ export function NewPr({ seed, onClose }: { seed: NewPrSeed; onClose: () => void 
       });
       queryClient.invalidateQueries({ queryKey: ['prs'] });
       dismissSheet();
-      navigate(paths.pr(id));
+      navigation.navigate(paths.pr(id));
     } catch (e) {
       toast.error((e as Error).message);
       setBusy(false);

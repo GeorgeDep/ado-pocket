@@ -1,8 +1,9 @@
 import type { Board, CardGroup } from '../../../shared/types';
+import { useSpace } from '../space';
 import { MenuRows } from '../ui/Menu';
 import { dismissSheet, Sheet } from '../ui/Sheet';
 import { useChosenBoard } from './Board';
-import { moveTicket, useMoved } from './moves';
+import { useMoved } from './moves';
 import { accepts, find, inGroup, type Place } from './places';
 
 export function useTicketBoard(id: number): Board | null {
@@ -13,10 +14,12 @@ export function useTicketBoard(id: number): Board | null {
 type Props = { board: Board; id: number; onClose: () => void };
 
 export function MoveSheet({ board, id, onClose }: Props) {
+  const { moves } = useSpace();
   const found = find(board.columns, id);
   if (!found) return null;
   const { card, place } = found;
-  const go = (to: Partial<Place>) => moveTicket(board, id, { ...place, after: null, before: null, ...to });
+  const go = (to: Partial<Place>) =>
+    moves.moveTicket(board, id, { ...place, after: null, before: null, ...to });
   const column = board.columns.find((c) => c.id === place.column);
   const group = column?.groups.find((g) => inGroup(place, column.id, g));
   const places = board.columns

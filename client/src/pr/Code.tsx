@@ -5,8 +5,9 @@ import { SHORTEST_SEARCH, useCodeFile, useFoundCode, useFoundFiles, useLines } f
 import { splitPath } from '../format';
 import { openPictures } from '../images';
 import { usePrefs } from '../prefs';
-import { goUp, navigate, paths, type Reading } from '../router';
+import { paths, type Reading } from '../router';
 import { rem, scaled } from '../size';
+import { useSpace } from '../space';
 import { useKept, useKeptPlace, useKeptRef } from '../turning';
 import { Bones, Failure } from '../ui/bits';
 import { usePhone, useSettled } from '../ui/hooks';
@@ -23,6 +24,7 @@ type Search = (text: string) => void;
 type FileProps = { pr: PrDetail; path: string; reading: Reading; onSearch: Search };
 
 export function CodePane({ pr, path, reading, onSearch }: FileProps) {
+  const { goUp } = useSpace().navigation;
   const [dir, name] = splitPath(path);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -89,8 +91,9 @@ function FileBody({ pr, path, reading, onSearch }: FileProps) {
 }
 
 function Image({ repoId, path, sha }: { repoId: string; path: string; sha: string }) {
+  const { url } = useSpace();
   const image = useRef<HTMLImageElement>(null);
-  const src = `/api/repos/${repoId}/blob/${sha}?name=${encodeURIComponent(path)}`;
+  const src = url(`/repos/${repoId}/blob/${sha}?name=${encodeURIComponent(path)}`);
   const [, name] = splitPath(path);
   return (
     <div className="diff-scroll image-diff">
@@ -317,6 +320,7 @@ export function SearchPanel({ pr, text, onText, onClose, reading }: PanelProps) 
 }
 
 export function SearchScreen({ pr, text: given, here }: { pr: PrDetail; text: string; here: boolean }) {
+  const { goUp, navigate } = useSpace().navigation;
   const results = useRef<HTMLDivElement>(null);
   const [text, setText] = useState(given);
   const settled = useSettled(text, SETTLED_MS);
@@ -339,6 +343,8 @@ export function SearchScreen({ pr, text: given, here }: { pr: PrDetail; text: st
 }
 
 function Results({ pr, text, reading }: { pr: PrDetail; text: string; reading: Reading | null }) {
+  const space = useSpace();
+  const { navigate } = space.navigation;
   const phone = usePhone();
   const wanted = useSettled(text, SETTLED_MS);
   const files = useFoundFiles(pr.repo.id, pr.headSha, wanted);
@@ -367,7 +373,7 @@ function Results({ pr, text, reading }: { pr: PrDetail; text: string; reading: R
     const to = paths.code(pr.id, path, { at: null, line });
     const current = reading !== null && reading.at === null && reading.path === path && reading.line === line;
     return {
-      href: to,
+      href: space.href(to),
       'aria-current': current || undefined,
       onClick: (e: React.MouseEvent) => {
         if (e.metaKey || e.ctrlKey) return;

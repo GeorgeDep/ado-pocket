@@ -8,9 +8,10 @@ import {
 } from '@primer/octicons-react';
 import { type ReactNode, useState } from 'react';
 import type { PrDetail, Vote } from '../../../shared/types';
-import { call, queryClient, useDrafts } from '../api';
+import { useDrafts } from '../api';
 import { Composer } from '../Composer';
 import { plural } from '../format';
+import { useSpace } from '../space';
 import { peopleIn } from '../Threads';
 import { usePhone } from '../ui/hooks';
 import { Menu } from '../ui/Menu';
@@ -43,6 +44,7 @@ const reset: Choice = {
 };
 
 export function ReviewForm({ pr, myVote, onDone }: { pr: PrDetail; myVote: Vote; onDone?: () => void }) {
+  const { call, queryClient } = useSpace();
   const phone = usePhone();
   const drafts = useDrafts(pr.id).data?.length ?? 0;
   const mine = pr.group === 'mine';

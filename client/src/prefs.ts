@@ -1,6 +1,8 @@
-import { useSyncExternalStore } from 'react';
+import { useContext, useSyncExternalStore } from 'react';
 import { type ThemeId, TOKENS, themeOf } from '../../shared/themes';
 import { applySize, keepingPlaces } from './size';
+import { SpaceContext } from './space';
+import type { SpaceStorage } from './storage';
 
 export type Theme = 'system' | 'light' | 'dark';
 export type Prefs = {
@@ -15,6 +17,9 @@ export type Prefs = {
   listWidth: number;
   filesWidth: number;
   ticketWidth: number | null;
+  askedAboutNotifications: boolean;
+};
+export type SpacePrefs = {
   repos: string[];
   runsView: 'deployments' | 'all' | 'environments';
   collapsed: string[];
@@ -23,7 +28,6 @@ export type Prefs = {
   /** What each team is narrowed to: the id of a sprint, or `current`. */
   boardSprints: Record<string, string>;
   boardMine: boolean;
-  askedAboutNotifications: boolean;
 };
 
 const KEY = 'prefs';
@@ -40,6 +44,9 @@ const defaults: Prefs = {
   listWidth: 280,
   filesWidth: 310,
   ticketWidth: null,
+  askedAboutNotifications: false,
+};
+const spaceDefaults: SpacePrefs = {
   repos: [],
   runsView: 'deployments',
   collapsed: [],
@@ -47,19 +54,20 @@ const defaults: Prefs = {
   boardLevel: '',
   boardSprints: {},
   boardMine: false,
-  askedAboutNotifications: false,
 };
 
-function load(): Prefs {
+function read(text: string | null): Record<string, unknown> {
   try {
-    const { repo, ...saved } = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return { ...defaults, ...(repo ? { repos: [repo] } : {}), ...saved };
+    return JSON.parse(text ?? '{}');
   } catch {
-    return defaults;
+    return {};
   }
 }
+/** Only what `known` has, because the first space keeps its own in the same place as the shared ones. */
+const pick = <T extends object>(known: T, saved: Record<string, unknown>): T =>
+  Object.fromEntries(Object.entries(known).map(([k, v]) => [k, saved[k] ?? v])) as T;
 
-let prefs = load();
+let prefs = pick(defaults, read(localStorage.getItem(KEY)));
 applySize(prefs.size);
 const listeners = new Set<() => void>();
 
@@ -97,7 +105,7 @@ function matchThemeColor() {
 export function setPrefs(change: Partial<Prefs>) {
   const resized = change.size !== undefined && change.size !== prefs.size;
   prefs = { ...prefs, ...change };
-  localStorage.setItem(KEY, JSON.stringify(prefs));
+  localStorage.setItem(KEY, JSON.stringify({ ...read(localStorage.getItem(KEY)), ...prefs }));
   applyTheme();
   const tell = () => {
     for (const fn of listeners) fn();
@@ -112,11 +120,41 @@ export function setPrefs(change: Partial<Prefs>) {
 
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
-export const usePrefs = () =>
-  useSyncExternalStore(
-    (fn) => {
-      listeners.add(fn);
-      return () => listeners.delete(fn);
+const subscribe = (fn: () => void) => {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+};
+
+/** How the app looks and reads, the same in every space. */
+export const usePrefs = () => useSyncExternalStore(subscribe, () => prefs);
+
+export const SPACE_PREFS = Object.keys(spaceDefaults);
+export type SpacePrefsStore = ReturnType<typeof createSpacePrefs>;
+
+export function createSpacePrefs(storage: SpaceStorage) {
+  const { repo, ...saved } = read(storage.get(KEY));
+  let mine = pick(spaceDefaults, { ...(repo ? { repos: [repo] } : {}), ...saved });
+  const listening = new Set<() => void>();
+  return {
+    get: () => mine,
+    set(change: Partial<SpacePrefs>) {
+      mine = { ...mine, ...change };
+      storage.set(KEY, JSON.stringify({ ...read(storage.get(KEY)), ...mine }));
+      for (const fn of listening) fn();
     },
-    () => prefs,
-  );
+    subscribe(fn: () => void) {
+      listening.add(fn);
+      return () => {
+        listening.delete(fn);
+      };
+    },
+  };
+}
+
+/** What was chosen in the space around the component; `useSpace().prefs.set` changes it. */
+export function useSpacePrefs(): SpacePrefs {
+  const store = useContext(SpaceContext).prefs;
+  return useSyncExternalStore(store.subscribe, store.get);
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { SentAlert } from '../../shared/types';
-import { call, queryClient } from './api';
-import { navigate } from './router';
+import { call, entranceClient } from './entrance';
+import { addressNow, baseOf, openAddress } from './router';
 import { takeTapped } from './tapped';
 import { dismissSheets } from './ui/Sheet';
 import { toast } from './ui/Toast';
@@ -65,8 +65,8 @@ export function useNotifications(pushKey: string | undefined) {
 }
 
 function openItem(path: string) {
-  dismissSheets();
-  navigate(path);
+  if (baseOf(path) === baseOf(window.location.pathname)) dismissSheets();
+  openAddress(path);
 }
 
 async function openTapped() {
@@ -79,7 +79,7 @@ async function offerMissed(since: number) {
   const registration = await navigator.serviceWorker.ready;
   if (!(await registration.pushManager.getSubscription())) return;
   const waiting = new Set((await registration.getNotifications()).map((n) => n.tag));
-  const sent = await queryClient.fetchQuery({
+  const sent = await entranceClient.fetchQuery({
     queryKey: ['sentAlerts', since],
     queryFn: () => call<SentAlert[]>('GET', `/alerts?within=${Date.now() - since}`),
     retry: 3,
@@ -87,7 +87,7 @@ async function offerMissed(since: number) {
   });
   const [missed, ...others] = sent.filter((a) => !waiting.has(a.tag));
   if (!missed || others.length > 0) return;
-  if (missed.path === window.location.pathname + window.location.search) return;
+  if (missed.path === addressNow()) return;
   const onSelect = () => {
     toast.dismiss();
     openItem(missed.path);
