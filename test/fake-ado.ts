@@ -724,12 +724,12 @@ export function createFakeAdo(root: string, port = 0) {
     pipelines,
     boards,
     comment,
-    addThread(prId: number, author: RawIdentity, content: string) {
+    addThread(prId: number, author: RawIdentity, content: string, at = now()) {
       const thread: RawThread = {
         id: id(),
-        publishedDate: now(),
+        publishedDate: at,
         status: 'active',
-        comments: [comment(author, content)],
+        comments: [comment(author, content, 0, at)],
         threadContext: null,
       };
       state.threads.get(prId)?.push(thread);

@@ -11,7 +11,8 @@ type App = {
   boardAccess: (access: 'refused' | 'off' | 'reader') => Promise<unknown>;
   addTicket: (id: number, title: string) => Promise<unknown>;
   changeTicket: (id: number, fields: Record<string, string>) => Promise<unknown>;
-  addThread: (pr: number) => Promise<number>;
+  addThread: (pr: number, says?: string, hoursAgo?: number) => Promise<number>;
+  addReply: (pr: number, thread: number, says: string) => Promise<unknown>;
   open: (path: string) => Promise<Page>;
 };
 
@@ -77,7 +78,12 @@ export const test = base.extend<{ app: App; macApp: MacApp; problems: string[] }
       boardAccess: (access) => ask(`/boards?access=${access}`),
       addTicket: (id, title) => ask(`/ticket?${new URLSearchParams({ id: `${id}`, title })}`),
       changeTicket: (id, fields) => ask(`/change?${new URLSearchParams({ id: `${id}`, ...fields })}`),
-      addThread: async (pr) => Number(await (await ask(`/thread?pr=${pr}`)).text()),
+      addThread: async (pr, says = 'One more thing', hoursAgo = 0) => {
+        const asked = new URLSearchParams({ pr: `${pr}`, says, hoursAgo: `${hoursAgo}` });
+        return Number(await (await ask(`/thread?${asked}`)).text());
+      },
+      addReply: (pr, thread, says) =>
+        ask(`/reply?${new URLSearchParams({ pr: `${pr}`, thread: `${thread}`, says })}`),
       open: async (path) => {
         const [name = '', value = ''] = (await (await ask('/session')).text()).split('=');
         await context.addCookies([{ name, value, url }]);

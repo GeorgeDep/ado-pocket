@@ -295,6 +295,8 @@ priv fn settings(mut look: Look, mut v: ui.View<Msg>, s: State, room: f32) {
         switch_row(look, mut v, "space", "Hide whitespace", was.ignoreSpace, .Change { prefs: Prefs { ignoreSpace: !was.ignoreSpace, ..was.clone() } })
         rule(look, mut v, "line-b")
         switch_row(look, mut v, "split", "Side by side", was.split, .Change { prefs: Prefs { split: !was.split, ..was.clone() } })
+        rule(look, mut v, "line-c")
+        switch_row(look, mut v, "newest", "Newest comments first", was.newestFirst, .Change { prefs: Prefs { newestFirst: !was.newestFirst, ..was.clone() } })
     }
     v.col("app", boxed(look, mut v)) { mut v =>
         v.row("version", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 12.0, align: .Center }) { mut v =>

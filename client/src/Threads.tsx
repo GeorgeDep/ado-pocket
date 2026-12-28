@@ -377,6 +377,7 @@ export function NewCommentBox({
   suggestion,
   autoFocus,
   onDone,
+  onSent,
   storageKey,
 }: {
   pr: PrDetail;
@@ -384,6 +385,7 @@ export function NewCommentBox({
   suggestion?: string;
   autoFocus?: boolean;
   onDone?: () => void;
+  onSent?: (thread: number) => void;
   storageKey: string;
 }) {
   const guard = (e: Error) => {
@@ -426,7 +428,9 @@ export function NewCommentBox({
             disabled={!text || busy}
             onClick={() =>
               submit(async (content) => {
-                await call('POST', `/prs/${pr.id}/threads`, { anchor: draft.anchor, content }).catch(guard);
+                const body = { anchor: draft.anchor, content };
+                const { id } = await call<{ id: number }>('POST', `/prs/${pr.id}/threads`, body).catch(guard);
+                onSent?.(id);
                 await queryClient.invalidateQueries({ queryKey: ['pr', pr.id] });
                 onDone?.();
               })

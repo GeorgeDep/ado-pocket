@@ -1,0 +1,227 @@
+namespace pocket
+
+@derive(Copy)
+pub enum Talk { Box, Draft { at: u64 }, Thread { at: u64 }, Event { at: u64 } }
+
+/// A part of the conversation, from where the first one starts. `reply` is the height of the box for a reply at its end.
+pub struct TalkRow { pub key: str, pub top: f32, pub tall: f32, pub reply: f32 = 0.0 }
+
+pub struct TalkLook {
+    pub made: str = ""
+    pub wide: f32 = 0.0
+    pub drawn: Vec<TalkRow> = []
+    priv held: Vec<TalkRow> = []
+    priv held_for: str = ""
+    priv start: f32 = 0.0
+}
+
+/// A thread to bring into view once it is drawn: to the middle, or only as far as it takes.
+@derive(Copy)
+pub struct Reveal { pub pr: u64, pub thread: u64, pub middle: bool }
+
+priv const TALK_GAP: f32 = 12.0
+priv const EVENT: f32 = 20.0
+
+priv fn last_said(t: Thread) -> str { t.comments[t.comments.len() - 1].createdAt.clone() }
+
+/// Where each thread stands with the newest first. One that is there stays while someone reads, or a reply would take it from under their eyes.
+pub fn PrView.place_threads(mut p: PrView, reading: bool) {
+    let .Some(d) = p.detail.value.clone() else { return }
+    if !reading { p.places = std.Map.new<u64, str>() }
+    for t in d.threads { if !t.comments.is_empty() && p.places.lookup(t.id) is .None { p.places.insert(t.id, last_said(t)) } }
+}
+
+pub fn talk_in_order(p: PrView, d: PrDetail, newest: bool) -> Vec<Talk> {
+    let dated: Vec<(str, Talk)> = []
+    for i in 0..d.threads.len() {
+        let t = d.threads[i]
+        if t.comments.is_empty() { continue }
+        dated.push((if newest { p.places.lookup(t.id) ?? last_said(t) } else { t.comments[0].createdAt.clone() }, .Thread { at: i }))
+    }
+    for i in 0..d.timeline.len() { dated.push((d.timeline[i].at.clone(), .Event { at: i })) }
+    dated.sort_by({ a, b => a.0.cmp(b.0) })
+    let out: Vec<Talk> = [x.1 for x in dated]
+    for i in 0..p.drafts.len() { if p.drafts[i].anchor is .None { out.push(.Draft { at: i }) } }
+    if d.canEdit { out.push(.Box) }
+    if newest { out.reverse() }
+    out
+}
+
+pub fn threads_in_order(p: PrView, d: PrDetail, newest: bool) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for x in talk_in_order(p, d, newest) { if x is .Thread { at } { out.push(at) } }
+    out
+}
+
+priv fn talk_rows(mut look: Look, s: State, p: PrView, d: PrDetail, wide: f32) -> Vec<TalkRow> needs { Mac } {
+    let out: Vec<TalkRow> = []
+    let top: f32 = 0.0
+    for x in talk_in_order(p, d, s.prefs.newestFirst) {
+        let row = match x {
+            .Box => TalkRow { key: "new", top, tall: composer_height(mut look, s, "general:${d.id}", wide) }
+            .Draft { at } => TalkRow { key: "draft${p.drafts[at].id}", top, tall: draft_height(mut look, s, d, p.drafts[at], wide) }
+            .Thread { at } => {
+                let t = d.threads[at]
+                let area = "reply:${d.id}:${t.id}"
+                let reply: f32 = if s.writes(area) && thread_open(p, t) { composer_height(mut look, s, area, wide - 2.0) } else { 0.0 }
+                TalkRow { key: "thread${t.id}", top, tall: thread_height(mut look, s, p, d, t, wide, !(t.anchor is .None)), reply }
+            }
+            .Event { at } => TalkRow { key: "event${d.timeline[at].id}", top, tall: EVENT }
+        }
+        top += row.tall + TALK_GAP
+        out.push(move row)
+    }
+    out
+}
+
+priv fn State.talk_made(s: State, id: u64, wide: f32) -> str { "$id $wide ${s.prefs.newestFirst} ${s.prefs.size}" }
+
+pub fn draw_talk(mut look: Look, mut v: ui.View<Msg>, s: State, p: PrView, d: PrDetail, wide: f32) needs { Mac } {
+    look.spots.insert("talk", v.scope_id().child("timeline"))
+    look.talk.made = s.talk_made(d.id, wide)
+    look.talk.wide = wide
+    look.talk.drawn = talk_rows(mut look, s, p, d, wide)
+    v.col("timeline", ui.Box { w: .Fill, h: .Hug, gap: TALK_GAP }) { mut v =>
+        for x in talk_in_order(p, d, s.prefs.newestFirst) {
+            match x {
+                .Box => draw_composer(mut look, mut v, "new", s, "general:${d.id}", "Comment", wide, Ways { main: "Comment", other: "Add to review", other_how: .Review, cancel: false })
+                .Draft { at } => draw_draft(mut look, mut v, s, d, p.drafts[at], wide)
+                .Thread { at } => draw_thread(mut look, mut v, s, p, d, d.threads[at], wide, !(d.threads[at].anchor is .None))
+                .Event { at } => draw_event(mut look, mut v, s, d.timeline[at], wide)
+            }
+        }
+    }
+}
+
+priv fn event_icon(k: EventKind) -> str { match k { .vote => "eye", .push => "repo-push", .reviewers => "people", .status => "git-merge", .other => "eye" } }
+
+priv fn draw_event(mut look: Look, mut v: ui.View<Msg>, s: State, e: TimelineEvent, wide: f32) needs { Mac } {
+    v.row("event${e.id}", ui.Box { w: .Fill, h: .Fixed(EVENT), gap: 7.0, align: .Center, pad: inset(4.0, 0.0, 0.0, 0.0) }) { mut v =>
+        symbol(mut v, "icon", event_icon(e.kind), 14.0, look.p.muted)
+        let who = match e.actor { .Some(a) => a.name.clone(), .None => "" }
+        let age = s.clock.age(e.at)
+        if !who.is_empty() { say(mut v, "who", who, semibold(BODY), look.p.text) }
+        say(mut v, "text", look.widths.cut(e.text, regular(BODY), wide - 60.0 - look.widths.of(who, semibold(BODY)) - look.widths.of(age, regular(SMALL))), regular(BODY), look.p.muted)
+        say(mut v, "age", age, regular(SMALL), look.p.muted)
+    }
+}
+
+/// The part with the field `area`, which is empty when nobody writes.
+pub fn row_of(area: str) -> str {
+    let parts = area_parts(area)
+    if parts.len() < 2 { return "" }
+    match parts[0].clone() {
+        "general" => "new"
+        "reply" | "edit" | "draft" => if parts.len() < 3 { "" } else if parts[0] == "draft" { "draft${parts[2]}" } else { "thread${parts[2]}" }
+        _ => ""
+    }
+}
+
+priv fn TalkRow.field(r: TalkRow) -> f32 { if r.reply > 0.0 { r.top + r.tall - r.reply } else { r.top } }
+
+/// How far to scroll so that what someone writes in, or else the part at `eye`, stays where it is. `from` is the top of
+/// what is on screen; without an `eye` only a field is held.
+priv fn shift_of(was: [TalkRow], now: [TalkRow], area: str, from: f32, view: f32, eye: Option<f32>) -> f32 {
+    let writing = row_of(area)
+    let replies = area.starts_with("reply:")
+    if !writing.is_empty() {
+        if was.find_index({ r => r.key == writing }) is .Some(i) {
+            let at = if replies { was[i].field() } else { was[i].top }
+            if at >= from - was[i].tall && at < from + view {
+                let .Some(j) = now.find_index({ r => r.key == writing }) else { return 0.0 }
+                return (if replies { now[j].field() } else { now[j].top }) - at
+            }
+        }
+    }
+    let .Some(y) = eye else { return 0.0 }
+    let .Some(i) = was.find_index({ r => r.top + r.tall > y }) else { return 0.0 }
+    let .Some(j) = now.find_index({ r => r.key == was[i].key }) else { return 0.0 }
+    let folded = was[i].top < from && now[j].tall < was[i].tall
+    if folded { now[j].top + now[j].tall - was[i].top - was[i].tall } else { now[j].top - was[i].top }
+}
+
+/// Runs between two frames, so what is above can come, go or fold without a frame in which the rest has moved.
+pub fn hold_talk(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look: Look) needs { ui.WindowHost, Mac } {
+    let id: u64 = match s.pr { .Some(p) => if s.section is .prs && p.file is .None && p.reading is .None { p.id } else { 0 }, .None => 0 }
+    let list = look.spots.lookup_str("talk-list")
+    let column = look.spots.lookup_str("talk")
+    if !s.prefs.newestFirst { s.reveal = .None }
+    if !s.prefs.newestFirst || id == 0 || list is .None || column is .None || look.talk.made != s.talk_made(id, look.talk.wide) { s.scrolled = false; return }
+    let now: Vec<TalkRow> = []
+    if s.pr is .Some(p) { if p.detail.value is .Some(d) { now = talk_rows(mut look, s, p, d, look.talk.wide) } }
+    let same = look.talk.held_for == look.talk.made
+    let was = std.mem.replace(mut look.talk.held, [x.clone() for x in now])
+    look.talk.held_for = look.talk.made.clone()
+
+    let .Some(at) = r.find_slot(ui.app.MAIN) else { return }
+    let taken = r.take_slot(at)
+    let .Some(w) = move taken else { return }
+    let moved = false
+    if node_of(w.session.scene, list ?? ui.Id.none()) is .Some(i) { if node_of(w.session.scene, column ?? ui.Id.none()) is .Some(j) {
+        let list_id = w.session.scene.slab.v.decl.id[i]
+        let frame = w.session.scene.slab.laid.target[i]
+        let start = w.session.scene.slab.laid.target[j].y - frame.y
+        let y = w.session.scene.eph.scroll_of(list_id)
+        let above = if same { start - look.talk.start } else { 0.0 }
+        look.talk.start = start
+        let from = y - start + above
+        if s.scrolled && y <= 0.0 { edit(mut s.pr, { mut p => p.touched = false }) }
+        s.scrolled = y > 0.0
+        let (px, py) = (w.session.scene.eph.pointer_x, w.session.scene.eph.pointer_y)
+        let over = px >= frame.x && px < frame.x + frame.w && py >= frame.y && py < frame.y + frame.h
+        let eye = from + (if over && from + py - frame.y >= 0.0 { py - frame.y } else { frame.h / 2.0 })
+        let reads = y > 0.0 && eye >= 0.0
+        let by: f32 = if same { shift_of(was, now, s.typing(), from, frame.h, if reads { .Some(eye) } else { .None }) + (if reads { above } else { 0.0 }) } else { 0.0 }
+        let to = std.num.max(y + by, 0.0)
+        let most = to
+        if by == 0.0 { if s.reveal is .Some(x) { if x.pr == id {
+            if look.talk.drawn.find_index({ q => q.key == "thread${x.thread}" }) is .Some(k) {
+                let row = look.talk.drawn[k].clone()
+                let (top, end) = (start + row.top - TALK_GAP, start + row.top + row.tall + TALK_GAP)
+                let fits = row.tall + 2.0 * TALK_GAP <= frame.h
+                to = if !fits { top } else if x.middle { (top + end - frame.h) / 2.0 } else if top < y { top } else { std.num.max(y, end - frame.h) }
+                most = std.num.max(ui.engine.content_h_laid(w.session.scene.slab.v.decl, i, w.session.scene.slab.laid.target) - ui.engine.scroll_viewport_h(w.session.scene.slab.v.decl, i, frame), 0.0)
+                to = std.num.clamp(to, 0.0, most)
+                s.reveal = .None
+            }
+        } } }
+        if std.f32.abs(to - y) >= 0.5 {
+            let _ = w.session.scene.eph.scroll_by(list_id, to - y, most, w.session.scene.now_ns)
+            w.session.scene.scroll_moved = true
+            w.session.invalidate()
+            moved = true
+        }
+    } }
+    r.restore_slot(at, move w)
+    let waits = match s.reveal { .Some(x) => x.pr == id && now.find_index({ q => q.key == "thread${x.thread}" }) is .Some(_), .None => false }
+    if moved || waits { r.wake_now() }
+}
+
+priv fn laid_out(rows: [(str, f32)]) -> Vec<TalkRow> {
+    let out: Vec<TalkRow> = []
+    let top: f32 = 0.0
+    for x in rows { out.push(TalkRow { key: x.0.clone(), top, tall: x.1 }); top += x.1 + TALK_GAP }
+    out
+}
+
+test "what is read stays when something comes above it, and a thread that is resolved folds where its button was" {
+    let was = laid_out([("new", 100.0), ("thread3", 100.0), ("thread2", 600.0), ("thread1", 100.0)])
+    let more = laid_out([("new", 100.0), ("thread4", 80.0), ("thread3", 100.0), ("thread2", 600.0), ("thread1", 100.0)])
+    assert shift_of(was, more, "", 150.0, 400.0, .Some(350.0)) == 92.0
+    assert shift_of(was, more, "", 0.0, 400.0, .None) == 0.0
+    let longer = laid_out([("new", 100.0), ("thread3", 100.0), ("thread2", 660.0), ("thread1", 100.0)])
+    assert shift_of(was, longer, "", 400.0, 500.0, .Some(700.0)) == 0.0
+    let folded = laid_out([("new", 100.0), ("thread3", 100.0), ("thread2", 34.0), ("thread1", 100.0)])
+    assert shift_of(was, folded, "", 400.0, 500.0, .Some(800.0)) == -566.0
+    assert shift_of(was, folded, "", 200.0, 500.0, .Some(300.0)) == 0.0
+}
+
+test "a field in use stays, also at the very top and when an answer comes in above it" {
+    let was = laid_out([("new", 100.0), ("thread2", 200.0), ("thread1", 100.0)])
+    was[1].reply = 110.0
+    let now = laid_out([("new", 100.0), ("thread3", 80.0), ("thread2", 260.0), ("thread1", 100.0)])
+    now[2].reply = 110.0
+    assert shift_of(was, now, "reply:5:2", 0.0, 400.0, .None) == 152.0
+    assert shift_of(was, now, "general:5", 0.0, 400.0, .None) == 0.0
+    assert shift_of(was, now, "review:5", 0.0, 400.0, .None) == 0.0
+}

@@ -1185,3 +1185,60 @@ test "the menu of a ticket offers the columns that take it, the lanes and its pl
     comes(mut s, .Board { path: "/api/board" }, 200, a_split_board(ranked(1, 1), "", false))
     assert !s.can_move(1)
 }
+
+priv fn talk(id: u64, threads: str) -> str {
+    let d = detail(id, "\"canEdit\":true,$APPROVED")
+    let from = d.find("\"threads\":[") ?? 0
+    let to = d.find(",\"timeline\":[]") ?? 0
+    "${d[..from]}\"threads\":[$threads],\"timeline\":[{\"id\":9,\"kind\":\"push\",\"at\":\"2026-12-02T10:00:00Z\",\"actor\":$ANA,\"text\":\"pushed\"}]${d[to + 14..]}"
+}
+
+priv fn said(id: u64, days: [str]) -> str {
+    let all = [("{\"id\":$i,\"author\":$ANA,\"content\":\"![p$id](https://example.com/$id.png)\",\"createdAt\":\"2026-12-${days[i]}T10:00:00Z\",\"edited\":false,\"likes\":[],\"mine\":false}") for i in 0..days.len()]
+    "{\"id\":$id,\"status\":\"active\",\"comments\":[${std.text.join(all, ",")}]}"
+}
+
+priv fn in_talk(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.pr is .Some(p) { if p.detail.value is .Some(d) {
+        for x in talk_in_order(p, d, s.prefs.newestFirst) {
+            out.push(match x { .Box => "box", .Draft { at } => p.drafts[at].id.clone(), .Thread { at } => "${d.threads[at].id}", .Event { at } => "e${d.timeline[at].id}" })
+        }
+    } }
+    out
+}
+
+test "the newest comes first unless told otherwise, also with settings from before there was a choice" {
+    let old = try { std.json.decode<Prefs>("{\"theme\":\"nord\"}")? } catch { std.json.Bad { .. } => Prefs { newestFirst: false } }
+    assert old.newestFirst && old.theme == "nord"
+    let s = signed_in()
+    handle(mut s, .OpenPr { id: 5 })
+    comes(mut s, .Pr { id: 5 }, 200, talk(5, "${said(1, ["01", "04"])},${said(2, ["03"])}"))
+    comes(mut s, .Drafts { pr: 5 }, 200, "[{\"id\":\"d1\",\"anchor\":null,\"content\":\"One\"},{\"id\":\"d2\",\"anchor\":null,\"content\":\"Two\"}]")
+    assert in_talk(s) == ["box", "d2", "d1", "1", "2", "e9"]
+    open_gallery(mut s, "https://example.com/2.png")
+    assert [x.name.clone() for x in s.gallery.all] == ["p1", "p1", "p2"]
+    handle(mut s, .Change { prefs: Prefs { newestFirst: false, ..s.prefs.clone() } })
+    assert in_talk(s) == ["1", "e9", "2", "d1", "d2", "box"]
+}
+
+test "an answer brings its thread up, but not from under the eyes of who reads" {
+    let (before, after) = ("${said(1, ["01"])},${said(2, ["03"])}", "${said(1, ["01", "04"])},${said(2, ["03"])}")
+    let s = signed_in()
+    handle(mut s, .OpenPr { id: 5 })
+    comes(mut s, .Pr { id: 5 }, 200, talk(5, before))
+    assert in_talk(s) == ["box", "2", "e9", "1"]
+    s.scrolled = true
+    comes(mut s, .Pr { id: 5 }, 200, talk(5, after))
+    assert in_talk(s) == ["box", "2", "e9", "1"]
+    s.scrolled = false
+    comes(mut s, .Pr { id: 5 }, 200, talk(5, after))
+    assert in_talk(s) == ["box", "1", "2", "e9"]
+}
+
+test "a link to a comment on the whole pull request brings it into view" {
+    let s = signed_in()
+    handle(mut s, .OpenPath { path: "/pr/5?thread=2" })
+    comes(mut s, .Pr { id: 5 }, 200, talk(5, "${said(1, ["01"])},${said(2, ["03"])}"))
+    assert s.reveal is .Some(x) && x.thread == 2 && x.middle
+}

@@ -58,6 +58,7 @@ pub fn run_turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, mut look: 
         if n != g.badge { g.badge = n; let _ = try ui.desktop.set_dock_badge(if n > 0 { .Some("$n") } else { .None }) }
     }
     fit_size(mut r, mut s, look, mut g)
+    hold_talk(mut r, mut s, mut look)
     save(mut s, g)
     true
 }

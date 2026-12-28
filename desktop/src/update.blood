@@ -185,7 +185,7 @@ pub fn handle(mut s: State, move m: Msg) {
         .Call { call } => { foresee(mut s, call); s.call(call.clone()) }
         .Viewed { paths, on } => viewed(mut s, paths, on)
         .Vote { vote } => edit(mut s.pr, { mut p => p.vote = vote; p.voted = true })
-        .FoldThread { id, open } => edit(mut s.pr, { mut p => p.folds.insert(id, open); p.marks += 1 })
+        .FoldThread { id, open } => edit(mut s.pr, { mut p => p.folds.insert(id, open); p.touched = true; p.marks += 1 })
         .Pick { pick } => {
             s.over = .None
             s.swipe = .None
@@ -374,6 +374,9 @@ pub fn open_pr(mut s: State, id: u64) {
     let at = s.kept.find_index({ p => p.id == id })
     let view: Option<PrView> = match at { .Some(i) => s.kept.try_remove(i), .None => .None }
     s.pr = .Some(view ?? PrView { id })
+    s.scrolled = false
+    s.reveal = .None
+    edit(mut s.pr, { mut p => p.touched = false; p.place_threads(false) })
     s.swipe = .None
     s.finding = false
     s.texts.insert("find", "")
@@ -474,8 +477,10 @@ pub fn follow_focus(mut s: State) {
     let .Some(d) = p.detail.value else { return }
     let .Some(at) = d.threads.find_index({ t => t.id == id }) else { return }
     let anchor = d.threads[at].anchor.clone()
+    let pr = d.id
     edit(mut s.pr, { mut q => q.focus = .None; q.folds.insert(id, true); q.marks += 1 })
-    if anchor is .Some(a) { if a.side is .Some(side) { open_file(mut s, a.path, .Line { side, at: a.end }) } }
+    if anchor is .Some(a) { if a.side is .Some(side) { open_file(mut s, a.path, .Line { side, at: a.end }); return } }
+    s.reveal = .Some(Reveal { pr, thread: id, middle: true })
 }
 
 priv fn viewed(mut s: State, paths: Vec<str>, on: bool) {
