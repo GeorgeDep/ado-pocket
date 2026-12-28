@@ -16,47 +16,12 @@ cleanup() {
 trap cleanup EXIT
 
 app="$work/ADO Pocket.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources" "$work/icon.iconset" out
-blood pkg fetch
-blood build "${ENTRY:-pocket.main}" --release -o "$app/Contents/MacOS/ADO Pocket"
-strip -x "$app/Contents/MacOS/ADO Pocket"
-
-sips -s format png assets/icon.svg --out "$work/icon.png" > /dev/null
-for size in 16 32 128 256 512; do
-  sips -z $size $size "$work/icon.png" --out "$work/icon.iconset/icon_${size}x$size.png" > /dev/null
-  sips -z $((size * 2)) $((size * 2)) "$work/icon.png" --out "$work/icon.iconset/icon_${size}x$size@2x.png" > /dev/null
-done
-iconutil -c icns "$work/icon.iconset" -o "$app/Contents/Resources/icon.icns"
-cp assets/icons.ttf NOTICE "$app/Contents/Resources/"
-cp engine/ado-pocket-engine "$app/Contents/Helpers/"
-cp -R engine/web "$app/Contents/Resources/web"
-
-cat > "$app/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleIdentifier</key><string>io.github.suppa-duppa-labs.ado-pocket</string>
-  <key>CFBundleName</key><string>ADO Pocket</string>
-  <key>CFBundleDisplayName</key><string>ADO Pocket</string>
-  <key>CFBundleExecutable</key><string>ADO Pocket</string>
-  <key>CFBundleIconFile</key><string>icon</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleShortVersionString</key><string>$version</string>
-  <key>CFBundleVersion</key><string>$version</string>
-  <key>LSMinimumSystemVersion</key><string>15.0</string>
-  <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
-  <key>NSHighResolutionCapable</key><true/>
+mkdir -p out
+CARRIES_ENGINE=yes EXTRA_INFO='
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleURLName</key><string>io.github.suppa-duppa-labs.ado-pocket</string>
     <key>CFBundleURLSchemes</key><array><string>ado-pocket</string></array>
-  </dict></array>
-  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>${EXTRA_INFO:-}
-</dict>
-</plist>
-PLIST
-plutil -lint "$app/Contents/Info.plist" > /dev/null
+  </dict></array>'"${EXTRA_INFO:-}" scripts/bundle.sh "$app" "$version" io.github.suppa-duppa-labs.ado-pocket
 
 if [ -n "${SIGNING_KEY:-}" ]; then
   password=$(cat "$SIGNING_PASSWORD_FILE")
