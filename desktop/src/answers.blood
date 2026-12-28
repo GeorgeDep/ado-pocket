@@ -26,7 +26,8 @@ pub fn answer(mut s: State, ask: Ask, status: i32, body: [u8]) {
             if !x.signedIn { s.leave("You were signed out"); return }
             if x.azure == "ok" { s.azure = .None }
             s.session = .Some(x.clone())
-        } else { s.why = problem(status, body) }
+            s.resume_ticket()
+        } else { s.why = problem(status, body); s.resume_ticket() }
         .Repos => if read<Vec<Repo>>(status, body) is .Some(x) { s.repos = x.clone() }
         .Pipelines => if read<Vec<Pipeline>>(status, body) is .Some(x) { s.pipelines = x.clone() }
         .Prs { status: which, skip } => prs_came(mut s, which, skip, status, body)
@@ -77,7 +78,7 @@ pub fn answer(mut s: State, ask: Ask, status: i32, body: [u8]) {
         .Runs { view, more } => runs_came(mut s, view, more, status, body)
         .Environments => { let _ = settle(mut s.environments, status, body) }
         .Parameters { key } => { let come = unloaded<Vec<Parameter>>(); let _ = settle(mut come, status, body); s.parameters.insert(key.clone(), move come) }
-        .Teams => if read<Vec<Team>>(status, body) is .Some(x) { teams_came(mut s, x) }
+        .Teams => { if read<Vec<Team>>(status, body) is .Some(x) { teams_came(mut s, x) }; s.resume_ticket() }
         .Board { path } => board_came(mut s, path, status, body)
         .Ticket { path } => ticket_came(mut s, path, status, body)
         .Moved { n } => move_came(mut s, n, status, body)
@@ -112,6 +113,7 @@ pub fn answer(mut s: State, ask: Ask, status: i32, body: [u8]) {
         .Feed => feed_came(mut s, status, body)
         .Azure => match read<AzurePrompt>(status, body) { .Some(p) => s.azure = .Some(p.clone()), .None => s.say(problem(status, body), true) }
         .Linked => linked(mut s, status, body)
+        .LinkedTicket { id } => linked_ticket(mut s, id, status, body)
         .Picture { .. } | .Silent => {}
         .Done { call } => done(mut s, call, status, body)
     }

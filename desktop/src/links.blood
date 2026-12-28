@@ -4,8 +4,10 @@ namespace pocket
 @derive(Eq)
 pub struct AzureLink {
     pub address: str
-    /// The organization and project it belongs to, as `acme/Web Shop`.
+    /// The organization and project it belongs to, as `acme/Web Shop`; only the organization for a ticket's address without a project.
     pub home: str
+    /// The ticket it names; 0 when it names none.
+    pub ticket: u64 = 0
     /// Where the app shows it, and the request that reads it; empty when the app has no screen for it.
     pub path: str = ""
     pub api: str = ""
@@ -13,6 +15,8 @@ pub struct AzureLink {
 
 priv const OWN: str = "ado-pocket"
 priv const FORMER: str = ".visualstudio.com"
+/// The pages that open a ticket over themselves.
+priv const LISTS: Vec<str> = ["_boards/board", "_backlogs/backlog", "_sprints/taskboard", "_sprints/backlog"]
 /// How soon an address given to the browser counts as having been handed straight back.
 priv const BOUNCE: i64 = 3_000
 
@@ -33,14 +37,11 @@ pub fn azure_link(typed: str) -> Option<AzureLink> {
         else { return .None }
     if organization.is_empty() || organization.contains(".") { return .None }
     let link = AzureLink { address: "https://$rest", home: organization.clone() }
-    let steps: Vec<str> = []
-    for i in from..parts.len() {
-        let step = ""
-        let read = try { std.url.decode_segment(parts[i], mut step)?; true } catch { _ => false }
-        if !read { return .None }
-        if !step.is_empty() { steps.push(step) }
-    }
+    let .Some(steps) = steps_of(parts, from) else { return .None }
     if steps.is_empty() { return .Some(link) }
+    link.ticket = ticket_at(steps, query)
+    if link.ticket > 0 { link.path = "/items/${link.ticket}"; link.api = "/api/tickets/${link.ticket}?team=" }
+    if steps[0].lower() == "_workitems" { return .Some(link) }
     // Azure DevOps leaves the project out of the address of a repository with the same name.
     if steps[0].lower() == "_git" && steps.len() > 1 { let _ = try steps.insert(0, steps[1].clone()) }
     link.home = "$organization/${steps[0]}"
@@ -54,6 +55,41 @@ pub fn azure_link(typed: str) -> Option<AzureLink> {
         if id > 0 { link.path = run_path(id, param(query, "t").lower()); link.api = "/api/runs/$id" }
     }
     .Some(link)
+}
+
+priv fn steps_of(parts: Vec<str>, from: u64) -> Option<Vec<str>> {
+    let steps: Vec<str> = []
+    for i in from..parts.len() {
+        let step = ""
+        let read = try { std.url.decode_segment(parts[i], mut step)?; true } catch { _ => false }
+        if !read { return .None }
+        if !step.is_empty() { steps.push(step) }
+    }
+    .Some(steps)
+}
+
+/// The ticket named by the steps of an address after its organization: by its own page, or open over a list.
+priv fn ticket_at(steps: Vec<str>, query: str) -> u64 {
+    let at: u64 = if !steps.is_empty() && steps[0].lower() == "_workitems" { 0 } else { 1 }
+    if steps.len() <= at { return 0 }
+    let page = steps[at].lower()
+    let view = if steps.len() > at + 1 { steps[at + 1].lower() } else { "" }
+    let id = if page == "_workitems" && view == "edit" && steps.len() == at + 3 { steps[at + 2].clone() }
+        else if page == "_workitems" && view.is_empty() { param(query, "id") }
+        else if LISTS.contains("$page/$view") { param(query, "workitem") }
+        else { "" }
+    std.text.parse_u64(id) ?? 0
+}
+
+/// The ticket an address of this organization names; 0 when it names none.
+pub fn State.ticket_in(s: State, url: str) -> u64 {
+    let own = match s.session { .Some(x) => x.adoUrl.clone(), .None => "" }
+    let from: u64 = if url.starts_with("/") { 0 } else if !own.is_empty() && url.lower().starts_with("${own.lower()}/") { own.len() } else { return 0 }
+    let whole = url[from..url.find("#") ?? url.len()].clone()
+    let mark = whole.find("?") ?? whole.len()
+    let query = if mark < whole.len() { whole[mark + 1..].clone() } else { "" }
+    let route = whole[0..mark].clone()
+    match steps_of([p.clone() for p in route.split("/")], 0) { .Some(steps) => ticket_at(steps, query), .None => 0 }
 }
 
 priv fn param(query: str, name: str) -> str { std.url.query_param(query, name) ?? "" }
@@ -75,12 +111,15 @@ priv fn run_path(id: u64, step: str) -> str {
 
 /// Whether the link is of the project on screen; `.None` until a server has said which one it shows.
 priv fn State.is_home(s: State, link: AzureLink) -> Option<bool> {
-    if s.is_local() {
-        let p = s.prefs
-        return .Some(std.text.eq_fold(link.home, "${p.organization}/${p.project}") || std.text.eq_fold(link.home, "${p.organization}/${p.projectId}"))
-    }
-    if s.home.is_empty() { .None } else { .Some(std.text.eq_fold(link.home, s.home)) }
+    let p = s.prefs
+    let homes: Vec<str> = if s.is_local() { ["${p.organization}/${p.project}", "${p.organization}/${p.projectId}"] } else { [if s.home.is_empty() && link.ticket > 0 { s.named_home() } else { s.home.clone() }] }
+    if homes[0].is_empty() { return .None }
+    let whole = link.home.contains("/")
+    .Some(homes.find_index({ h => std.text.eq_fold(link.home, if whole { h.clone() } else { h[0..h.find("/") ?? h.len()].clone() }) }) is .Some(_))
 }
+
+priv fn State.project_url(s: State) -> str { match s.session { .Some(x) => x.projectUrl.clone(), .None => "" } }
+priv fn State.named_home(s: State) -> str { match azure_link(s.project_url()) { .Some(x) => x.home.clone(), .None => "" } }
 
 /// A link from another app, which any website can make: it only ever opens a screen or goes on to the browser.
 pub fn arrive(mut s: State, url: str) {
@@ -93,6 +132,7 @@ pub fn arrive(mut s: State, url: str) {
 
 pub fn State.follow_link(mut s: State) {
     let .Some(link) = s.link.clone() else { return }
+    if link.ticket > 0 { s.follow_ticket(link); return }
     match s.is_home(link) {
         .Some(home) => {
             s.link = .None
@@ -100,6 +140,36 @@ pub fn State.follow_link(mut s: State) {
         }
         .None => s.net.ask(.Linked, "GET", link.api)
     }
+}
+
+/// A ticket opens only once its answer says that it exists, may be read and is of the project on screen.
+priv fn State.follow_ticket(mut s: State, link: AzureLink) {
+    let home = s.is_home(link)
+    if home != .Some(false) {
+        let ready = s.session is .Some(_) && s.has_board()
+        if !ready && (s.net.asking("/api/session") || s.net.asking("/api/boards")) { return }
+        if ready && home == .Some(true) {
+            if !s.net.asking(link.api) { s.net.ask(.LinkedTicket { id: link.ticket }, "GET", link.api) }
+            return
+        }
+    }
+    s.link = .None
+    s.browse(link.address)
+}
+
+/// Goes on with a link to a ticket that waited for the session or the teams.
+pub fn State.resume_ticket(mut s: State) { if s.link.clone() is .Some(link) { if link.ticket > 0 { s.follow_ticket(link) } } }
+
+pub fn linked_ticket(mut s: State, id: u64, status: i32, body: [u8]) {
+    let .Some(link) = s.link.clone() else { return }
+    if link.ticket != id { return }
+    s.link = .None
+    let project = s.project_url().lower()
+    let ours = match read<Ticket>(status, body) { .Some(t) => !project.is_empty() && t.url.lower().starts_with("$project/"), .None => false }
+    if !ours || !s.has_board() { s.browse(link.address); return }
+    s.orders.push(.Show)
+    open_path(mut s, link.path)
+    ticket_came(mut s, s.ticket_path(id), status, body)
 }
 
 /// A server only names its project in the addresses of what it shows.
@@ -117,7 +187,7 @@ pub fn follow_in_app(mut s: State, url: str) {
     let ticket = s.ticket_in(url)
     if ticket > 0 && s.has_board() { open_ticket(mut s, ticket); return }
     if url.starts_with("/") { if s.session is .Some(x) { s.browse("${x.adoUrl}$url") }; return }
-    if azure_link(url) is .Some(link) { if !link.path.is_empty() && s.is_home(link) == .Some(true) { open_path(mut s, link.path); return } }
+    if azure_link(url) is .Some(link) { if link.ticket == 0 && !link.path.is_empty() && s.is_home(link) == .Some(true) { open_path(mut s, link.path); return } }
     s.browse(url)
 }
 

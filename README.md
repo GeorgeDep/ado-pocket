@@ -59,19 +59,23 @@ Closing the window leaves it running for notifications; quit it with ⌘Q.
 
 ## Open links in the Mac app
 
-With [Finicky](https://github.com/johnste/finicky) as the default browser, links to pull requests and pipeline runs open in ADO Pocket.
+With [Finicky](https://github.com/johnste/finicky) as the default browser, links to pull requests, pipeline runs and tickets open in ADO Pocket.
+Finicky is optional.
 Put this in `~/.finicky.js`, with your organization for `acme` and your browser for `Safari`:
 
 ```js
 const pocket = 'io.github.suppa-duppa-labs.ado-pocket';
 const shown =
   /^https:\/\/(dev\.azure\.com\/acme|acme\.visualstudio\.com)\/.*\/(pullrequest\/\d|_build\/(results|index)\?)/i;
+const ticket =
+  /^https:\/\/(dev\.azure\.com\/acme|acme\.visualstudio\.com)\/([^?#]*\/)?(_workitems\/edit\/\d+\/?([?#]|$)|_workitems\/?\?([^#]*&)?id=\d|_(boards\/board|backlogs\/backlog|sprints\/(taskboard|backlog))\/[^?#]*\?([^#]*&)?workitem=\d)/i;
 
 export default {
   defaultBrowser: 'Safari',
   handlers: [
     {
-      match: (url, { opener }) => shown.test(url.href) && opener?.bundleId !== pocket,
+      match: (url, { opener }) =>
+        (shown.test(url.href) || ticket.test(url.href)) && opener?.bundleId !== pocket,
       browser: pocket,
     },
   ],

@@ -103,19 +103,6 @@ pub fn ticket_came(mut s: State, path: str, status: i32, body: [u8]) {
     let .Some(t) = s.ticket else { return }
     if path != s.ticket_path(t.id) { return }
     edit(mut s.ticket, { mut t => let _ = settle(mut t.detail, status, body) })
-    if read<Linked>(status, body) is .Some(x) { s.learn(x.url) }
-}
-
-/// The ticket an address of this organization names; 0 when it names none.
-pub fn State.ticket_in(s: State, url: str) -> u64 {
-    let own = match s.session { .Some(x) => x.adoUrl.clone(), .None => "" }
-    let from: u64 = if url.starts_with("/") { 0 } else if !own.is_empty() && url.lower().starts_with("${own.lower()}/") { own.len() } else { return 0 }
-    let end = std.num.min(url.find("?") ?? url.len(), url.find("#") ?? url.len())
-    let route = url[from..end].clone()
-    let parts = [p.clone() for p in route.split("/") if !p.is_empty()]
-    let at = parts.find_index({ p => p.lower() == "_workitems" }) ?? 9
-    if at > 1 || parts.len() != at + 3 || parts[at + 1].lower() != "edit" { return 0 }
-    std.text.parse_u64(parts[at + 2]) ?? 0
 }
 
 pub fn State.board_name(s: State) -> str {

@@ -158,6 +158,7 @@ export type Session = {
   me: Person | null;
   azure: 'ok' | 'expired';
   adoUrl: string;
+  projectUrl: string;
   pushKey: string;
 };
 
