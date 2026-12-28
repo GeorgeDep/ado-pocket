@@ -345,12 +345,15 @@ export type TicketPr = Pick<PrSummary, 'id' | 'title' | 'status' | 'isDraft'> & 
   url: string | null;
   link: string;
 };
-export type TicketComment = Pick<Comment, 'id' | 'author' | 'content' | 'createdAt'>;
+/** `editable` is false for HTML that Markdown cannot hold, which editing here would change. */
+export type TicketComment = Omit<Comment, 'likes'> & { editable: boolean };
+export type SavedTicketComment = { comment: TicketComment; mentions: Record<string, string> };
 export type Ticket = TicketRef & {
   column: string | null;
   assignee: Person | null;
   texts: { name: string; content: string }[];
   comments: TicketComment[];
+  canComment: boolean;
   parent: TicketRef | null;
   children: TicketRef[];
   prs: TicketPr[];

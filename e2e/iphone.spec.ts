@@ -691,6 +691,38 @@ test('a refresh of the board keeps the card someone looks at in place', async ({
   expect(Math.abs(((await card.boundingBox())?.y ?? 0) - (before?.y ?? 0))).toBeLessThanOrEqual(1);
 });
 
+test('writes on a ticket without looking for the box, with its button above the keyboard', async ({
+  app,
+}) => {
+  const page = await app.open('/items/4322');
+  const talk = here(page).locator('.ticket-talk');
+  await here(page).getByRole('button', { name: '9 comments' }).tap();
+  const field = talk.getByRole('textbox', { name: 'Comment' });
+  await expect(field).toBeInViewport({ ratio: 1 });
+  await here(page)
+    .locator('.scroll')
+    .last()
+    .evaluate((el) => el.scrollBy(0, -330));
+  await field.tap();
+  const covered = await page.evaluate(() => {
+    const viewport = window.visualViewport as VisualViewport;
+    const height = window.innerHeight - 336;
+    Object.defineProperty(viewport, 'height', { value: height });
+    viewport.dispatchEvent(new Event('resize'));
+    return height;
+  });
+  await field.fill('From my phone');
+  const button = talk.getByRole('button', { name: 'Comment', exact: true }).first();
+  const bottom = async () => {
+    const { y = 0, height = 0 } = (await button.boundingBox()) ?? {};
+    return y + height;
+  };
+  await expect.poll(bottom).toBeLessThanOrEqual(covered);
+  await button.tap();
+  await expect(talk.locator('article').first()).toContainText('From my phone');
+  await expect(page.locator('.ticket-pane, .resizer:visible')).toHaveCount(0);
+});
+
 test('the board and a ticket fit the width of every phone', async ({ app }) => {
   const page = await app.open('/board');
   const tabs = page.locator('.tab-bar').getByRole('tab');
@@ -699,6 +731,7 @@ test('the board and a ticket fit the width of every phone', async ({ app }) => {
     for (const [path, inside] of [
       ['/board', '.card'],
       ['/items/4321', '.ticket > *, .detail li > *, .comment > *'],
+      ['/items/4322', '.ticket > *, .comment > *, .comment .markdown > *'],
     ] as const) {
       await page.goto(app.url + path);
       await expect(here(page).locator(inside).first()).toBeVisible();

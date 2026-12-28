@@ -1323,16 +1323,17 @@ button.failed-tests-more:hover {
 }
 .board-head {
   display: flex;
-  align-items: stretch;
+  flex-wrap: wrap;
   flex: none;
-  height: 34px;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
+.board-head > :first-child {
+  flex: 1 0 auto;
+}
 .board-head .side-tabs {
   --right: 0px;
-  height: 100%;
-  border-right: 1px solid var(--line);
+  height: 33px;
   border-bottom: 0;
 }
 .board-tools {
@@ -1341,14 +1342,19 @@ button.failed-tests-more:hover {
   gap: 8px;
 }
 .board-head .board-tools {
-  flex: 1;
+  flex: 9999 1 270px;
   justify-content: flex-end;
   min-width: 0;
+  height: 34px;
+  margin: -1px 0 0 -1px;
+  border: solid var(--line);
+  border-width: 1px 0 0 1px;
   padding: 0 calc(var(--edge) + var(--right)) 0 var(--edge);
 }
 .board-head .search {
-  flex: 0 1 260px;
+  flex: 1 1 92px;
   min-width: 92px;
+  max-width: 260px;
   height: 26px;
 }
 .board-tools .segmented {
@@ -1552,8 +1558,15 @@ button.failed-tests-more:hover {
   background: var(--color);
 }
 .ticket-pane {
-  flex: 0 0 clamp(430px, 44%, 760px);
+  flex: 0 0 clamp(430px, var(--asked, min(44%, 760px)), max(430px, min(100% - 300px, 1270px)));
   border-left: 1px solid var(--line);
+  container: panel / inline-size;
+}
+.ticket-pane > .resizer {
+  inset: 0 auto 0 -4px;
+}
+.ticket-pane > .scroll {
+  container: talk / size;
 }
 .ticket-head {
   display: flex;
@@ -1594,8 +1607,110 @@ button.failed-tests-more:hover {
   margin: 20px 0 8px;
   font-size: var(--text-large);
 }
+.conversation.ticket {
+  display: flex;
+  flex-direction: column;
+}
+.ticket-story,
+.ticket-talk {
+  min-width: 0;
+}
+.ticket-talk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  grid-auto-rows: max-content;
+  margin-top: 6px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  container: comments / inline-size;
+}
+.ticket-story > .conversation-main:last-child {
+  margin-bottom: 14px;
+}
+.ticket-talk > h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-large);
+}
+.ticket-talk .comment {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 10px;
+}
+.ticket-talk .comment-head strong {
+  min-width: 0;
+}
+.ticket-talk .comment-head time {
+  flex: none;
+}
+.ticket-talk .comment-main {
+  grid-column: 2;
+}
+.ticket .markdown pre {
+  white-space: pre-wrap;
+}
+.ticket .markdown :is(th, td) {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.to-talk {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: auto;
+  min-width: 28px;
+  padding: 0 6px;
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+@container comments (max-width: 30rem) {
+  .ticket-talk .comment-main {
+    grid-column: 1 / -1;
+    padding-top: 4px;
+  }
+  .ticket-talk .markdown :is(th, td) {
+    padding: 5px 6px;
+    font-size: var(--text-small);
+  }
+}
+@media not ((hover: none) and (max-height: 500px)) {
+  @container panel (min-width: 56rem) {
+    .ticket-pane .to-talk {
+      display: none;
+    }
+  }
+  @container talk (min-width: 56rem) {
+    .conversation.ticket:has(> .ticket-talk) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) clamp(340px, 42%, 540px);
+      grid-template-areas: none;
+      gap: 0;
+      max-width: none;
+      padding: 0;
+    }
+    .ticket-story {
+      padding: 20px 24px 48px calc(var(--inset) + var(--left));
+    }
+    .ticket-talk {
+      position: sticky;
+      top: 0;
+      align-content: start;
+      height: 100cqh;
+      margin: 0;
+      padding: 20px calc(var(--inset) + var(--right)) 48px 24px;
+      border-top: 0;
+      border-left: 1px solid var(--line);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+  }
+}
 @media (max-width: 1099px) {
-  .board:has(+ .ticket-pane) {
+  .board:has(+ .ticket-pane),
+  .ticket-pane > .resizer {
     display: none;
   }
   .ticket-pane {
@@ -2368,6 +2483,13 @@ button.failed-tests-more:hover {
   background: var(--bg);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
 }
+.mentions[data-below] {
+  top: calc(100% - 46px);
+  bottom: auto;
+}
+[data-keyboard] .conversation {
+  padding-bottom: calc(32px + var(--keyboard));
+}
 
 /* Conversation */
 
@@ -2636,6 +2758,7 @@ button.failed-tests-more:hover {
 }
 .picture {
   display: inline-block;
+  vertical-align: top;
   max-width: 100%;
   cursor: zoom-in;
   border-radius: 6px;
@@ -3323,6 +3446,10 @@ select:focus-visible {
   width: 44px;
   height: 44px;
   color: var(--text);
+}
+.nav-bar .to-talk {
+  width: auto;
+  font-size: var(--text-body);
 }
 .nav-bar .icon-button:hover {
   background: none;

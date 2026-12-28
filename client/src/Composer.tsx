@@ -1,5 +1,6 @@
 import { FileDiffIcon, ImageIcon } from '@primer/octicons-react';
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { suggestionBlock, suggestionsIn } from '../../shared/suggestions';
 import type { Person } from '../../shared/types';
 import { call, usePeople } from './api';
@@ -9,8 +10,11 @@ import { toast } from './ui/Toast';
 
 const MENTION_AT_END = /(?:^|\s)@([\p{L}][\p{L} .'-]{0,30})?$/u;
 
+const BAR = 46;
+
 type Props = {
-  prId: number;
+  /** What is written about, as the path its pictures are sent under. */
+  subject: `/prs/${number}` | `/tickets/${number}`;
   storageKey: string;
   placeholder: string;
   people: Person[];
@@ -27,6 +31,9 @@ const saved = {
   write: (key: string, value: string) =>
     value ? localStorage.setItem(`text:${key}`, value) : localStorage.removeItem(`text:${key}`),
 };
+
+export const isUnsent = (storageKey: string) => saved.read(storageKey) !== null;
+export const forgetUnsent = (storageKey: string) => saved.write(storageKey, '');
 
 export function toNames(content: string, mentions: Record<string, string>): string {
   return content.replace(/@<([0-9A-F-]{36})>/gi, (raw, id: string) => {
@@ -48,9 +55,30 @@ function toIds(text: string, people: Person[]): string {
     .join('\n');
 }
 
+function fit(el: HTMLTextAreaElement) {
+  el.style.height = 'auto';
+  if (el.value) el.style.height = `${el.scrollHeight + 2}px`;
+}
+
+/** A phone only keeps the line that is written in sight, and not the button below it. */
+function useAboveKeyboard(box: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const show = () => {
+      const el = box.current;
+      if (!el?.contains(document.activeElement)) return;
+      const hidden = el.getBoundingClientRect().bottom - (viewport.offsetTop + viewport.height);
+      if (hidden > 0) el.closest('.scroll')?.scrollBy(0, hidden + 8);
+    };
+    viewport.addEventListener('resize', show);
+    return () => viewport.removeEventListener('resize', show);
+  }, [box]);
+}
+
 export function Composer(props: Props) {
   const {
-    prId,
+    subject,
     storageKey,
     placeholder,
     people,
@@ -68,25 +96,44 @@ export function Composer(props: Props) {
   const area = useRef<HTMLTextAreaElement>(null);
   const { size } = usePrefs();
   const picker = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const fitted = useRef(0);
+  const sending = useRef(false);
 
   const update = (value: string) => {
     setText(value);
     saved.write(storageKey, value === initial ? '' : value);
   };
   useLayoutEffect(() => {
+    if (area.current) fit(area.current);
+  }, [text, size]);
+  useLayoutEffect(() => {
     const el = area.current;
     if (!el) return;
-    el.style.height = 'auto';
-    if (text) el.style.height = `${el.scrollHeight + 2}px`;
-  }, [text, size]);
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === fitted.current) return;
+      fitted.current = el.clientWidth;
+      fit(el);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  useAboveKeyboard(box);
 
+  const written = () => area.current?.value ?? saved.read(storageKey) ?? initial;
+  const replace = (from: number, to: number, piece: string) => {
+    const el = area.current;
+    const now = written();
+    flushSync(() => update(now.slice(0, from) + piece + now.slice(to)));
+    el?.focus();
+    el?.setSelectionRange(from + piece.length, from + piece.length);
+  };
   const insert = (piece: string) => {
     const el = area.current;
-    const at = el?.selectionStart ?? text.length;
-    const before = text.slice(0, at);
-    const gap = before && !before.endsWith('\n') ? '\n' : '';
-    update(`${before}${gap}${piece}\n${text.slice(el?.selectionEnd ?? at)}`);
-    el?.focus();
+    const now = written();
+    const from = el?.selectionStart ?? now.length;
+    const gap = from > 0 && now[from - 1] !== '\n' ? '\n' : '';
+    replace(from, el?.selectionEnd ?? from, `${gap}${piece}\n`);
   };
   const upload = async (files: File[]) => {
     const images = files.filter((f) => f.type.startsWith('image/'));
@@ -95,7 +142,7 @@ export function Composer(props: Props) {
       try {
         const { url } = await call<{ url: string }>(
           'POST',
-          `/prs/${prId}/attachments?name=${encodeURIComponent(file.name || 'image.png')}`,
+          `${subject}/attachments?name=${encodeURIComponent(file.name || 'image.png')}`,
           file,
         );
         insert(`![](${url})`);
@@ -115,34 +162,30 @@ export function Composer(props: Props) {
   const mention = (p: Person) => {
     const el = area.current;
     if (!el || query === null) return;
-    const at = el.selectionStart - query.length;
     picked.current.push(p);
-    const next = `${text.slice(0, at)}${p.name} ${text.slice(el.selectionStart)}`;
-    update(next);
+    replace(el.selectionStart - query.length, el.selectionStart, `${p.name} `);
     setQuery(null);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(at + p.name.length + 1, at + p.name.length + 1);
-    });
   };
   const submit = async (fn: Submit) => {
     const content = toIds(text.trim(), [...picked.current, ...people]);
-    if (busy || uploading > 0) return;
+    if (sending.current || uploading > 0) return;
+    sending.current = true;
     setBusy(true);
     try {
       await fn(content);
       saved.write(storageKey, '');
       setText('');
     } catch {
-      setBusy(false);
-      return;
+      // Whoever sends it tells why it failed, and the text stays.
     }
+    sending.current = false;
     setBusy(false);
   };
 
   return (
     <div
       className="composer"
+      ref={box}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
@@ -241,9 +284,17 @@ function Mentions({
     .filter((p, i, all) => all.findIndex((o) => o.id === p.id) === i)
     .filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()))
     .slice(0, 6);
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = list.current;
+    const above = el?.parentElement?.getBoundingClientRect();
+    const around = el?.closest('.scroll, .ticket-talk, .sheet-body, .diff-scroll')?.getBoundingClientRect();
+    if (el && above && around)
+      el.toggleAttribute('data-below', above.bottom - around.top < el.offsetHeight + BAR);
+  });
   if (matches.length === 0) return null;
   return (
-    <div className="mentions menu-rows">
+    <div className="mentions menu-rows" ref={list}>
       {matches.map((p) => (
         <button key={p.id} type="button" onPointerDown={(e) => e.preventDefault()} onClick={() => onPick(p)}>
           <Avatar person={p} />

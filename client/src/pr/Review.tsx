@@ -70,7 +70,7 @@ export function ReviewForm({ pr, myVote, onDone }: { pr: PrDetail; myVote: Vote;
         </div>
       )}
       <Composer
-        prId={pr.id}
+        subject={`/prs/${pr.id}`}
         storageKey={`review:${pr.id}`}
         placeholder="Comment"
         people={peopleIn(pr)}
