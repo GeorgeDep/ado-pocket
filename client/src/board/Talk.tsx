@@ -5,12 +5,11 @@ import { useTicketComments } from '../api';
 import { Composer, forgetUnsent, isUnsent, toNames } from '../Composer';
 import { ago, fullDate } from '../format';
 import { Markdown } from '../Markdown';
+import { usePrefs } from '../prefs';
 import { useKept } from '../turning';
 import { Avatar } from '../ui/bits';
 import { Menu } from '../ui/Menu';
 import { dismissSheet, Sheet } from '../ui/Sheet';
-
-const NEWEST_FIRST = true;
 
 const peopleIn = ({ comments, assignee, mentions }: Ticket): Person[] => {
   const all = [
@@ -24,6 +23,7 @@ const peopleIn = ({ comments, assignee, mentions }: Ticket): Person[] => {
 export function TicketTalk({ ticket }: { ticket: Ticket }) {
   const { id, comments, canComment } = ticket;
   const { add } = useTicketComments(id);
+  const { newestFirst } = usePrefs();
   if (comments.length === 0 && !canComment) return null;
   const box = canComment && (
     <Composer
@@ -39,17 +39,17 @@ export function TicketTalk({ ticket }: { ticket: Ticket }) {
     />
   );
   return (
-    <section className="ticket-talk">
+    <section className="ticket-talk" data-newest={newestFirst || undefined}>
       <h2>Comments {comments.length > 0 && <span className="count">{comments.length}</span>}</h2>
-      {NEWEST_FIRST && box}
+      {newestFirst && box}
       {comments.length > 0 && (
         <div className="thread">
-          {(NEWEST_FIRST ? comments.toReversed() : comments).map((c) => (
+          {(newestFirst ? comments.toReversed() : comments).map((c) => (
             <CommentView key={c.id} ticket={ticket} comment={c} />
           ))}
         </div>
       )}
-      {!NEWEST_FIRST && box}
+      {!newestFirst && box}
     </section>
   );
 }

@@ -2612,7 +2612,7 @@ button.failed-tests-more:hover {
   padding-top: 20px;
   border-top: 1px solid var(--line);
 }
-.timeline[data-newest] {
+:is(.timeline, .ticket-talk)[data-newest] {
   overflow-anchor: none;
 }
 .timeline[data-newest] > .thread {
@@ -2678,6 +2678,10 @@ button.failed-tests-more:hover {
 .markdown li.task-list-item {
   list-style: none;
   margin-left: -20px;
+}
+.markdown li.task-list-item input {
+  margin: 0 6px 0 0;
+  vertical-align: -2px;
 }
 .markdown code {
   padding: 1px 5px;

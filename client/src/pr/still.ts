@@ -2,23 +2,34 @@ import { type RefObject, useLayoutEffect, useRef } from 'react';
 
 type Item = { el: Element; mark: string | null };
 type Held = Item & { top: number; bottom: number };
+type Talk = { list: string; items: string };
+
+const TIMELINE: Talk = { list: '.timeline', items: ':scope > *' };
 
 /**
- * Keeps what someone reads or writes in the timeline where it is on screen while something around it comes, goes or
- * changes its height, which Safari does not do by itself. At the very top only a field is held, so news shows there.
- * The function it returns tells whether someone is in the middle of the timeline. Another `size` starts it afresh,
- * because `keepingPlaces` holds what is on screen then.
+ * Keeps what someone reads or writes in a list of comments where it is on screen while something around it comes,
+ * goes or changes its height, which Safari does not do by itself. At the very top only a field is held, so news
+ * shows there. The function it returns tells whether someone is in the middle of the list, which can also scroll by
+ * itself. Another `size` starts it afresh, because `keepingPlaces` holds what is on screen then.
  */
-export function useStill(root: RefObject<HTMLElement | null>, on: boolean, size: number) {
+export function useStill(
+  root: RefObject<HTMLElement | null>,
+  on: boolean,
+  size: number,
+  { list, items }: Talk = TIMELINE,
+) {
   const reading = useRef<() => boolean>(() => false);
   useLayoutEffect(() => {
     const content = root.current;
-    const timeline = content?.querySelector('.timeline');
-    const scroller = content?.closest<HTMLElement>('.scroll');
-    if (!on || !content || !timeline || !scroller) return;
+    const timeline = content?.querySelector(list);
+    const page = content?.closest<HTMLElement>('.scroll');
+    if (!on || !content || !timeline || !page) return;
+    const scrolling = () => (getComputedStyle(timeline).overflowY === 'auto' ? timeline : page);
+    const itemAt = (test: (el: Element) => boolean) => [...timeline.querySelectorAll(items)].find(test);
     let held: Held | null = null;
     let pressed: Item | null = null;
     let touched = false;
+    let scroller = scrolling();
     let { clientWidth: width } = scroller;
 
     const itemOf = (el: Element): Item => {
@@ -45,11 +56,13 @@ export function useStill(root: RefObject<HTMLElement | null>, on: boolean, size:
       if (used && used.bottom > view.top && used.top < view.bottom) return used;
       const middle = (view.top + view.bottom) / 2;
       if (timeline.getBoundingClientRect().top > middle) return null;
-      const shown = [...timeline.children].find((el) => el.getBoundingClientRect().bottom > middle);
+      const shown = itemAt((el) => el.getBoundingClientRect().bottom > middle);
       return shown ? hold(itemOf(shown)) : null;
     };
     const keep = () => {
-      const turned = scroller.clientWidth !== width;
+      const now = scrolling();
+      const turned = now !== scroller || now.clientWidth !== width;
+      scroller = now;
       width = scroller.clientWidth;
       const el = held && elementOf(held);
       if (held && el && !turned) {
@@ -63,7 +76,7 @@ export function useStill(root: RefObject<HTMLElement | null>, on: boolean, size:
 
     reading.current = () => touched || scroller.scrollTop > 0;
     const observer = new ResizeObserver(keep);
-    for (const part of content.children) observer.observe(part);
+    for (const part of [...content.children, ...timeline.children]) observer.observe(part);
     const quiet = new AbortController();
     const { signal } = quiet;
     const onScroll = () => {
@@ -71,7 +84,7 @@ export function useStill(root: RefObject<HTMLElement | null>, on: boolean, size:
       held = find();
     };
     const onPress = (e: Event) => {
-      const item = [...timeline.children].find((el) => el.contains(e.target as Node));
+      const item = itemAt((el) => el.contains(e.target as Node));
       touched = true;
       pressed = item ? itemOf(item) : null;
       held = find();
@@ -79,15 +92,14 @@ export function useStill(root: RefObject<HTMLElement | null>, on: boolean, size:
     const letGo = () => {
       pressed = null;
     };
-    scroller.addEventListener('scroll', onScroll, { passive: true, signal });
-    for (const type of ['wheel', 'touchmove'])
-      scroller.addEventListener(type, letGo, { passive: true, signal });
+    page.addEventListener('scroll', onScroll, { capture: true, passive: true, signal });
+    for (const type of ['wheel', 'touchmove']) page.addEventListener(type, letGo, { passive: true, signal });
     for (const type of ['pointerdown', 'focusin']) timeline.addEventListener(type, onPress, { signal });
     return () => {
       reading.current = () => false;
       quiet.abort();
       observer.disconnect();
     };
-  }, [root, on, size]);
+  }, [root, on, size, list, items]);
   return reading;
 }

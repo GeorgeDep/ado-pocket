@@ -6,6 +6,8 @@ import { Markdown } from '../Markdown';
 import { copyText } from '../plain';
 import { Section } from '../pr/Details';
 import { prRowMenu } from '../pr/PrMenu';
+import { useStill } from '../pr/still';
+import { usePrefs } from '../prefs';
 import { paths } from '../router';
 import { useKept, useKeptPlace } from '../turning';
 import { Avatar, PrIcon } from '../ui/bits';
@@ -65,9 +67,13 @@ export function TicketTalkButton({ ticket }: { ticket: Ticket }) {
   );
 }
 
+const TALK = { list: '.ticket-talk', items: ':scope > :not(.thread), [data-comment]' };
+
 export function TicketView({ ticket }: { ticket: Ticket }) {
   const { column, assignee, texts, parent, children, prs, mentions } = ticket;
   const root = useRef<HTMLDivElement>(null);
+  const { newestFirst, size } = usePrefs();
+  useStill(root, newestFirst && ticket.comments.length > 0, size, TALK);
   useKeptPlace(`ticket/${ticket.id}`, root);
   return (
     <div className="conversation ticket" ref={root}>

@@ -141,3 +141,66 @@ test('a comment that is sent appears under the box, in view', async ({ app }) =>
   await expect(items(page).nth(1)).toBeInViewport({ ratio: 1 });
   await expect(box).toHaveValue('');
 });
+
+const said = (page: Page) => page.locator('.ticket-talk [data-comment]');
+const comment = (page: Page, text: string) => said(page).filter({ hasText: text });
+const comeBack = (page: Page) =>
+  page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+test('the comments of a ticket follow the setting too', async ({ app, page }) => {
+  await app.open('/items/4322');
+  await expect(said(page).first()).toContainText('Nice!');
+  const box = page.locator('.ticket-talk > .composer');
+  const under = async () => (await topOf(box)) > (await topOf(said(page).last()));
+  expect(await under()).toBe(false);
+  await page.evaluate(() => {
+    const prefs = JSON.parse(localStorage.getItem('prefs') ?? '{}');
+    localStorage.setItem('prefs', JSON.stringify({ ...prefs, newestFirst: false }));
+  });
+  await page.reload();
+  await expect(said(page).last()).toContainText('Nice!');
+  expect(await under()).toBe(true);
+  await box.getByRole('textbox').fill('And one more');
+  await box.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(said(page).last()).toContainText('And one more');
+  await expect(said(page).last()).toBeInViewport({ ratio: 0.9 });
+});
+
+for (const ticketWidth of [600, 1000])
+  test(`nothing moves on a ticket of ${ticketWidth} for someone who reads or writes`, async ({
+    app,
+    page,
+  }) => {
+    await page.addInitScript(
+      (width) => localStorage.setItem('prefs', JSON.stringify({ ticketWidth: width })),
+      ticketWidth,
+    );
+    await app.open('/items/4322');
+    const read = comment(page, 'This is what comes back');
+    await read.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(300);
+    const at = await topOf(read);
+    await app.addComment(4322, 'Out of nowhere');
+    await comeBack(page);
+    await expect(comment(page, 'Out of nowhere')).toBeAttached();
+    await expectAt(read, at);
+
+    const mine = comment(page, 'the tablet is fixed');
+    await mine.getByRole('button', { name: 'Comment' }).click();
+    await page
+      .getByRole('menuitem', { name: 'Edit' })
+      .or(page.getByRole('dialog').getByRole('button', { name: 'Edit' }))
+      .click();
+    const field = page.getByRole('textbox', { name: 'Edit comment' });
+    await field.fill('Half a sen');
+    await page.waitForTimeout(500);
+    const written = await topOf(field);
+    await app.addComment(4322, 'And again');
+    await comeBack(page);
+    await expect(comment(page, 'And again')).toBeAttached();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('Half a sen');
+    await expectAt(field, written);
+  });
