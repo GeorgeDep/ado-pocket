@@ -14,6 +14,7 @@ type App = {
   changeTicket: (id: number, fields: Record<string, string>) => Promise<unknown>;
   addThread: (pr: number, says?: string, hoursAgo?: number) => Promise<number>;
   addReply: (pr: number, thread: number, says: string) => Promise<unknown>;
+  addComment: (ticket: number, says: string) => Promise<unknown>;
   open: (path: string) => Promise<Page>;
 };
 
@@ -86,6 +87,7 @@ export const test = base.extend<{ app: App; macApp: MacApp; problems: string[] }
       },
       addReply: (pr, thread, says) =>
         ask(`/reply?${new URLSearchParams({ pr: `${pr}`, thread: `${thread}`, says })}`),
+      addComment: (ticket, says) => ask(`/comment?${new URLSearchParams({ ticket: `${ticket}`, says })}`),
       open: async (path) => {
         const [name = '', value = ''] = (await (await ask('/session')).text()).split('=');
         await context.addCookies([{ name, value, url }]);

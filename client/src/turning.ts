@@ -47,7 +47,7 @@ export function takeKept<T>(key: string): T | undefined {
 type Spot = { mark: string | null; path: number[] };
 type Place = (Spot & ({ passed: number; letter: number | null } | { written: true })) | 'end' | null;
 
-const MARKS = ['data-ticket', 'data-thread', 'data-at', 'href'];
+const MARKS = ['data-ticket', 'data-thread', 'data-comment', 'data-at', 'href'];
 
 function markOf(el: Element, root: Element): { mark: string; marked: Element } | null {
   for (let at: Element | null = el; at && at !== root; at = at.parentElement) {

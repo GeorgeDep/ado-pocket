@@ -46,6 +46,10 @@ Bun.serve({
       const found = ado.state.threads.get(Number(pr))?.find((t) => t.id === Number(thread));
       found?.comments.push(ado.comment(ana, says, 1));
     }
+    if (url.pathname === '/comment') {
+      const { ticket, says = '' } = Object.fromEntries(url.searchParams);
+      ado.boards.addComment(Number(ticket), ana, says);
+    }
     if (url.pathname === '/writes') return Response.json(ado.state.writes);
     if (url.pathname === '/pr') return Response.json(ado.state.prs.get(Number(url.searchParams.get('id'))));
     return new Response('ok');

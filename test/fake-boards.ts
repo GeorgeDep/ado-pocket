@@ -986,6 +986,19 @@ export function createFakeBoards(o: {
     comments.set(id, seeded);
     return seeded;
   };
+  const addComment = (id: number, by: typeof me, text: string, format = 'markdown') => {
+    const at = new Date().toISOString();
+    const added: RawItemComment = {
+      id: ++lastComment,
+      text,
+      format,
+      createdBy: by,
+      createdDate: at,
+      modifiedDate: at,
+    };
+    commentsOf(id).push(added);
+    return added;
+  };
   const talk = '/:project/_apis/wit/workItems/:id/comments';
   api.use(`${talk}/*`, async (c, next) => {
     const id = Number(c.req.param('id'));
@@ -1011,16 +1024,7 @@ export function createFakeBoards(o: {
   });
   api.post(talk, async (c) => {
     const { text } = await c.req.json<{ text: string }>();
-    const at = new Date().toISOString();
-    const added: RawItemComment = {
-      id: ++lastComment,
-      text,
-      format: c.req.query('format'),
-      createdBy: me,
-      createdDate: at,
-      modifiedDate: at,
-    };
-    commentsOf(Number(c.req.param('id'))).push(added);
+    const added = addComment(Number(c.req.param('id')), me, text, c.req.query('format'));
     if (state.loseAnswers) return c.json({ message: 'The answer got lost.' }, 503);
     return c.json(added);
   });
@@ -1059,6 +1063,7 @@ export function createFakeBoards(o: {
     add,
     change,
     commentsOf,
+    addComment,
     start(url: string) {
       base = url;
       seed();

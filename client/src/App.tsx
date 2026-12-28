@@ -582,13 +582,14 @@ function useResize(name: 'listWidth' | 'filesWidth') {
 }
 
 const WIDEST_TICKET = 1270;
+const LEAST_BOARD = 300;
 
 /** The width that is asked for. The stylesheet leaves the board its own, so less of it can be there. */
 function useTicketWidth() {
   const { ticketWidth } = usePrefs();
   const [width, setWidth] = useState(ticketWidth);
   const latest = useRef(ticketWidth);
-  const narrower = useRef(ticketWidth);
+  const narrower = useRef<number | null>(null);
   const pane = useRef<HTMLElement>(null);
   const keep = useRef(() => {});
   const widthNow = () => (pane.current?.getBoundingClientRect().width ?? 0) / scaled(1);
@@ -615,7 +616,6 @@ function useTicketWidth() {
       keep.current = () => {};
       if (latest.current === ticketWidth) return;
       latest.current = widthNow();
-      narrower.current = latest.current;
       setPrefs({ ticketWidth: latest.current });
     };
     const { signal } = done;
@@ -626,7 +626,10 @@ function useTicketWidth() {
   const toggle = () => {
     if (!pane.current) return;
     keep.current = keepShown(pane.current);
-    const to = latest.current === WIDEST_TICKET ? narrower.current : WIDEST_TICKET;
+    const room = (pane.current.parentElement?.getBoundingClientRect().width ?? 0) / scaled(1);
+    const isWidest = widthNow() >= Math.min(WIDEST_TICKET, room - LEAST_BOARD) - 1;
+    if (!isWidest) narrower.current = latest.current;
+    const to = isWidest ? narrower.current : WIDEST_TICKET;
     change(to);
     setPrefs({ ticketWidth: to });
   };

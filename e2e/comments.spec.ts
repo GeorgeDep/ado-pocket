@@ -187,6 +187,10 @@ test('a double click makes a ticket as wide as it gets, and the next one takes t
   expect(Math.round(await widthOf(page))).toBe(1140);
   await handle.dblclick();
   expect(await widthOf(page)).toBe(before);
+  await drag(page, 5);
+  await page.reload();
+  await handle.dblclick();
+  expect(await widthOf(page)).toBe(before);
 });
 
 test('what is read and written stays in place while the comments go beside and back', async ({ app }) => {
