@@ -32,9 +32,10 @@ const share = (data: ShareData): MenuItem => ({
     }),
 });
 
-/** For a pull request in a list: ways to pass it on, and nothing that changes it. */
-export const prRowMenu = (title: string, url: string) =>
+/** For a pull request in a list: ways to pass it on, and `publish` for a draft. */
+export const prRowMenu = (title: string, url: string, publish?: () => void) =>
   rowMenu(title, () => [
+    ...(publish ? [{ label: 'Publish', onSelect: publish }, 'divider' as const] : []),
     copyLink(url),
     ...(navigator.canShare?.({ title, url }) ? [share({ title, url })] : []),
     openInAzure(url),

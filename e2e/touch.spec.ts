@@ -194,6 +194,30 @@ test('a long press on a pull request opens its menu, and lifting the finger does
   expect(await app.writes()).toEqual([]);
 });
 
+test('a long press on a draft publishes it where it is in the list', async ({ app }) => {
+  await app.editPr(102, { draft: 'true' });
+  const page = await app.open('/');
+  await page.setViewportSize({ width: 412, height: 420 });
+  const list = page.locator('.list-pane:visible .scroll');
+  const row = page.getByRole('link', { name: /Correct value five/ });
+  const sheet = page.getByRole('dialog', { name: 'Correct value five' });
+  await expect(row.getByLabel('Draft')).toBeVisible();
+  await list.evaluate((el) => el.scrollTo(0, 200));
+  const scrolled = await list.evaluate((el) => el.scrollTop);
+  const touch = await finger(page);
+  await touch.down(await middle(row));
+  await expect(sheet.getByRole('menuitem')).toHaveText(['Publish', 'Copy link', 'Open in Azure DevOps']);
+  await touch.up();
+  await page.waitForTimeout(500);
+  await sheet.getByRole('menuitem', { name: 'Publish' }).tap();
+  await expect(page.getByText('Published')).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await expect(row.getByLabel('Draft')).toHaveCount(0);
+  await expect(page).toHaveURL(`${app.url}/`);
+  expect(await list.evaluate((el) => el.scrollTop)).toBe(scrolled);
+  expect((await app.writes()).map((w) => w.body)).toEqual([{ isDraft: false }]);
+});
+
 test('a finger that moves scrolls the list, and a tap opens the pull request', async ({ app, page }) => {
   await page.clock.install();
   await app.open('/');

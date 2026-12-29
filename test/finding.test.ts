@@ -23,6 +23,7 @@ const pr = (id: number, title: string, more: Partial<ListedPr> = {}): ListedPr =
   unread: false,
   url: '',
   lines: null,
+  canPublish: false,
   ...more,
 });
 const loaded = [pr(9, 'Página de búsqueda', { activeThreads: 2 }), pr(8, 'Orders')];

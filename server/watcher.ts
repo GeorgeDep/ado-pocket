@@ -1,5 +1,5 @@
 import type { Check, ListedPr, Thread } from '../shared/types';
-import { listPrs, type PrRef, rawPr, repositories, reviewState, whoAmI } from './ado/api';
+import { listPrs, type PrRef, publishable, rawPr, repositories, reviewState, whoAmI } from './ado/api';
 import { classify, type Me, needsResolving, summary } from './ado/map';
 import type { RawPr } from './ado/raw';
 import { type Alert, alertsFor, type Tracked, track } from './alerts';
@@ -30,9 +30,17 @@ type Deps = {
 export function createWatcher({ store, notify, events: { emit }, totals, search }: Deps) {
   const counts = new Map<number, Counts>();
   let active: RawPr[] = [];
+  let drafts = new Set<number>();
+  const edited = new Map<number, RawPr>();
   let refreshedAt = 0;
   let cycle = 0;
   let running: Promise<void> | null = null;
+
+  function place(pr: RawPr) {
+    const others = active.filter((p) => p.pullRequestId !== pr.pullRequestId);
+    active =
+      pr.status === 'active' ? [pr, ...others].sort((a, b) => b.pullRequestId - a.pullRequestId) : others;
+  }
 
   async function inspect(pr: RawPr, me: Me, snapshots: Record<string, Tracked>, first: boolean) {
     const repos = await repositories();
@@ -52,8 +60,9 @@ export function createWatcher({ store, notify, events: { emit }, totals, search 
 
   async function run() {
     const me = await whoAmI();
+    edited.clear();
     const latest = await listPrs('active');
-    search.save(latest);
+    search.save([...latest, ...edited.values()]);
     const known = store.get<Record<string, Tracked>>('snapshots');
     const snapshots = known ?? {};
     const includeOthers = cycle++ % OTHERS_EVERY === 0;
@@ -77,7 +86,9 @@ export function createWatcher({ store, notify, events: { emit }, totals, search 
     }
     store.set('snapshots', snapshots);
     totals.count(latest).then((more) => more && emit({ type: 'list' }));
+    drafts = await publishable(latest);
     active = latest;
+    for (const pr of edited.values()) place(pr);
     refreshedAt = Date.now();
     if (changed.length > 0) emit({ type: 'list' });
     for (const id of changed) emit({ type: 'pr', id });
@@ -104,19 +115,25 @@ export function createWatcher({ store, notify, events: { emit }, totals, search 
           unread: unread.has(pr.pullRequestId),
         }),
         lines: totals.of(pr),
+        canPublish: pr.isDraft && drafts.has(pr.pullRequestId),
       }));
+    },
+    /** Shows an edit at once, also when a list asked for before it comes later. */
+    put(pr: RawPr) {
+      const known = active.find((p) => p.pullRequestId === pr.pullRequestId);
+      if (!known) return;
+      const next = { ...known, ...pr };
+      edited.set(pr.pullRequestId, next);
+      search.save([next]);
+      place(next);
     },
     async touch(ref: PrRef) {
       await running?.catch(() => {});
       const [me, pr] = await Promise.all([whoAmI(), rawPr(ref)]);
       search.save([pr]);
-      const others = active.filter((p) => p.pullRequestId !== ref.id);
-      if (pr.status === 'active') {
-        counts.set(ref.id, countOpen(await reviewState(ref, me)));
-        active = [pr, ...others].sort((a, b) => b.pullRequestId - a.pullRequestId);
-      } else {
-        active = others;
-      }
+      if (pr.status === 'active') counts.set(ref.id, countOpen(await reviewState(ref, me)));
+      if ((await publishable([pr])).has(ref.id)) drafts.add(ref.id);
+      place(pr);
       emit({ type: 'list' });
       emit({ type: 'pr', id: ref.id });
     },

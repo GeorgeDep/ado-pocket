@@ -78,6 +78,8 @@ pub struct PrSummary {
     pub unread: bool
     pub url: str = ""
     pub lines: Option<Lines> = .None
+    /// False from a server older than the app.
+    pub canPublish: bool = false
 }
 @derive(std.Json)
 pub struct Lines { pub additions: u64, pub deletions: u64 }
@@ -382,7 +384,7 @@ pub struct TicketState { pub name: str, pub color: str }
 pub struct TicketRef { pub id: u64, pub title: str, pub r#type: TicketType, pub state: TicketState }
 /// `url` is there when the app cannot show the pull request itself.
 @derive(std.Json)
-pub struct TicketPr { pub id: u64, pub title: str, pub status: PrStatus, pub isDraft: bool = false, pub url: Option<str> = .None, pub link: str = "" }
+pub struct TicketPr { pub id: u64, pub title: str, pub status: PrStatus, pub isDraft: bool = false, pub url: Option<str> = .None, pub link: str = "", pub canPublish: bool = false }
 @derive(std.Json)
 pub struct TicketText { pub name: str, pub content: str }
 @derive(std.Json)

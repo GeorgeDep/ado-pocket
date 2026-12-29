@@ -75,11 +75,11 @@ pub fn opens(mut v: ui.View<Msg>, label: str, menu: MenuKind) {
 }
 
 /// Gives the row before it the menu of a pull request, on a right click or Shift+F10.
-pub fn offers_link(mut v: ui.View<Msg>, title: str, url: str) {
+pub fn offers_link(mut v: ui.View<Msg>, title: str, url: str, draft: Option<u64> = .None) {
     if url.is_empty() { return }
     v.on_input { move e => match e.kind {
-        .Down { button: .Right, .. } => .Send(.OpenMenu { at: ui.Rect { x: e.rect.x + e.x, y: e.rect.y + e.y, w: 0.0, h: 0.0 }, menu: .PrRow { title: title.clone(), url: url.clone() } })
-        .Key { key: .F { n: 10u8 }, .. } => if e.mods.shift { .Send(.OpenMenu { at: e.rect, menu: .PrRow { title: title.clone(), url: url.clone() } }) } else { .Pass }
+        .Down { button: .Right, .. } => .Send(.OpenMenu { at: ui.Rect { x: e.rect.x + e.x, y: e.rect.y + e.y, w: 0.0, h: 0.0 }, menu: .PrRow { title: title.clone(), url: url.clone(), draft } })
+        .Key { key: .F { n: 10u8 }, .. } => if e.mods.shift { .Send(.OpenMenu { at: e.rect, menu: .PrRow { title: title.clone(), url: url.clone(), draft } }) } else { .Pass }
         _ => .Pass
     } }
 }

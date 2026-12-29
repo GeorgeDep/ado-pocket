@@ -2,7 +2,7 @@ import { AlertIcon, ChevronDownIcon, CommentIcon, SyncIcon, XCircleFillIcon } fr
 import { useMemo, useState } from 'react';
 import { inRepos } from '../../shared/search';
 import type { Group, ListedPr, Person, PrStatus, PrSummary } from '../../shared/types';
-import { call, type PrPage, queryClient, useFoundPrs, usePrs } from './api';
+import { call, type PrPage, queryClient, useFoundPrs, usePrs, usePublish } from './api';
 import { findIn } from './finding';
 import { ago, plural } from './format';
 import { ListFrame, ListRow } from './ListFrame';
@@ -175,10 +175,16 @@ export function PrList({ me, hidden, selected, onNew, onSettings }: Props) {
 
 function PrRow({ pr, me, selected }: { pr: ListedPr; me: Person; selected: boolean }) {
   const phone = usePhone();
+  const publish = usePublish();
   const vote = myVote(pr, me);
   const votes = pr.group === 'mine' ? pr.reviewers.filter((r) => r.vote !== 0) : [];
   return (
-    <ListRow to={paths.pr(pr.id)} selected={selected} unread={pr.unread} menu={prRowMenu(pr.title, pr.url)}>
+    <ListRow
+      to={paths.pr(pr.id)}
+      selected={selected}
+      unread={pr.unread}
+      menu={prRowMenu(pr.title, pr.url, pr.canPublish ? () => publish(pr.id) : undefined)}
+    >
       <span className="pr-lead">
         {pr.group === 'mine' ? (
           <PrIcon pr={pr} size={phone ? 20 : 16} />

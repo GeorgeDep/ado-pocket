@@ -116,6 +116,7 @@ pub enum Then {
     Applied { pr: u64, thread: u64 }
     OpenPr
     OpenRun
+    Published
     Followed { toast: str }
     Propose { repo: str, title: str }
     SignedOut
@@ -354,6 +355,8 @@ pub struct State {
     pub keeps: str = ""
     pub uploading: Vec<str> = []
     pub busy: Vec<str> = []
+    /// Drafts that show as published while Azure DevOps is still being asked.
+    pub publishing: Vec<u64> = []
     pub menu: Option<Menu> = .None
     pub sheets: Vec<Sheet> = []
     pub toasts: Vec<Toast> = []
@@ -549,7 +552,8 @@ pub enum How { Now, Review, Resolve }
 pub enum MenuKind {
     Repos
     Pr
-    PrRow { title: str, url: str }
+    /// `draft` is the pull request that can be published.
+    PrRow { title: str, url: str, draft: Option<u64> = .None }
     Vote
     Compare
     DiffOptions

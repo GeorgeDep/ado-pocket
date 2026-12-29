@@ -1,6 +1,7 @@
 import { CommentIcon, KebabHorizontalIcon, ProjectIcon } from '@primer/octicons-react';
 import { useRef } from 'react';
 import type { Ticket, TicketRef } from '../../../shared/types';
+import { usePublish } from '../api';
 import { plural } from '../format';
 import { Markdown } from '../Markdown';
 import { copyText } from '../plain';
@@ -73,6 +74,7 @@ export function TicketView({ ticket }: { ticket: Ticket }) {
   const { column, assignee, texts, parent, children, prs, mentions } = ticket;
   const root = useRef<HTMLDivElement>(null);
   const { newestFirst, size } = usePrefs();
+  const publish = usePublish();
   useStill(root, newestFirst && ticket.comments.length > 0, size, TALK);
   useKeptPlace(`ticket/${ticket.id}`, root);
   return (
@@ -128,7 +130,12 @@ export function TicketView({ ticket }: { ticket: Ticket }) {
                           !{pr.id} {pr.title}
                         </a>
                       ) : (
-                        <Link {...prRowMenu(pr.title, pr.link)} className="clamp" to={paths.pr(pr.id)} over>
+                        <Link
+                          {...prRowMenu(pr.title, pr.link, pr.canPublish ? () => publish(pr.id) : undefined)}
+                          className="clamp"
+                          to={paths.pr(pr.id)}
+                          over
+                        >
                           !{pr.id} {pr.title}
                         </Link>
                       )}
