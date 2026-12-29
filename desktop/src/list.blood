@@ -267,7 +267,7 @@ priv fn pr_row(mut look: Look, mut v: ui.View<Msg>, s: State, pr: PrSummary, on:
         }
     }
     v.describe(if on { ui.SELECTED } else { 0u8 }, "#${pr.id} ${pr.title}")
-    offers_link(mut v, pr.title, pr.url)
+    offers_link(mut v, pr.title, pr.url, if pr.canPublish { .Some(pr.id) } else { .None })
     rule(look, mut v, "line${pr.id}")
 }
 

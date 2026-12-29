@@ -1,5 +1,5 @@
 import type { Board, MovedTicket, Team, Ticket, TicketMove, TicketPr, TicketRef } from '../../shared/types';
-import { projectId, resolveMentions, whoAmI } from '../ado/api';
+import { projectId, publishable, resolveMentions, whoAmI } from '../ado/api';
 import { AdoError } from '../ado/client';
 import { prAddress, shortName } from '../ado/map';
 import { allowed } from '../ado/permissions';
@@ -186,25 +186,29 @@ export function createBoards() {
     });
     const found = await mapLimited(links.slice(-LINKED_PRS), CONCURRENCY, ({ owner, id }) =>
       ado.linkedPr(owner, id).then(
-        (pr): TicketPr => {
-          const ours = owner.toLowerCase() === own.toLowerCase();
-          const link = prAddress(pr.repository.name, pr.pullRequestId, ours ? undefined : owner);
-          return {
-            id: pr.pullRequestId,
-            title: pr.title,
-            status: pr.status,
-            isDraft: pr.isDraft,
-            url: ours ? null : link,
-            link,
-          };
-        },
+        (pr) => ({ ...pr, ours: owner.toLowerCase() === own.toLowerCase(), owner }),
         (e) => {
           if (ado.isRefused(e)) return null;
           throw e;
         },
       ),
     );
-    return found.filter((pr) => pr !== null).sort((a, b) => b.id - a.id);
+    const prs = found.filter((pr) => pr !== null);
+    const drafts = await publishable(prs.filter((pr) => pr.ours));
+    return prs
+      .map((pr): TicketPr => {
+        const link = prAddress(pr.repository.name, pr.pullRequestId, pr.ours ? undefined : pr.owner);
+        return {
+          id: pr.pullRequestId,
+          title: pr.title,
+          status: pr.status,
+          isDraft: pr.isDraft,
+          url: pr.ours ? null : link,
+          link,
+          canPublish: drafts.has(pr.pullRequestId),
+        };
+      })
+      .sort((a, b) => b.id - a.id);
   }
 
   return {

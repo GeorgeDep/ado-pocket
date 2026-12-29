@@ -713,6 +713,106 @@ test('a right click or the keyboard opens the menu of a pull request', async ({ 
   expect(await app.writes()).toEqual([]);
 });
 
+const draftMenu = ['Publish', 'Copy link', 'Open in Azure DevOps'];
+
+test('publishes a draft from its row at once, also in the pull request beside it', async ({ app }) => {
+  await app.editPr(103, { draft: 'true' });
+  const page = await app.open('/pr/103');
+  const row = page.getByRole('link', { name: /Somebody else entirely/ });
+  const state = page.locator('.state');
+  const menu = page.locator('.popover');
+  await expect(row.getByText('Draft')).toBeVisible();
+  await expect(state).toHaveText('Draft');
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/api/prs/103', async (route) => {
+    if (route.request().method() === 'PATCH') await answered;
+    await route.continue();
+  });
+  await row.click({ button: 'right' });
+  await expect(menu.getByRole('menuitem')).toHaveText(draftMenu);
+  await expect(menu.locator('button:first-child + hr')).toHaveCount(1);
+  await menu.getByRole('menuitem', { name: 'Publish' }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(row.getByText('Draft')).toHaveCount(0);
+  await expect(state).toHaveText('Open');
+
+  const listed = page.waitForResponse(/\/api\/prs\?status=active/);
+  await app.addThread(101);
+  await page.request.post(`${app.url}/api/refresh`, { headers: { origin: app.url } });
+  expect(await (await listed).json()).toMatchObject({
+    prs: expect.arrayContaining([expect.objectContaining({ id: 103, isDraft: true })]),
+  });
+  await expect(row.getByText('Draft')).toHaveCount(0);
+  await row.click({ button: 'right' });
+  await expect(menu.getByRole('menuitem')).toHaveText(draftMenu.slice(1));
+  await page.keyboard.press('Escape');
+  expect(await app.writes()).toEqual([]);
+
+  answer();
+  await expect(page.getByText('Published')).toBeVisible();
+  await expect(row.getByText('Draft')).toHaveCount(0);
+  await expect(state).toHaveText('Open');
+  await expect(row).toHaveAttribute('aria-current', 'true');
+  expect((await app.writes()).map((w) => [w.method, w.body])).toEqual([['PATCH', { isDraft: false }]]);
+});
+
+test('publishes a draft with the keyboard, from what a search found and from a ticket', async ({ app }) => {
+  await app.editPr(102, { draft: 'true' });
+  await app.editPr(101, { draft: 'true' });
+  const page = await app.open('/');
+  await page.getByLabel('Filter pull requests').fill('value five');
+  const row = page.getByRole('link', { name: /Correct value five/ });
+  await expect(row.getByLabel('Draft')).toBeVisible();
+  await row.focus();
+  await page.keyboard.press('Shift+F10');
+  await expect(page.getByRole('menuitem', { name: 'Publish' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Published')).toBeVisible();
+  await expect(row.getByLabel('Draft')).toHaveCount(0);
+  await expect(row).toBeFocused();
+  await expect(page).toHaveURL(`${app.url}/`);
+
+  await page.goto(`${app.url}/items/4321`);
+  const linked = page.getByRole('listitem').filter({ hasText: '!101' });
+  await expect(linked.getByLabel('Draft')).toBeVisible();
+  await linked.getByRole('link').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Publish' }).click();
+  await expect(linked.getByLabel('Draft')).toHaveCount(0);
+  await expect(page.getByText('Published')).toBeVisible();
+  await expect(page).toHaveURL(/\/items\/4321$/);
+  expect(await app.writes()).toHaveLength(2);
+});
+
+test('a draft that could not be published is one again, with the reason', async ({ app }) => {
+  await app.editPr(103, { draft: 'true', refusal: 'Not for you' });
+  const page = await app.open('/');
+  const row = page.getByRole('link', { name: /Somebody else entirely/ });
+  const publish = async () => {
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Publish' }).click();
+  };
+  await publish();
+  await expect(page.getByText('Not for you')).toBeVisible();
+  await expect(row.getByText('Draft')).toBeVisible();
+  await app.editPr(103, { status: 'completed' });
+  await publish();
+  await expect(page.getByText('The pull request cannot be edited due to its state.')).toBeVisible();
+  await expect(row).toHaveCount(0);
+});
+
+test('offers to publish only to someone who may edit the draft', async ({ app }) => {
+  await app.editPr(103, { draft: 'true' });
+  await app.deny(16384);
+  const page = await app.open('/');
+  const row = page.getByRole('link', { name: /Somebody else entirely/ });
+  await expect(row.getByText('Draft')).toBeVisible();
+  await row.click({ button: 'right' });
+  await expect(page.locator('.popover').getByRole('menuitem')).toHaveText(draftMenu.slice(1));
+});
+
 test('every row that stands for a pull request has the menu', async ({ app }) => {
   const page = await app.open('/');
   const copies = async (name: RegExp) => {

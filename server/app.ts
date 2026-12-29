@@ -132,9 +132,10 @@ export function createApp(deps: Deps) {
       transitionWorkItems: false,
     };
 
-  const listed = (pr: RawPr, me: Me, repos: Map<string, Repo>): ListedPr => ({
+  const listed = (pr: RawPr, me: Me, repos: Map<string, Repo>, drafts = new Set<number>()): ListedPr => ({
     ...summary(pr, me, repos, { activeThreads: 0, failedChecks: 0, unread: false }),
     lines: totals.of(pr),
+    canPublish: drafts.has(pr.pullRequestId),
   });
 
   app.use(async (c, next) => {
@@ -289,7 +290,13 @@ export function createApp(deps: Deps) {
       chosen ? chosen.split(',').filter((id) => repos.has(id)) : [...repos.keys()],
       before ? Number(before) : undefined,
     );
-    const found: FoundPrs = { prs: prs.map((pr) => listed(pr, me, repos)), more, complete, project };
+    const drafts = await api.publishable(prs);
+    const found: FoundPrs = {
+      prs: prs.map((pr) => listed(pr, me, repos, drafts)),
+      more,
+      complete,
+      project,
+    };
     return c.json(found);
   });
   app.post('/api/refresh', async (c) => {
@@ -622,7 +629,12 @@ export function createApp(deps: Deps) {
   }
 
   action('PATCH', '', async (ref, body: api.PrEdit) => {
-    await api.editPr(ref, body);
+    try {
+      watcher.put(await api.editPr(ref, body));
+    } catch (e) {
+      touch(ref);
+      throw e;
+    }
   });
   action('PUT', '/vote', (ref, body: { vote: Vote }) => vote(ref, body.vote));
   action('POST', '/threads', async (ref, body: NewComment) => {

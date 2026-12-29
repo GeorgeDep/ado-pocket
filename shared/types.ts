@@ -32,7 +32,8 @@ export type PrSummary = {
   url: string;
 };
 export type LineTotal = { additions: number; deletions: number };
-export type ListedPr = PrSummary & { lines: LineTotal | null };
+/** `canPublish` is true for an open draft that this person may edit. */
+export type ListedPr = PrSummary & { lines: LineTotal | null; canPublish: boolean };
 /** `complete` is false while pull requests that match may still be missing. */
 export type FoundPrs = { prs: ListedPr[]; more: boolean; complete: boolean; project: string };
 
@@ -344,6 +345,7 @@ export type TicketRef = {
 export type TicketPr = Pick<PrSummary, 'id' | 'title' | 'status' | 'isDraft'> & {
   url: string | null;
   link: string;
+  canPublish: boolean;
 };
 /** `editable` is false for HTML that Markdown cannot hold, which editing here would change. */
 export type TicketComment = Omit<Comment, 'likes'> & { editable: boolean };

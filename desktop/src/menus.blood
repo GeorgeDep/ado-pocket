@@ -34,7 +34,11 @@ pub fn menu_of(s: State, at: ui.Rect, kind: MenuKind) -> Menu {
             for r in s.repos { items.push(mark(r.short, s.prefs.repos.contains(r.id), .Repo { id: r.id.clone() })) }
         }
         .Pr => pr_menu(s, mut items)
-        .PrRow { title, url } => {
+        .PrRow { title, url, draft } => {
+            if draft is .Some(id) {
+                items.push(item("Publish", .Call { call: Call { method: "PATCH", path: "/api/prs/$id", body: "{\"isDraft\":false}", then: .Published, toast: "Published" } }))
+                items.push(.Line)
+            }
             items.push(item("Copy link", copied(url)))
             items.push(item("Share", .Do { order: .Share { title: title.clone(), url: url.clone(), at } }))
             items.push(item("Open in Azure DevOps", .Do { order: .Browse { url: url.clone() } }))

@@ -1059,7 +1059,7 @@ test "an open board is asked for again after a minute, and not while the window 
     assert asked(s, "/api/board")
 }
 
-test "a right-clicked pull request offers its link, and nothing that changes it" {
+test "a right-clicked pull request that is no draft to publish offers its link, and nothing that changes it" {
     let s = signed_in()
     let url = "$SHOP/_git/app/pullrequest/7"
     let at = ui.Rect { x: 40.0, y: 60.0, w: 0.0, h: 0.0 }
@@ -1079,6 +1079,82 @@ test "a right-clicked pull request offers its link, and nothing that changes it"
     handle(mut s, .OpenMenu { at, menu: .PrRow { title: "Values", url: url.clone() } })
     handle(mut s, .Choose { at: 2 })
     assert browsed(s) == [url] && s.pr is .None && s.net.out.is_empty()
+}
+
+priv fn a_draft(id: u64, rest: str = ",\"canPublish\":true") -> str { a_pr(id, "Orders", "active", rest).replace("\"isDraft\":false", "\"isDraft\":true") }
+priv fn drafts_listed(s: State) -> Vec<bool> { [pr.isDraft && pr.canPublish for pr in s.shown_prs() if pr.id == 8] }
+
+priv fn with_drafts() -> State {
+    let s = showing(8, "\"canEdit\":true,$APPROVED")
+    comes(mut s, .Pr { id: 8 }, 200, detail(8, "\"canEdit\":true,$APPROVED").replace("\"isDraft\":false", "\"isDraft\":true"))
+    comes(mut s, .Prs { status: .active, skip: 0 }, 200, "{\"prs\":[${a_draft(8)}]}")
+    s.ticket = .Some(TicketView { id: 12 })
+    comes(mut s, .Ticket { path: s.ticket_path(12) }, 200, a_ticket(12).replace("\"prs\":[]", "\"prs\":[{\"id\":8,\"title\":\"Orders\",\"status\":\"active\",\"isDraft\":true,\"link\":\"l\",\"canPublish\":true}]"))
+    s.net.out = []
+    s
+}
+priv fn drafts_shown(s: State) -> Vec<bool> {
+    let out = drafts_listed(s)
+    if s.ticket is .Some(t) { if t.detail.value is .Some(d) { for x in d.prs { out.push(x.isDraft && x.canPublish) } } }
+    if s.pr is .Some(p) { if p.detail.value is .Some(d) { out.push(d.isDraft) } }
+    out
+}
+priv fn publish(mut s: State) {
+    handle(mut s, .OpenMenu { at: ui.Rect { x: 40.0, y: 60.0, w: 0.0, h: 0.0 }, menu: .PrRow { title: "Orders", url: "$SHOP/_git/app/pullrequest/8", draft: .Some(8) } })
+    handle(mut s, .Choose { at: 0 })
+}
+priv fn published(s: State) -> Vec<Call> {
+    let out: Vec<Call> = []
+    for q in s.net.out { if q.path == "/api/prs/8" { if q.ask is .Done { call } { out.push(call.clone()) } } }
+    out
+}
+
+test "a draft is published from its row at once, once, and whatever older answers say" {
+    let s = with_drafts()
+    assert drafts_shown(s) == [true, true, true]
+    handle(mut s, .OpenMenu { at: ui.Rect { x: 40.0, y: 60.0, w: 0.0, h: 0.0 }, menu: .PrRow { title: "Orders", url: "l", draft: .Some(8) } })
+    let .Some(menu) = s.menu else { assert false; return }
+    assert [match x { .Do { label, .. } => label.clone(), .Line => "-" } for x in menu.items] == ["Publish", "-", "Copy link", "Share", "Open in Azure DevOps"]
+    publish(mut s)
+    assert s.menu is .None && s.sheets.is_empty() && s.shows_pr(8)
+    assert drafts_shown(s) == [false, false, false]
+    publish(mut s)
+    let sent = published(s)
+    assert sent.len() == 1 && sent_body(s, "/api/prs/8") == .Some("{\"isDraft\":false}")
+    comes(mut s, .Prs { status: .active, skip: 0 }, 200, "{\"prs\":[${a_draft(8)}]}")
+    comes(mut s, .Pr { id: 8 }, 200, detail(8, "\"canEdit\":true,$APPROVED").replace("\"isDraft\":false", "\"isDraft\":true"))
+    assert drafts_shown(s) == [false, false, false]
+    comes(mut s, .Done { call: sent[0].clone() }, 200, "{\"ok\":true}")
+    assert s.toasts.len() == 1 && s.toasts[0].text == "Published" && !s.toasts[0].bad
+    assert drafts_shown(s) == [false, false, false] && s.publishing.is_empty()
+}
+
+test "a draft that could not be published is one again, with the reason" {
+    let s = with_drafts()
+    publish(mut s)
+    let sent = published(s)
+    s.net.out = []
+    comes(mut s, .Done { call: sent[0].clone() }, 403, "{\"error\":\"Not for you\"}")
+    assert drafts_shown(s) == [true, true, true]
+    assert s.toasts.len() == 1 && s.toasts[0].text == "Not for you" && s.toasts[0].bad
+    assert asked(s, "/api/prs?status=active")
+    publish(mut s)
+    assert published(s).len() == 1
+}
+
+test "a draft found by a search is published there too" {
+    let s = finding("orders")
+    comes(mut s, .Find { query: s.search(), more: false }, 200, "{\"prs\":[${a_draft(8)}],\"more\":false,\"complete\":true}")
+    comes(mut s, .Prs { status: .active, skip: 0 }, 200, "{\"prs\":[]}")
+    assert drafts_listed(s) == [true]
+    publish(mut s)
+    assert drafts_listed(s) == [false]
+}
+
+test "a server older than the app says of no draft that it can be published" {
+    let s = signed_in()
+    comes(mut s, .Prs { status: .active, skip: 0 }, 200, "{\"prs\":[${a_draft(8, "")}]}")
+    assert s.shown_prs()[0].isDraft && !s.shown_prs()[0].canPublish
 }
 
 priv fn group(lane: str, done: bool, cards: str) -> str { "{\"name\":\"\",\"lane\":\"$lane\",\"done\":$done,\"cards\":[$cards]}" }

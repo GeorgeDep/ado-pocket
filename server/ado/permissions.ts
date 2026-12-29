@@ -35,7 +35,8 @@ export const areaToken = (identifiers: string[]) =>
   identifiers.map((id) => `vstfs:///Classification/Node/${id}`).join(':');
 
 export async function allowed(asks: Ask[], { refusable = false } = {}): Promise<boolean[]> {
-  const stale = asks.filter((a) => Date.now() - (known.get(keyOf(a))?.at ?? 0) > FRESH_MS);
+  const different = [...new Map(asks.map((a) => [keyOf(a), a])).values()];
+  const stale = different.filter((a) => Date.now() - (known.get(keyOf(a))?.at ?? 0) > FRESH_MS);
   if (stale.length > 0) {
     const { evaluations } = await ado<{ evaluations: { value: boolean }[] }>(
       '_apis/security/permissionevaluationbatch',

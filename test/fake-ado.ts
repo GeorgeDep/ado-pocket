@@ -535,6 +535,8 @@ export function createFakeAdo(root: string, port = 0) {
       if (body.completionOptions) target.completionOptions = body.completionOptions;
       return c.json(target);
     }
+    if (body.isDraft !== undefined && !body.status && target.status !== 'active')
+      return c.json({ message: 'TF401181: The pull request cannot be edited due to its state.' }, 400);
     if (body.status === 'abandoned') target.closedDate = now();
     Object.assign(target, body);
     return c.json(target);

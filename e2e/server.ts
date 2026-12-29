@@ -50,6 +50,16 @@ Bun.serve({
       const { ticket, says = '' } = Object.fromEntries(url.searchParams);
       ado.boards.addComment(Number(ticket), ana, says);
     }
+    if (url.pathname === '/edit') {
+      const { pr, draft, status, refusal } = Object.fromEntries(url.searchParams);
+      const found = ado.state.prs.get(Number(pr));
+      if (found && draft) found.isDraft = draft === 'true';
+      if (found && status) found.status = status as 'completed';
+      if (refusal) {
+        const path = new RegExp(`^PATCH .*pullRequests/${pr}$`);
+        ado.state.failNext = { path, status: 403, message: refusal };
+      }
+    }
     if (url.pathname === '/writes') return Response.json(ado.state.writes);
     if (url.pathname === '/pr') return Response.json(ado.state.prs.get(Number(url.searchParams.get('id'))));
     return new Response('ok');

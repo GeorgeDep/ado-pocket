@@ -178,6 +178,29 @@ async function permissionsOn(repoId: string, branch: string) {
   return { canMerge, canEdit, canBypass };
 }
 
+type Publishable = Pick<RawPr, 'pullRequestId' | 'status' | 'isDraft' | 'targetRefName'> & {
+  repository: { id: string };
+};
+/** The numbers of the open drafts among `prs` that this person may edit. */
+export async function publishable(prs: Publishable[]): Promise<Set<number>> {
+  const drafts = prs.filter((pr) => pr.isDraft && pr.status === 'active');
+  if (drafts.length === 0) return new Set();
+  try {
+    const project = await projectId();
+    const answers = await allowed(
+      drafts.map((pr) => ({
+        permission: 'editPrs',
+        token: branchToken(project, pr.repository.id, branchName(pr.targetRefName)),
+      })),
+      { refusable: true },
+    );
+    return new Set(drafts.filter((_, i) => answers[i]).map((pr) => pr.pullRequestId));
+  } catch (e) {
+    console.error('Could not read who may publish drafts:', (e as Error).message);
+    return new Set();
+  }
+}
+
 async function workItems(pr: PrRef): Promise<WorkItem[]> {
   const refs = (await ado<List<{ id: string }>>(`${prPath(pr)}/workitems`)).value;
   if (refs.length === 0) return [];

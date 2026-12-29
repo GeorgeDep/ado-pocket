@@ -117,6 +117,16 @@ pub fn answer(mut s: State, ask: Ask, status: i32, body: [u8]) {
         .Picture { .. } | .Silent => {}
         .Done { call } => done(mut s, call, status, body)
     }
+    s.show_publishing()
+}
+
+priv fn State.show_publishing(mut s: State) { for id in s.publishing.clone() { s.show_draft(id, false) } }
+
+priv fn State.show_draft(mut s: State, id: u64, draft: bool) {
+    edit(mut s.active.value, { mut page => for pr in mut page.prs { if pr.id == id { pr.isDraft = draft; pr.canPublish = draft } } })
+    edit(mut s.found.value, { mut page => for pr in mut page.prs { if pr.id == id { pr.isDraft = draft; pr.canPublish = draft } } })
+    edit(mut s.ticket, { mut t => edit(mut t.detail.value, { mut d => for pr in mut d.prs { if pr.id == id { pr.isDraft = draft; pr.canPublish = draft } } }) })
+    with_pr(mut s, id, { mut p => edit(mut p.detail.value, { mut d => d.isDraft = draft }); p.marks += 1 })
 }
 
 priv fn prs_came(mut s: State, which: PrStatus, skip: u64, status: i32, body: [u8]) {
@@ -288,6 +298,10 @@ priv fn pr_of(path: str) -> u64 {
 pub fn foresee(mut s: State, call: Call) {
     let id = pr_of(call.path)
     if id == 0 { return }
+    if call.then is .Published {
+        if !s.busy.contains("${call.method} ${call.path}") { s.publishing.push(id); s.show_publishing() }
+        return
+    }
     let parts = [p.clone() for p in call.path.split("/")]
     if parts.len() < 6 || parts[4] != "threads" { return }
     let thread = std.text.parse_u64(parts[5]) ?? 0
@@ -322,14 +336,16 @@ priv fn done(mut s: State, call: Call, status: i32, body: [u8]) {
     let key = "${call.method} ${call.path}"
     s.busy.retain({ b => b != key })
     let pr = pr_of(call.path)
+    if call.then is .Published { s.publishing.retain({ id => id != pr }) }
     if status != 200 {
         s.say(problem(status, body), true)
+        if call.then is .Published { s.show_draft(pr, true); s.load_prs(.active); s.load_found(); s.load_ticket() }
         if pr > 0 && s.shows_pr(pr) { s.load_pr(pr) }
         return
     }
     if !call.toast.is_empty() { s.say(call.toast) }
     match call.then {
-        .Stay => {}
+        .Stay | .Published => {}
         .CloseSheet => { let _ = s.sheets.try_pop() }
         .Sent { area } => {
             if area.starts_with("general:") && call.path.ends_with("/threads") { if read<NewId>(status, body) is .Some(n) { s.reveal = .Some(Reveal { pr, thread: n.id, middle: false }) } }

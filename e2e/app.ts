@@ -8,6 +8,7 @@ type App = {
   writes: () => Promise<Write[]>;
   deny: (...permissions: number[]) => Promise<unknown>;
   commit: (branch: string, path: string) => Promise<unknown>;
+  editPr: (pr: number, how: { draft?: string; status?: string; refusal?: string }) => Promise<unknown>;
   boardAccess: (access: 'refused' | 'off' | 'reader') => Promise<unknown>;
   loseAnswers: (lost: boolean) => Promise<unknown>;
   addTicket: (id: number, title: string) => Promise<unknown>;
@@ -90,6 +91,7 @@ export const test = base.extend<{ app: App; macApp: MacApp; problems: string[] }
       writes: async () => (await ask('/writes')).json() as Promise<Write[]>,
       deny: (...permissions) => ask(`/deny?${permissions.map((p) => `permission=${p}`).join('&')}`),
       commit: (branch, path) => ask(`/commit?${new URLSearchParams({ branch, path })}`),
+      editPr: (pr, how) => ask(`/edit?${new URLSearchParams({ pr: `${pr}`, ...how })}`),
       boardAccess: (access) => ask(`/boards?access=${access}`),
       loseAnswers: (lost) => ask(`/lose?answers=${lost}`),
       addTicket: (id, title) => ask(`/ticket?${new URLSearchParams({ id: `${id}`, title })}`),

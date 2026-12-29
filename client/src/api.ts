@@ -1,7 +1,11 @@
 import {
+  type InfiniteData,
   keepPreviousData,
   QueryClient,
+  type QueryFilters,
   useInfiniteQuery,
+  useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
@@ -98,9 +102,69 @@ export const queryClient = new QueryClient({
 export const useSession = () =>
   useQuery({ queryKey: ['session'], queryFn: () => call<Session>('GET', '/session'), staleTime: 60_000 });
 
+const PUBLISH = ['publish'];
+type Publish<T> = (data: T, ids: number[]) => T;
+
+const inPrs = <T extends { id: number; isDraft: boolean; canPublish: boolean }>(prs: T[], ids: number[]) =>
+  prs.map((pr) => (ids.includes(pr.id) ? { ...pr, isDraft: false, canPublish: false } : pr));
+const inPage: Publish<PrPage> = (page, ids) => ({ ...page, prs: inPrs(page.prs, ids) });
+const inFound: Publish<InfiniteData<FoundPrs>> = (found, ids) => ({
+  ...found,
+  pages: found.pages.map((page) => ({ ...page, prs: inPrs(page.prs, ids) })),
+});
+const inTicket: Publish<Ticket> = (ticket, ids) => ({ ...ticket, prs: inPrs(ticket.prs, ids) });
+const inDetail: Publish<PrDetail> = (pr, ids) => (ids.includes(pr.id) ? { ...pr, isDraft: false } : pr);
+
+/** Shows drafts as published while Azure DevOps is still being asked, whatever is loaded meanwhile. */
+function usePublished<T>(publish: Publish<T>) {
+  const ids = useMutationState({
+    filters: { mutationKey: PUBLISH, status: 'pending' },
+    select: (m) => m.state.variables as number,
+  });
+  return ids.length > 0 ? (data: T) => publish(data, ids) : undefined;
+}
+
+export function usePublish() {
+  const client = useQueryClient();
+  const { mutate } = useMutation({
+    mutationKey: PUBLISH,
+    networkMode: 'always',
+    mutationFn: (id: number) => call('PATCH', `/prs/${id}`, { isDraft: false }),
+    onSuccess: async (_, id) => {
+      const put = async <T>(filters: QueryFilters, publish: Publish<T>) => {
+        await client.cancelQueries(filters);
+        client.setQueriesData<T>(filters, (data) => data && publish(data, [id]));
+      };
+      await Promise.all([
+        put({ queryKey: ['prs'] }, inPage),
+        put({ queryKey: ['found'] }, inFound),
+        put({ queryKey: ['ticket'] }, inTicket),
+        put({ queryKey: ['pr', id], exact: true }, inDetail),
+      ]);
+      toast.success('Published');
+    },
+    onError: (e) => toast.error(e.message),
+    onSettled: (_, _error, id) => {
+      for (const queryKey of [['prs'], ['found'], ['ticket'], ['pr', id]])
+        client.invalidateQueries({ queryKey });
+    },
+  });
+  return useCallback(
+    (id: number) => {
+      const isSent = client.isMutating({ mutationKey: PUBLISH, predicate: (m) => m.state.variables === id });
+      if (!isSent) mutate(id);
+    },
+    [client, mutate],
+  );
+}
+
 export type PrPage = { prs: ListedPr[]; refreshedAt: number; more: boolean; project: string };
 export const usePrs = (status: PrStatus) =>
-  useQuery({ queryKey: ['prs', status], queryFn: () => call<PrPage>('GET', `/prs?status=${status}`) });
+  useQuery({
+    queryKey: ['prs', status],
+    queryFn: () => call<PrPage>('GET', `/prs?status=${status}`),
+    select: usePublished(inPage),
+  });
 
 export const useFoundPrs = (text: string, repos: string[]) =>
   useInfiniteQuery({
@@ -117,6 +181,7 @@ export const useFoundPrs = (text: string, repos: string[]) =>
     staleTime: 0,
     gcTime: 60_000,
     refetchInterval: (q) => q.state.data?.pages.some((p) => !p.complete) && SEARCH_POLL_MS,
+    select: usePublished(inFound),
   });
 
 export const usePr = (id: number | null) =>
@@ -124,6 +189,7 @@ export const usePr = (id: number | null) =>
     queryKey: ['pr', id],
     queryFn: () => call<PrDetail>('GET', `/prs/${id}`),
     enabled: id !== null,
+    select: usePublished(inDetail),
   });
 
 export const useSuggestions = (id: number, enabled: boolean) =>
@@ -412,6 +478,7 @@ export const useTicket = (id: number | null, team: string) =>
     queryKey: ['ticket', id, team],
     queryFn: () => call<Ticket>('GET', `/tickets/${id}?${new URLSearchParams({ team })}`),
     enabled: id !== null,
+    select: usePublished(inTicket),
   });
 
 export function useTicketComments(id: number) {
