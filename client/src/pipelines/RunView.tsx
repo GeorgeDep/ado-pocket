@@ -9,16 +9,14 @@ import { useRef } from 'react';
 import type { Job, RunDetail, Stage, Step } from '../../../shared/types';
 import { isActive } from '../api';
 import { fullDate, runLabel, since, took } from '../format';
-import { copyText } from '../plain';
 import { Section } from '../pr/Details';
-import { prRowMenu } from '../pr/PrMenu';
+import { linkItem, prRowMenu } from '../pr/PrMenu';
 import { paths } from '../router';
 import { useKept, useKeptPlace } from '../turning';
 import { Avatar, RunIcon } from '../ui/bits';
 import { usePhone, useTick } from '../ui/hooks';
 import { Link } from '../ui/Link';
 import { Menu, type MenuItem } from '../ui/Menu';
-import { toast } from '../ui/Toast';
 import type { RunSeed } from './NewRun';
 
 export type RunDialog =
@@ -49,10 +47,7 @@ export function RunMenu({ run, onDialog, onRunAgain }: MenuProps) {
       onSelect: () => onDialog({ kind: 'rerun', stage }),
     })),
     ...(again.length > 0 || done.length > 0 ? (['divider'] as const) : []),
-    {
-      label: 'Copy link',
-      onSelect: () => copyText(run.url).then(() => toast.success('Copied')),
-    },
+    linkItem(run.url),
     { label: 'Open in Azure DevOps', onSelect: () => window.open(run.url, '_blank', 'noreferrer') },
     ...(isActive(run.state) && run.canCancel
       ? ([

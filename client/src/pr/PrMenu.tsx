@@ -1,7 +1,7 @@
 import { KebabHorizontalIcon } from '@primer/octicons-react';
 import type { PrDetail } from '../../../shared/types';
 import { usePrAction } from '../api';
-import { copyText } from '../plain';
+import { copyLink } from '../link';
 import { Menu, type MenuItem, rowMenu } from '../ui/Menu';
 import { toast } from '../ui/Toast';
 
@@ -12,14 +12,7 @@ type Props = {
   onNewFrom: (source: string, title: string) => void;
 };
 
-const copyLink = (url: string): MenuItem => ({
-  label: 'Copy link',
-  onSelect: () =>
-    copyText(url).then(
-      () => toast.success('Copied'),
-      (e) => toast.error((e as Error).message),
-    ),
-});
+export const linkItem = (url: string): MenuItem => ({ label: 'Copy link', onSelect: () => copyLink(url) });
 const openInAzure = (url: string): MenuItem => ({
   label: 'Open in Azure DevOps',
   onSelect: () => window.open(url, '_blank', 'noreferrer'),
@@ -36,7 +29,7 @@ const share = (data: ShareData): MenuItem => ({
 export const prRowMenu = (title: string, url: string, publish?: () => void) =>
   rowMenu(title, () => [
     ...(publish ? [{ label: 'Publish', onSelect: publish }, 'divider' as const] : []),
-    copyLink(url),
+    linkItem(url),
     ...(navigator.canShare?.({ title, url }) ? [share({ title, url })] : []),
     openInAzure(url),
   ]);
@@ -84,7 +77,7 @@ export function PrMenu({ pr, onDialog, onNewFrom }: Props) {
         ] satisfies MenuItem[])
       : []),
     'divider',
-    copyLink(pr.url),
+    linkItem(pr.url),
     openInAzure(pr.url),
     ...(pr.status === 'completed' || !pr.canEdit
       ? []

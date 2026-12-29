@@ -1157,6 +1157,49 @@ test "a server older than the app says of no draft that it can be published" {
     assert s.shown_prs()[0].isDraft && !s.shown_prs()[0].canPublish
 }
 
+priv fn copies(mut s: State) -> Vec<str> {
+    s.orders = []
+    s.toasts = []
+    handle(mut s, .CopyLink { url: s.open_link() })
+    let out: Vec<str> = []
+    for o in s.orders { if o is .Copy { text } { out.push(text.clone()) } }
+    assert s.toasts.len() == out.len()
+    for t in s.toasts { assert t.text == "Copied" && !t.bad }
+    out
+}
+
+test "the shortcut copies the link of what is on screen, and nothing when nothing is open" {
+    let s = with_board()
+    assert copies(mut s).is_empty()
+    handle(mut s, .Section { to: .prs })
+    assert copies(mut s).is_empty()
+    handle(mut s, .OpenPr { id: 5 })
+    assert copies(mut s).is_empty()
+    comes(mut s, .Pr { id: 5 }, 200, detail(5, APPROVED))
+    assert copies(mut s) == ["https://example.com/pr/5"]
+    handle(mut s, .OpenTicket { id: 12 })
+    comes(mut s, .Ticket { path: "/api/tickets/12" }, 200, a_ticket(12))
+    assert copies(mut s) == ["https://dev.azure.com/acme/_workitems/edit/12"]
+    handle(mut s, .CloseTicket)
+    assert copies(mut s).is_empty()
+    handle(mut s, .Section { to: .prs })
+    assert copies(mut s) == ["https://example.com/pr/5"]
+    handle(mut s, .OpenRun { id: 30 })
+    comes(mut s, .Run { id: 30 }, 200, run_detail(30, "failed").replace("\"url\":\"\"", "\"url\":\"https://example.com/run/30\""))
+    assert copies(mut s) == ["https://example.com/run/30"]
+    handle(mut s, .Door { to: .Token })
+    assert copies(mut s).is_empty()
+}
+
+test "the shortcut keeps the comment being written and the dialog that is open" {
+    let s = showing(5, APPROVED)
+    handle(mut s, .Area { name: "new:5", edit: .Focus(true) })
+    write_in(mut s, "new:5", "Half a thought")
+    handle(mut s, .Open { sheet: .Settings })
+    assert copies(mut s) == ["https://example.com/pr/5"]
+    assert s.area("new:5") == "Half a thought" && s.typing() == "new:5" && s.sheets.len() == 1
+}
+
 priv fn group(lane: str, done: bool, cards: str) -> str { "{\"name\":\"\",\"lane\":\"$lane\",\"done\":$done,\"cards\":[$cards]}" }
 priv fn ranked(id: u64, rev: u64) -> str { "{\"id\":$id,\"rev\":$rev,\"order\":$id,\"title\":\"Ticket $id\",\"type\":{\"name\":\"Bug\",\"icon\":\"bug\",\"color\":\"#cc293d\"},\"assignee\":null}" }
 priv fn a_split_board(new: str, doing: str, can: bool = true) -> str {

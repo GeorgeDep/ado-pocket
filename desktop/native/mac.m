@@ -10,7 +10,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-enum { EventAnswer = 1, EventPush = 2, EventLive = 3, EventCode = 4, EventLook = 5, EventUpdate = 6, EventEngine = 7, EventLink = 8, EventRightClick = 9, EventResize = 10 };
+enum { EventAnswer = 1, EventPush = 2, EventLive = 3, EventCode = 4, EventLook = 5, EventUpdate = 6, EventEngine = 7, EventLink = 8, EventRightClick = 9, EventResize = 10, EventCopyLink = 11 };
 
 @interface PocketEvent : NSObject {
 @public
@@ -518,7 +518,12 @@ void pocket_stay(void) {
 - (void)resize:(NSMenuItem *)item {
     post(EventResize, 0, (int32_t)item.tag, nil);
 }
+- (void)copyLink:(NSMenuItem *)item {
+    NSEvent *event = NSApp.currentEvent;
+    if (event.type != NSEventTypeKeyDown || !event.isARepeat) post(EventCopyLink, 0, 0, nil);
+}
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(copyLink:)) return main_window().visible;
     return able[item.tag + 1];
 }
 @end
@@ -539,6 +544,11 @@ void pocket_view_menu(int32_t smaller, int32_t usual, int32_t larger) {
             item.allowsKeyEquivalentWhenHidden = items[i].hidden;
         }
         [menu insertItem:[NSMenuItem separatorItem] atIndex:4];
+        NSMenuItem *copy = [menu addItemWithTitle:@"Copy Link" action:@selector(copyLink:) keyEquivalent:@"C"];
+        copy.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+        copy.target = view;
+        copy.hidden = YES;
+        copy.allowsKeyEquivalentWhenHidden = YES;
     }
     view->able[0] = smaller != 0;
     view->able[1] = usual != 0;

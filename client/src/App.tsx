@@ -41,6 +41,7 @@ import { FollowPr, FollowRun } from './Follow';
 import { ago, plural, since } from './format';
 import { Install } from './Install';
 import { refreshLists, SectionTabs, useRepoFilter } from './ListFrame';
+import { useCopyLinkKey } from './link';
 import { useLiveUpdates } from './live';
 import { clearNotifications, installed, useNotifications } from './notifications';
 import { myVote, PrList } from './PrList';
@@ -170,6 +171,9 @@ function Workspace({ session, me }: { session: Session; me: Person }) {
   };
   const pr = usePr(route.pr).data;
   useSeen(pr);
+  const run = useRun(route.run, false).data;
+  const ticket = useTicket(route.item, usePrefs().boardTeam).data;
+  useCopyLinkKey((ticket ?? pr ?? run)?.url);
   const close = () => setDialog(null);
   return (
     <>

@@ -203,6 +203,7 @@ pub fn handle(mut s: State, move m: Msg) {
         .Expand { from, to, shift } => expand(mut s, from, to, shift)
         .Accept => { let key = s.shown_diff(); edit(mut s.pr, { mut p => p.diffs.modify(key, { mut d => d.accepted = true }); p.marks += 1 }) }
         .CopyLines => copy_lines(mut s)
+        .CopyLink { url } => if !url.is_empty() { s.orders.push(.Copy { text: url.clone() }); s.say("Copied") }
         .Swipe { to } => s.swipe = to.clone()
         .Read { to } => read_code(mut s, to)
         .StopReading => stop_reading(mut s)

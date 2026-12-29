@@ -39,7 +39,7 @@ pub fn menu_of(s: State, at: ui.Rect, kind: MenuKind) -> Menu {
                 items.push(item("Publish", .Call { call: Call { method: "PATCH", path: "/api/prs/$id", body: "{\"isDraft\":false}", then: .Published, toast: "Published" } }))
                 items.push(.Line)
             }
-            items.push(item("Copy link", copied(url)))
+            items.push(item("Copy link", .CopyLink { url: url.clone() }))
             items.push(item("Share", .Do { order: .Share { title: title.clone(), url: url.clone(), at } }))
             items.push(item("Open in Azure DevOps", .Do { order: .Browse { url: url.clone() } }))
         }
@@ -110,7 +110,7 @@ pub fn menu_of(s: State, at: ui.Rect, kind: MenuKind) -> Menu {
         }
         .Ticket => if s.ticket is .Some(t) { if t.detail.value is .Some(d) {
             if s.can_move(d.id) { items.push(item("Move", .OpenMenu { at, menu: .Move { id: d.id } })); items.push(.Line) }
-            items.push(item("Copy link", copied(d.url)))
+            items.push(item("Copy link", .CopyLink { url: s.open_link() }))
             items.push(item("Open in Azure DevOps", .Do { order: .Browse { url: d.url.clone() } }))
         } }
         .Said { comment } => if s.ticket is .Some(t) { if t.detail.value is .Some(d) { for c in d.comments { if c.id == comment {
@@ -128,7 +128,14 @@ pub fn menu_of(s: State, at: ui.Rect, kind: MenuKind) -> Menu {
 
 pub fn State.runnable(s: State) -> Vec<Pipeline> { [p.clone() for p in s.pipelines if p.canRun && s.in_repos(p.repoId)] }
 
-priv fn copied(url: str) -> Msg { .Do { order: .Copy { text: url.clone() } } }
+/// The address in Azure DevOps of what is on screen, or nothing.
+pub fn State.open_link(s: State) -> str {
+    if !(s.phase is .In) { return "" }
+    if s.section is .prs && s.pr is .Some(p) { if p.detail.value is .Some(d) { return d.url.clone() } }
+    if s.section is .pipelines && s.run is .Some(r) { if r.detail.value is .Some(d) { return d.url.clone() } }
+    if s.section is .board && s.ticket is .Some(t) { if t.detail.value is .Some(d) { return d.url.clone() } }
+    ""
+}
 
 priv fn propose(d: PrDetail, path: str, onto: str, word: str) -> Msg { .Call { call: Call { method: "POST", path: "/api/prs/${d.id}$path", body: object([("onto", quoted(onto))]), then: .Propose { repo: d.repo.id.clone(), title: "$word \"${d.title}\"" } } } }
 
@@ -147,7 +154,7 @@ priv fn pr_menu(s: State, mut items: Vec<Item>) {
         items.push(item("Cherry-pick", propose(d, "/cherry-pick", d.repo.defaultBranch, "Cherry-pick")))
     }
     if !items.is_empty() { items.push(.Line) }
-    items.push(item("Copy link", copied(d.url)))
+    items.push(item("Copy link", .CopyLink { url: s.open_link() }))
     items.push(item("Open in Azure DevOps", .Do { order: .Browse { url: d.url.clone() } }))
     if d.canEdit && !(d.status is .completed) {
         items.push(.Line)
@@ -168,7 +175,7 @@ priv fn run_menu(s: State, mut items: Vec<Item>) {
         for st in d.stages { if !is_active(st.state) && !(st.state is .skipped) { items.push(item("Rerun ${stage_name(d, st)}", rerun_sheet(d, st))) } }
         if !items.is_empty() { items.push(.Line) }
     }
-    items.push(item("Copy link", copied(d.url)))
+    items.push(item("Copy link", .CopyLink { url: s.open_link() }))
     items.push(item("Open in Azure DevOps", .Do { order: .Browse { url: d.url.clone() } }))
     if d.canCancel && is_active(d.state) { items.push(.Line); items.push(.Do { label: "Cancel run", danger: true, msg: .Open { sheet: .CancelRun { run: d.id } } }) }
 }
