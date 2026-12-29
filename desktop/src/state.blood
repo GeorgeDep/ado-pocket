@@ -497,6 +497,7 @@ pub enum Msg {
     Expand { from: u64, to: u64, shift: i64 }
     Accept
     CopyLines
+    CopyLink { url: str }
     Swipe { to: Option<Swipe> }
     Read { to: Reading }
     StopReading

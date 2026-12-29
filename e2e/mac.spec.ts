@@ -886,6 +886,160 @@ test('copies the link of a pull request without a secure address too', async ({ 
   await expect(page).toHaveTitle(copied, { timeout: 2000 });
 });
 
+const COPY_LINK = 'ControlOrMeta+Shift+C';
+const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+async function copiesLink(page: Page, end: string) {
+  await page.evaluate(() => navigator.clipboard.writeText('before'));
+  await page.keyboard.press(COPY_LINK);
+  await expect(page.locator('.toast')).toHaveText('Copied');
+  await expect.poll(() => clipboard(page)).toBe(`${await adoUrl(page)}/${end}`);
+}
+async function copiesNothing(page: Page) {
+  await page.evaluate(() => navigator.clipboard.writeText('before'));
+  await page.keyboard.press(COPY_LINK);
+  await page.waitForTimeout(300);
+  expect(await clipboard(page)).toBe('before');
+}
+const pullRequest = (id: number) => `Web%20Shop/_git/acme-shop-app/pullrequest/${id}`;
+
+test('a shortcut copies the link of the pull request, ticket or run on screen', async ({ app }) => {
+  const page = await app.open('/');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await expect(page.getByRole('heading', { name: /To review/ })).toBeVisible();
+  await copiesNothing(page);
+  await expect(page.locator('.toast')).toHaveCount(0);
+
+  await page.getByRole('link', { name: /Spell out one hundred/ }).click();
+  await expect(page.locator('.conversation')).toBeVisible();
+  await copiesLink(page, pullRequest(101));
+  await page.goto(`${app.url}/items/4321`);
+  await page.getByRole('link', { name: /!101 Spell/ }).click();
+  await expect(page).toHaveURL(/\/pr\/101$/);
+  await expect(page.locator('.conversation:not(.ticket)')).toBeVisible();
+  await copiesLink(page, pullRequest(101));
+  await page.goBack();
+  await expect(page.locator('.ticket h1')).toBeVisible();
+  const ticket = await page.evaluate(async () => (await (await fetch('/api/tickets/4321')).json()).url);
+  await copiesLink(page, ticket.slice((await adoUrl(page)).length + 1));
+  await page.locator('.ticket-pane').getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.ticket-pane')).toHaveCount(0);
+  await copiesNothing(page);
+
+  await page.goto(`${app.url}/runs/9002`);
+  await expect(page.locator('.run-summary h1')).toBeVisible();
+  const run = await page.evaluate(async () => (await (await fetch('/api/runs/9002')).json()).url);
+  await copiesLink(page, run.slice((await adoUrl(page)).length + 1));
+});
+
+test('a ticket opened from a pull request is what the shortcut copies until it is closed', async ({
+  app,
+}) => {
+  const page = await app.open('/pr/101');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.locator('.details a[href^="/items/"]').first().click();
+  await expect(page.locator('.ticket h1')).toBeVisible();
+  const id = new URL(page.url()).pathname.split('/').at(-1);
+  await page.keyboard.press(COPY_LINK);
+  await expect(page.locator('.toast')).toHaveText('Copied');
+  expect(await clipboard(page)).toMatch(new RegExp(`/_workitems/edit/${id}$`));
+  await page.goBack();
+  await expect(page.locator('.conversation:not(.ticket)')).toBeVisible();
+  await copiesLink(page, pullRequest(101));
+});
+
+test('the shortcut leaves what is typed, selected or open as it is', async ({ app }) => {
+  const page = await app.open('/pr/101');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const comment = page.locator('.timeline > .composer').getByLabel('Comment');
+  await comment.fill('Half a thought');
+  await comment.press('Home');
+  await copiesLink(page, pullRequest(101));
+  await expect(comment).toBeFocused();
+  await page.keyboard.type('Not ');
+  await expect(comment).toHaveValue('Not Half a thought');
+
+  await page.getByLabel('Filter pull requests').fill('one');
+  await copiesLink(page, pullRequest(101));
+  await expect(page.getByLabel('Filter pull requests')).toHaveValue('one');
+
+  await page.locator('.conversation h1').evaluate((el) => {
+    (document.activeElement as HTMLElement).blur();
+    window.getSelection()?.selectAllChildren(el);
+  });
+  const title = await page.evaluate(() => `${window.getSelection()}`);
+  await copiesLink(page, pullRequest(101));
+  await page.keyboard.press('ControlOrMeta+c');
+  await expect.poll(() => clipboard(page)).toBe(title);
+
+  await page.getByRole('button', { name: 'New pull request' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New pull request' });
+  await dialog.getByLabel('Title').fill('In one go');
+  await copiesLink(page, pullRequest(101));
+  await expect(dialog.getByLabel('Title')).toBeFocused();
+  await expect(dialog.getByLabel('Title')).toHaveValue('In one go');
+  expect(await app.writes()).toEqual([]);
+});
+
+test('the shortcut copies once while it is held, and by the letter on any keyboard', async ({ app }) => {
+  const page = await app.open('/pr/101');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await expect(page.locator('.conversation')).toBeVisible();
+  await page.evaluate(() => {
+    const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+    document.title = '';
+    navigator.clipboard.writeText = (text) => {
+      document.title += '+';
+      return write(text);
+    };
+  });
+  await page.keyboard.down('Control');
+  await page.keyboard.down('Shift');
+  for (let i = 0; i < 4; i++) await page.keyboard.down('C');
+  await expect(page.locator('.toast')).toHaveText('Copied');
+  await expect(page).toHaveTitle('+');
+  await page.keyboard.up('C');
+  await page.keyboard.up('Shift');
+  await page.keyboard.up('Control');
+  const press = (key: string, code: string) =>
+    page.evaluate(
+      (init) => !window.dispatchEvent(new KeyboardEvent('keydown', { ...init, cancelable: true })),
+      { key, code, ctrlKey: true, shiftKey: true },
+    );
+  expect(await press('С', 'KeyC')).toBe(true);
+  await expect(page).toHaveTitle('++');
+  expect(await press('C', 'KeyI')).toBe(true);
+  await expect(page).toHaveTitle('+++');
+  expect(await press('J', 'KeyC')).toBe(false);
+  await expect(page).toHaveTitle('+++');
+});
+
+test('the shortcut keeps a comment and a dialog without a secure address too', async ({ page, macApp }) => {
+  await page.goto(`${macApp.url}/join#${await macApp.code()}`);
+  await page.getByRole('link', { name: /Spell out one hundred/ }).click();
+  await page.evaluate(() => {
+    document.addEventListener('copy', () => {
+      document.title = (document.activeElement as HTMLTextAreaElement).value;
+    });
+  });
+  const copied = /_git\/acme-shop-app\/pullrequest\/101$/;
+  const comment = page.locator('.timeline > .composer').getByLabel('Comment');
+  await comment.fill('Half a thought');
+  await comment.press('Home');
+  await page.keyboard.press(COPY_LINK);
+  await expect(page).toHaveTitle(copied);
+  await expect(comment).toBeFocused();
+  await page.keyboard.type('Not ');
+  await expect(comment).toHaveValue('Not Half a thought');
+
+  await page.evaluate(() => {
+    document.title = '';
+  });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.keyboard.press(COPY_LINK);
+  await expect(page).toHaveTitle(copied);
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+});
+
 const cardOf = (page: Page, id: number) => page.locator(`li[data-ticket="${id}"]`);
 const idsIn = (page: Page, column: string) =>
   page

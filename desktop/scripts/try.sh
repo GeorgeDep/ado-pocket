@@ -160,6 +160,9 @@ sleep 3
 picture link-thread
 
 copied() { [[ "$(pbpaste)" == */pullrequest/"$1" ]]; }
+copy_link() { osascript -e 'tell application "System Events" to keystroke "c" using {command down, shift down}'; }
+copy_link
+within 5 copied 101
 press left 120 385 right
 sleep 1
 picture row-menu
@@ -235,6 +238,9 @@ open -a "$app" https://dev.azure.com/acme/_workitems/edit/4322
 within 10 asked _apis/wit/workitems/4322
 sleep 3
 picture link-ticket-short
+copied_ticket() { [[ "$(pbpaste)" == */_workitems/edit/"$1" ]]; }
+copy_link
+within 5 copied_ticket 4322
 
 for elsewhere in "$shop/_workitems/edit/5" https://dev.azure.com/acme/Archive/_git/app/pullrequest/104; do
   open -a "$app" "$elsewhere"

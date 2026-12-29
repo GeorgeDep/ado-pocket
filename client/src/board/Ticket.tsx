@@ -4,9 +4,8 @@ import type { Ticket, TicketRef } from '../../../shared/types';
 import { usePublish } from '../api';
 import { plural } from '../format';
 import { Markdown } from '../Markdown';
-import { copyText } from '../plain';
 import { Section } from '../pr/Details';
-import { prRowMenu } from '../pr/PrMenu';
+import { linkItem, prRowMenu } from '../pr/PrMenu';
 import { useStill } from '../pr/still';
 import { usePrefs } from '../prefs';
 import { paths } from '../router';
@@ -14,7 +13,6 @@ import { useKept, useKeptPlace } from '../turning';
 import { Avatar, PrIcon } from '../ui/bits';
 import { Link } from '../ui/Link';
 import { Menu } from '../ui/Menu';
-import { toast } from '../ui/Toast';
 import { TicketState, TypeIcon } from './bits';
 import { MoveSheet, useTicketBoard } from './MoveSheet';
 import { TicketTalk } from './Talk';
@@ -30,10 +28,7 @@ export function TicketMenu({ ticket }: { ticket: Ticket }) {
         align="end"
         items={[
           ...(board ? [{ label: 'Move', onSelect: () => setMoving(true) }] : []),
-          {
-            label: 'Copy link',
-            onSelect: () => copyText(ticket.url).then(() => toast.success('Copied')),
-          },
+          linkItem(ticket.url),
           {
             label: 'Open in Azure DevOps',
             onSelect: () => window.open(ticket.url, '_blank', 'noreferrer'),

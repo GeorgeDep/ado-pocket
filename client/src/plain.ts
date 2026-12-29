@@ -5,10 +5,20 @@ export async function copyText(text: string): Promise<void> {
   area.value = text;
   area.style.position = 'fixed';
   area.style.opacity = '0';
-  document.body.append(area);
+  const focused = document.activeElement as HTMLElement | null;
+  const selection = window.getSelection();
+  const selected = selection?.rangeCount ? selection.getRangeAt(0) : null;
+  // An open dialog keeps the focus from everything outside it.
+  const dialog = [...document.querySelectorAll('dialog:modal')].at(-1);
+  (dialog ?? document.body).append(area);
   area.select();
   const copied = document.execCommand('copy');
   area.remove();
+  if (selected) {
+    selection?.removeAllRanges();
+    selection?.addRange(selected);
+  }
+  focused?.focus({ preventScroll: true });
   if (!copied) throw new Error('This browser would not copy it');
 }
 
